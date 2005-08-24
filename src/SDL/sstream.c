@@ -38,7 +38,7 @@ char debugtext[256];
 //filehandle streamfile;
 CHANNEL speechchannels[SOUND_MAX_STREAM_BUFFERS];
 STREAM streams[SOUND_MAX_STREAM_BUFFERS];
-sdword numstreams;
+sdword numstreams = 0;
 
 #if VCE_BACKWARDS_COMPATIBLE
 bool32 ssOldFormatVCE = FALSE;
@@ -247,6 +247,7 @@ sdword soundstreamcreatebuffer(void *pstreambuffer, sdword size, uword bitrate)
 		pstream->buffersize /= ((bitrate >> 3) * 4);
 		pstream->buffersize *= ((bitrate >> 3) * 4);
 	}
+
 	pchan->currentpos = pchan->freqdata = (sbyte *)pstream->buffer;
 	pchan->endpos = (sbyte *)(pstream->buffer + pstream->buffersize);
 	pchan->fqsize = FQ_HSIZE;
@@ -731,6 +732,11 @@ sdword ssSubtitleRead(STREAMHEADER *header, filehandle handle, sdword actornum, 
 
     length = fileBlockRead(handle, header, sizeof(STREAMHEADER));//read in the "INFO" and length
     dbgAssertOrIgnore(length == sizeof(STREAMHEADER));
+
+#if FIX_ENDIAN
+    header->ID = FIX_ENDIAN_INT_32(header->ID);
+    header->size = FIX_ENDIAN_INT_32(header->size);
+#endif
     if (header->ID != ID_STREAM_INFO)
     {                                                       //if we didn't read "INFO"
         //!!!dbgAssertOrIgnore(header->ID == ID_STREAM_DATA);            //it must have been "DATA"
@@ -743,7 +749,11 @@ sdword ssSubtitleRead(STREAMHEADER *header, filehandle handle, sdword actornum, 
         {                                                   //if it's an old-format file
             currentOffset = fileSeek(handle, 0, FS_Current);//get current location in file
             fileSeek(handle, header->size, FS_Current);     //seek to end of data to read in the info
-            length2 = fileBlockRead(handle, &header2, sizeof(STREAMHEADER));//read in the "INFO" and length
+            length2 = fileBlockRead(handle, &header2, sizeof(STREAMHEADER));
+#if FIX_ENDIAN
+            header2.ID = FIX_ENDIAN_INT_32(header2.ID);
+            header2.size = FIX_ENDIAN_INT_32(header2.size);
+#endif
             if (header2.ID != ID_STREAM_INFO)
             {                                               //if didn't find data
                 fileSeek(handle, currentOffset, FS_Start);  //seek back to start of data
@@ -779,6 +789,10 @@ foundInfo:;
     else
     {
         length2 = fileBlockRead(handle, header, sizeof(STREAMHEADER));
+#if FIX_ENDIAN
+        header->ID = FIX_ENDIAN_INT_32(header->ID);
+        header->size = FIX_ENDIAN_INT_32(header->size);
+#endif
     }
 #endif
     dbgAssertOrIgnore(length2 == sizeof(STREAMHEADER));
@@ -1019,6 +1033,7 @@ void isoundstreamcleanup(void)
 		streams[i].status = SOUND_STREAM_INUSE;
 		streams[i].buffersize = SOUND_STREAM_BUFFER_SIZE;
 		memset(streams[i].buffer, 0, SOUND_STREAM_BUFFER_SIZE);
+
 		speechchannels[i].currentpos = speechchannels[i].freqdata = (sbyte *)streams[i].buffer;
 		streams[i].writepos = streams[i].buffer;
 		streams[i].readblock = 0;
@@ -1148,6 +1163,7 @@ int isoundstreamupdate(void *dummy)
 						pstream->buffersize = bufsize;
 						pstream->blocksize = pstream->buffersize / 2;
 						pchan->endpos = (sbyte *)(pstream->buffer + pstream->buffersize);
+
 						pchan->currentpos = (sbyte *)pstream->buffer;
 						
 						pstream->numtoplay--;
@@ -1380,6 +1396,7 @@ Recover:
 		streams[i].status = SOUND_STREAM_INUSE;
 		streams[i].buffersize = SOUND_STREAM_BUFFER_SIZE;
 		memset(streams[i].buffer, 0, SOUND_STREAM_BUFFER_SIZE);
+
 		speechchannels[i].currentpos = speechchannels[i].freqdata = (sbyte *)streams[i].buffer;
 		streams[i].writepos = streams[i].buffer;
 		streams[i].readblock = 0;

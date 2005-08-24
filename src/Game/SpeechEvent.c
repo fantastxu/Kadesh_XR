@@ -452,7 +452,9 @@ sdword speechEventInit(void)
 	SentenceLUT->numevents  = FIX_ENDIAN_INT_16( SentenceLUT->numevents );
 	SentenceLUT->numactors  = FIX_ENDIAN_INT_16( SentenceLUT->numactors );
 #if defined(HW_GAME_DEMO)
-	SentenceLUT->compbitrate[3] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[3] );
+	SentenceLUT->compbitrate[0] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[0] );
+	SentenceLUT->compbitrate[1] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[1] );
+	SentenceLUT->compbitrate[2] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[2] );
 #else
 	SentenceLUT->compbitrate[0] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[0] );
 	SentenceLUT->compbitrate[1] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[1] );
@@ -479,7 +481,7 @@ sdword speechEventInit(void)
 	PhraseLUT->numsentences = FIX_ENDIAN_INT_16( PhraseLUT->numsentences );
 
 	for ( p=0; p< (PhraseLUT->numcolumns*PhraseLUT->numsentences); p++){
-		PhraseLUT->lookupsy[p] = FIX_ENDIAN_INT_16( PhraseLUT->lookupsy[p] );
+		PhraseLUT->lookupsy[p] = FIX_ENDIAN_INT_32( PhraseLUT->lookupsy[p] );
 	}
 #endif
 
@@ -566,6 +568,16 @@ sdword speechEventInit(void)
 	musicheader->ID = FIX_ENDIAN_INT_32( musicheader->ID );
 	musicheader->checksum = FIX_ENDIAN_INT_32( musicheader->checksum );
 	musicheader->numstreams = FIX_ENDIAN_INT_32( musicheader->numstreams );
+
+    for( i = 0; i < musicheader->numstreams; i++ )
+    {
+        MUSICSTREAM *ms = &musicheader->mstreams[i];
+        
+        ms->offset  = FIX_ENDIAN_INT_32( ms->offset );
+        ms->flags   = FIX_ENDIAN_INT_16( ms->flags );
+        ms->bitrate = FIX_ENDIAN_INT_16( ms->bitrate );
+        ms->pad     = FIX_ENDIAN_INT_16( ms->pad );
+    }
 #endif
 
     /* open music file and compare checksums */
