@@ -59,6 +59,7 @@
 #define SPEECH_CAPSHIPS     2
 #define SPEECH_CONSTRUCTION 3
 #define SPEECH_INTEL        4
+
 #define SPEECH_PILOT1       1
 #define SPEECH_PILOT2       2
 #define SPEECH_PILOT3       3
@@ -201,7 +202,7 @@ smemsize  musicfilehandle;
 ubyte   *pmusicbuffer0;
 ubyte   *pmusicbuffer1;
 MUSICHEADER *musicheader;
-sdword  levelTrack = -1;
+sdword       levelTrack = -1;
 
 // player names should not exceed MAX_PERSONAL_NAME_LEN characters
 char *relicPlayerNames[MAX_RELIC_NAMES] = {
@@ -347,18 +348,18 @@ void SEloadscripts(void)
 #define SFX_SCRIPT_PATH "SoundFX/Scripts/"
 #endif
 
-    scriptSetStruct(SFX_SCRIPT_PATH, "eq_fleet.script", streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_FLEET]);
-    scriptSetStruct(SFX_SCRIPT_PATH, "eq_intel.script", streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_INTEL]);
+    scriptSetStruct(SFX_SCRIPT_PATH, "eq_fleet.script",  streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_FLEET]);
+    scriptSetStruct(SFX_SCRIPT_PATH, "eq_intel.script",  streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_INTEL]);
     scriptSetStruct(SFX_SCRIPT_PATH, "eq_pilot1.script", streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_PILOT1]);
     scriptSetStruct(SFX_SCRIPT_PATH, "eq_pilot2.script", streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_PILOT2]);
     scriptSetStruct(SFX_SCRIPT_PATH, "eq_pilot3.script", streamEQScriptTable, (ubyte *)&streamEQ[SPEECH_PILOT3]);
 
-    // set last unsused eq band to 1
-    streamEQ[SPEECH_FLEET].eq[8]=1.0F;
-    streamEQ[SPEECH_INTEL].eq[8]=1.0F;
-    streamEQ[SPEECH_PILOT1].eq[8]=1.0F;
-    streamEQ[SPEECH_PILOT2].eq[8]=1.0F;
-    streamEQ[SPEECH_PILOT3].eq[8]=1.0F;
+    // set last unused eq band to 1
+    streamEQ[SPEECH_FLEET].eq[8]  = 1.0F;
+    streamEQ[SPEECH_INTEL].eq[8]  = 1.0F;
+    streamEQ[SPEECH_PILOT1].eq[8] = 1.0F;
+    streamEQ[SPEECH_PILOT2].eq[8] = 1.0F;
+    streamEQ[SPEECH_PILOT3].eq[8] = 1.0F;
 
     scriptSetStruct(SFX_SCRIPT_PATH, "delay_fleet.script", streamDelaySciptTable, (ubyte *)&streamdelay[SPEECH_FLEET]);
     scriptSetStruct(SFX_SCRIPT_PATH, "delay_intel.script", streamDelaySciptTable, (ubyte *)&streamdelay[SPEECH_INTEL]);
@@ -367,11 +368,11 @@ void SEloadscripts(void)
     scriptSetStruct(SFX_SCRIPT_PATH, "delay_construction.script", streamDelaySciptTable, (ubyte *)&streamdelay[SPEECH_CONSTRUCTION]);
 
     // set last unsused eq band to 1
-    streamdelay[SPEECH_FLEET].eq[8]=1.0F;
-    streamdelay[SPEECH_INTEL].eq[8]=1.0F;
-    streamdelay[SPEECH_STRIKECRAFT].eq[8]=1.0F;
-    streamdelay[SPEECH_CAPSHIPS].eq[8]=1.0F;
-    streamdelay[SPEECH_CONSTRUCTION].eq[8]=1.0F;
+    streamdelay[SPEECH_FLEET].eq[8]        = 1.0F;
+    streamdelay[SPEECH_INTEL].eq[8]        = 1.0F;
+    streamdelay[SPEECH_STRIKECRAFT].eq[8]  = 1.0F;
+    streamdelay[SPEECH_CAPSHIPS].eq[8]     = 1.0F;
+    streamdelay[SPEECH_CONSTRUCTION].eq[8] = 1.0F;
 
     scriptSetStruct(SFX_SCRIPT_PATH, "effect_fleet.script", streamEffectScriptTable, (ubyte *)&cleaneffect[SPEECH_FLEET]);
     scriptSetStruct(SFX_SCRIPT_PATH, "effect_intel.script", streamEffectScriptTable, (ubyte *)&cleaneffect[SPEECH_INTEL]);
@@ -385,8 +386,8 @@ void SEloadscripts(void)
     {
         mixedeffect[i].nFiltMinFreq = cleaneffect[i].nFiltMinFreq;
         mixedeffect[i].nFiltMaxFreq = cleaneffect[i].nFiltMaxFreq;
-        mixedeffect[i].fScaleLev = cleaneffect[i].fScaleLev;
-        mixedeffect[i].fLimitLev = cleaneffect[i].fLimitLev;
+        mixedeffect[i].fScaleLev    = cleaneffect[i].fScaleLev;
+        mixedeffect[i].fLimitLev    = cleaneffect[i].fLimitLev;
     }
 
 #undef SFX_SCRIPT_PATH
@@ -411,19 +412,133 @@ void SEinitdelayEQ(void)
     fqInitE(&damageeffect);
 }
 
-
-void soundEventDebugPrint(char *pszInformation)
+// call this function as follows:  soundEventDebugPrint(__func__, event);
+void soundEventDebugPrint(char *function_name, sdword event)
 {
-#if SE_VERBOSE_LEVEL >= 1
-    dbgMessagef("%s", pszInformation);
+#if (SE_VERBOSE_LEVEL >= 1)
+
+    char type_str[256] = "";
+    sdword event_speech_type_masked = event & SPEECH_TYPE_MASK;
+
+// LMOP
+#if 1
+if (event_speech_type_masked == 0) { // not speech
+    return;
+}
+#endif
+
+    dbgMessage("------------------------------------------------------");
+    dbgMessagef("%s (called from %s) for event %d", __func__, function_name, event);
+
+    if (event_speech_type_masked != 0)
+    {
+        char  *actor_str = NULL;
+
+        // see SpeechEvent.h - can have multiple flags hence no switch()
+        if (event_speech_type_masked & SPEECH_TYPE_WHAT_IS_0x00400000)
+        {
+            strcat(type_str, " + SPEECH_TYPE_WHAT_IS_0x00400000");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_GROUP)
+        {
+            strcat(type_str, " + SPEECH_TYPE_GROUP");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_CHATTER)
+        {
+            strcat(type_str, " + SPEECH_TYPE_CHATTER");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_STATUS)
+        {
+            strcat(type_str, " + SPEECH_TYPE_STATUS");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_COMMAND)
+        {
+            strcat(type_str, " + SPEECH_TYPE_COMMAND");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_TUTORIAL)
+        {
+            strcat(type_str, " + SPEECH_TYPE_TUTORIAL");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_SINGLE_PLAYER)
+        {
+            strcat(type_str, " + SPEECH_TYPE_SINGLE_PLAYER");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_NIS)
+        {
+            strcat(type_str, " + SPEECH_TYPE_NIS");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_ANIMATIC)
+        {
+            strcat(type_str, " + SPEECH_TYPE_ANIMATIC");
+        }
+
+        if (event_speech_type_masked & SPEECH_TYPE_ALWAYS_PLAY)
+        {
+            strcat(type_str, " + SPEECH_TYPE_ALWAYS_PLAY");
+        }
+
+        if (strlen(type_str) == 0)
+        {
+            strcat(type_str, " + [unknown speech flag (type)]");
+        }
+
+        // see SpeechEvent.h
+        switch (event & SPEECH_ACTOR_MASK)
+        {
+            case SPEECH_ACTOR_PILOT:               actor_str = "SPEECH_ACTOR_PILOT";               break;
+            case SPEECH_ACTOR_FLEET_COMMAND:       actor_str = "SPEECH_ACTOR_FLEET_COMMAND";       break;
+            case SPEECH_ACTOR_FLEET_INTELLIGENCE:  actor_str = "SPEECH_ACTOR_FLEET_INTELLIGENCE";  break;
+            case SPEECH_ACTOR_TRADERS:             actor_str = "SPEECH_ACTOR_TRADERS";             break;
+            case SPEECH_ACTOR_P2_KADESHI:          actor_str = "SPEECH_ACTOR_P2_KADESHI";          break;
+            case SPEECH_ACTOR_ALL_ENEMY_SHIPS:     actor_str = "SPEECH_ACTOR_ALL_ENEMY_SHIPS";     break;
+            case SPEECH_ACTOR_AMBASSADOR:          actor_str = "SPEECH_ACTOR_AMBASSADOR";          break;
+            case SPEECH_ACTOR_NARRATOR:            actor_str = "SPEECH_ACTOR_NARRATOR";            break;
+            case SPEECH_ACTOR_DEFECTOR:            actor_str = "SPEECH_ACTOR_DEFECTOR";            break;
+            case SPEECH_ACTOR_GENERAL:             actor_str = "SPEECH_ACTOR_GENERAL";             break;
+            case SPEECH_ACTOR_EMPEROR:             actor_str = "SPEECH_ACTOR_EMPEROR";             break;
+            case SPEECH_ACTOR_KHAR_SELIM:          actor_str = "SPEECH_ACTOR_KHAR_SELIM";          break;
+
+            default:                               actor_str = "[unknown speech flag (actor)]";    break;
+        }
+
+        dbgMessagef("SPEECH: %d%s + %s", (event & SPEECH_EVENT_MASK), type_str, actor_str);
+    }
+    else if (event & SFX_Flag_Mask)
+    {
+        // see SoundEventDefs.h
+        switch (event & SFX_Flag_Mask)
+        {
+            case UI_Flag:        strcpy(type_str, "UI_Flag");             break;
+            case Gun_Flag:       strcpy(type_str, "Gun_Flag");            break;
+            case ShipCmn_Flag:   strcpy(type_str, "ShipCmn_Flag");        break;
+            case Ship_Flag:      strcpy(type_str, "Ship_Flag");           break;
+            case Exp_Flag:       strcpy(type_str, "Exp_Flag");            break;
+            case Spec_Flag:      strcpy(type_str, "Spec_Flag");           break;
+            case Hit_Flag:       strcpy(type_str, "Hit_Flag");            break;
+            case Derelict_Flag:  strcpy(type_str, "Derelict_Flag");       break;
+
+            default:             strcpy(type_str, "[unknown sfx type]");  break;
+        }
+
+        dbgMessagef("SFX: %d + %s", (event & SFX_Event_Mask), type_str);
+    }
+
 #endif
 }
 
 
 sdword speechEventInit(void)
 {
-    sdword buffersize;
-    sdword streamersize;
+    sdword buffersize = 0;
+    sdword streamersize = 0;
     char loadfile[100];
     sdword i, j;
 
@@ -572,7 +687,7 @@ sdword speechEventInit(void)
     for( i = 0; i < musicheader->numstreams; i++ )
     {
         MUSICSTREAM *ms = &musicheader->mstreams[i];
-        
+
         ms->offset  = FIX_ENDIAN_INT_32( ms->offset );
         ms->flags   = FIX_ENDIAN_INT_16( ms->flags );
         ms->bitrate = FIX_ENDIAN_INT_16( ms->bitrate );
@@ -712,13 +827,14 @@ void speechQueueUpdate(void)
         }
 
         /* are we ready to play something? */
+        if ((pSQueue->status == SOUND_STOPPED)
+        &&  (pSQueue->nextevent >= SOUND_OK)
+        &&  (!pSQueue->locked)
+        &&  (((universe.totaltimeelapsed - pSQueue->timeover) >= SPEECH_PAUSE) || !gameIsRunning
 #if 0   /* For reasons of Bink... */
-        if ((pSQueue->status == SOUND_STOPPED) && (pSQueue->nextevent >= SOUND_OK) && (!pSQueue->locked) &&
-            (((universe.totaltimeelapsed - pSQueue->timeover) >= SPEECH_PAUSE) || !gameIsRunning || !binkDonePlaying || FalkosFuckedUpTutorialFlag))
-#else
-        if ((pSQueue->status == SOUND_STOPPED) && (pSQueue->nextevent >= SOUND_OK) && (!pSQueue->locked) &&
-            (((universe.totaltimeelapsed - pSQueue->timeover) >= SPEECH_PAUSE) || !gameIsRunning || FalkosFuckedUpTutorialFlag))
+               || !binkDonePlaying
 #endif
+               || FalkosFuckedUpTutorialFlag))
         {
             /* find the event that we should play */
 
@@ -1111,7 +1227,7 @@ void speechPlayQueue(SPEECHQUEUE *pSQueue, sdword streamchannel)
 /*-----------------------------------------------------------------------------
     Name        : SERandomSequenceCreate
     Description : Creates a number which is a random BCD sequence numVariations
-                    in length containing all numbers between 0 and numVarations
+                    in length containing all numbers between 0 and numVariations
                     once and only once.
     Inputs      : numVariations - number of variations to encode.
                   lookupsy - the lookup table which contains probabilities
@@ -1119,12 +1235,12 @@ void speechPlayQueue(SPEECHQUEUE *pSQueue, sdword streamchannel)
     Outputs     :
     Return      : BCD-encoded random series
 ----------------------------------------------------------------------------*/
-udword SERandomSequenceCreate(sdword numVariations, sdword *lookupsy, sdword width)
+udword SERandomSequenceCreate(sword numVariations, sdword *lookupsy, sdword width)
 {
-    sdword index, whichIndex;
-    udword sequence[16];
-    ubyte probs[16], accumProb = 0;
-    udword finalSequence;
+    sword index;
+    sdword whichIndex;
+    udword sequence[16], finalSequence = 0, swapword = 0;
+    ubyte probs[16], accumProb = 0, swapbyte = 0;
 
     dbgAssertOrIgnore(numVariations <= 16);                         //can only fit 16 BCD's in a DWORD
     //make an order 0, 1, 2, 3, ... and a list of matching probabilities
@@ -1134,23 +1250,25 @@ udword SERandomSequenceCreate(sdword numVariations, sdword *lookupsy, sdword wid
         accumProb += probs[index] = ((lookupinterp *)(lookupsy))->probability - accumProb;
         lookupsy += width;
     }
+
     //partially bubble sort this list (this will favor the most common variations first)
     for (index = 0; index < numVariations - 1; index++)     //!!! might want to bubble sort a different number of times
     {
         whichIndex = ranRandom(RANDOM_SOUND_BOTH_THREADS) % (numVariations - 1);
         if (probs[whichIndex] <= probs[whichIndex + 1])
         {
-            swap(sequence[whichIndex], sequence[whichIndex + 1], finalSequence);
-            swap(probs[whichIndex], probs[whichIndex + 1], accumProb);
+            swap(sequence[whichIndex], sequence[whichIndex + 1], swapword);
+            swap(probs[whichIndex],    probs[whichIndex + 1],    swapbyte);
         }
     }
+
     //create the final sequence DWORD
-    finalSequence = 0;
     for (index = numVariations - 1; index >= 0; index--)
     {
         finalSequence <<= 4;                                //free up a new BCD digit
         finalSequence = (finalSequence & 0xfffffff0) | (sequence[index] + 1);//stick in the new digit
     }
+
     return(finalSequence);                                  //done
 }
 
@@ -1163,11 +1281,11 @@ udword SERandomSequenceCreate(sdword numVariations, sdword *lookupsy, sdword wid
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
-sdword SENextVariationInSeries(sdword numVariations, sdword *lookupsy, sdword width)
+sdword SENextVariationInSeries(sword numVariations, sdword *lookupsy, sdword width)
 {
     lookupinterp *interp = (lookupinterp *)(lookupsy);
-    udword sequence;
-    udword iVariation;
+    udword sequence = 0;
+    udword iVariation = 0;
 
 #if defined(HW_GAME_DEMO)
     if (numVariations > 0xf)
@@ -1175,27 +1293,41 @@ sdword SENextVariationInSeries(sdword numVariations, sdword *lookupsy, sdword wi
         return(0);
     }
 #endif
+
     dbgAssertOrIgnore(numVariations < 0xf);
-    //get the random sequence into a dword
+
+    // The LUT tables (specifically PHRASELUT) are declared to hold large data types
+    // sdword (32 bits) in order to ensure they could hold whatever type needed to be
+    // stored during development. However, a number of variables require data type
+    // sizes much smaller than that and to save space the "spare" capcity in the those
+    // variables has been highjacked to store other data. What's worse is that data
+    // didn't fit in the gaps available in just one variable so it got split across two...
+
+    // get the random sequence into a dword
     sequence = (interp->high[1] << 24) + (interp->high[0] << 16) + (interp->low[1] << 8) + (interp->low[0]);
 
     if (sequence == 0)
     {                                                       //if no numbers left in sequence (tried all variations)
         sequence = SERandomSequenceCreate(numVariations, lookupsy, width);//start a new sequence
     }
+
     iVariation = (sequence & 0xf) - 1;                      //get a new variation
-    sequence >>= 4;                                         //shift off those 4 bits
+
     dbgAssertOrIgnore(iVariation < numVariations);
-    interp->high[1] = sequence >> 24;                       //put the sequence back in the high words
+
+    sequence >>= 4;   // shift off those 4 bits
+
+    // put the sequence back in the high words of probability/numoffsets
+    interp->high[1] = (sequence >> 24);
     interp->high[0] = (sequence >> 16) & 0xff;
-    interp->low[1] = (sequence >> 8) & 0xff;
-    interp->low[0] = (sequence) & 0xff;
+    interp->low[1]  = (sequence >>  8) & 0xff;
+    interp->low[0]  = (sequence)       & 0xff;
 
 #if SE_VERBOSE_LEVEL >= 1
     dbgMessagef("Selected variation %d of %d for event at 0x%x of width %d", iVariation, numVariations, lookupsy, width);
 #endif
 
-    return(iVariation);                                     //return the variation we've found
+    return iVariation;
 }
 
 /*-----------------------------------------------------------------------------
@@ -1211,9 +1343,7 @@ sdword SENextVariationInSeries(sdword numVariations, sdword *lookupsy, sdword wi
 ----------------------------------------------------------------------------*/
 sdword SEselectsentence(sdword actor, sdword event, sdword variable, sdword setvariation, sdword **pOffsets, udword *pDuration)
 {
-    uword numvariations;
-    uword maxvariable;
-    uword index;
+    sword numvariations, maxvariable, index;
     udword numoffsets;
     udword i;
     udword phrase;
@@ -1267,7 +1397,7 @@ sdword SEselectsentence(sdword actor, sdword event, sdword variable, sdword setv
             i = lastMIDvariation;
         }
         else if (event == (N01_Chatter_BG & SPEECH_EVENT_MASK))
-        {                                                   //inclrement the variation if it's background chatter
+        {                                                   //increment the variation if it's background chatter
             if (++lastBGvariation >= numvariations)
             {
                 lastBGvariation = 0;
@@ -1358,7 +1488,7 @@ sdword speechEventQueue(void *object, sdword event, sdword var, sdword variation
     if ((event & SPEECH_EVENT_MASK) > SPEECH_LAST_EVENT)
     {
 #if SE_VERBOSE_LEVEL >= 1
-        dbgMessagef("speechEventQueue: Tutorial speeech event %d, not implemented", event);
+        dbgMessagef("%s: speech event %d (%0x), not implemented", __func__, event, event);
 #endif
         return (SOUND_ERR);
     }
@@ -1375,6 +1505,15 @@ sdword speechEventQueue(void *object, sdword event, sdword var, sdword variation
     {
         return (handle);
     }
+
+#if 0 // def _MACOSX // LMOP
+    if ((event & SPEECH_ACTOR_PILOT))
+    {
+        return (handle);
+    }
+#endif
+
+
 
     /* if single player events are happening, don't want any chatter */
     if ((numSinglePlayerEvents > 0) && (event & SPEECH_TYPE_CHATTER))
@@ -1397,8 +1536,12 @@ sdword speechEventQueue(void *object, sdword event, sdword var, sdword variation
     }
 
 #if 1       // enable when new speech is put in game
+
+//dbgMessagef("LMOP chatter = %d; status = %d; commands = %d", bChatterOn, bStatusOn, bCommandsOn);
+
     if (!((event & SPEECH_ACTOR_MASK) & actorFlagsEnabled))
     {
+        dbgMessagef("%s: speech event %d (%0x) not recognised", __func__, event, event);
         return (handle);
     }
 #endif
@@ -1636,8 +1779,9 @@ sdword speechEventQueue(void *object, sdword event, sdword var, sdword variation
                 }
             }
 
-#if SE_VERBOSE_LEVEL >= 2
-            dbgMessagef("Speech Event Queued.  Actor: %d, Event: %d", actor, event);
+#if 1 //LMOP SE_VERBOSE_LEVEL >= 2
+           // dbgMessagef("Speech Event Queued.  Actor: %d, Event: %d", actor, event);
+            soundEventDebugPrint(__func__, event);
 #endif
             pQEvent->status = SOUND_OK;
             pQEvent->actornum = actor;
@@ -3055,52 +3199,22 @@ sdword musicEventUpdateVolume(void)
 }
 
 
+void musicEventChangeTrack(sbyte increment)
+{
 #if defined(HW_GAME_DEMO) || defined(HW_GAME_RAIDER_RETREAT)
-
-void musicEventNextTrack(void)
-{
     return;
-}
-
-void musicEventPrevTrack(void)
-{
-    return;
-}
-#else
-
-void musicEventNextTrack(void)
-{
-    MUSICINFO *pinfo;
+#endif
 
     if (!singlePlayerGame && enableSpeech)
     {
-        pinfo = &musicinfo[AMBIENTSTREAM];
+        MUSICINFO *pinfo = &musicinfo[AMBIENTSTREAM];
+        pinfo->nexttrack = pinfo->tracknum + increment;
 
-        pinfo->nexttrack = pinfo->tracknum + 1;
         if (pinfo->nexttrack > MUS_LAST_BATTLE)
         {
             pinfo->nexttrack = MUS_FIRST_AMBIENT;
         }
-
-#if SE_VERBOSE_LEVEL >= 2
-        dbgMessagef("Starting track # %d", pinfo->nexttrack);
-#endif
-        pinfo->status = SOUND_RESTART;
-        soundstreamvolume(pinfo->handle, SOUND_VOL_AUTOSTOP, MUSIC_FADE_FAST);
-   }
-}
-
-
-void musicEventPrevTrack(void)
-{
-    MUSICINFO *pinfo;
-
-    if (!singlePlayerGame && enableSpeech)
-    {
-        pinfo = &musicinfo[AMBIENTSTREAM];
-
-        pinfo->nexttrack = pinfo->tracknum - 1;
-        if (pinfo->nexttrack < MUS_FIRST_AMBIENT)
+        else if (pinfo->nexttrack < MUS_FIRST_AMBIENT)
         {
             pinfo->nexttrack = MUS_LAST_BATTLE;
         }
@@ -3112,7 +3226,6 @@ void musicEventPrevTrack(void)
         soundstreamvolume(pinfo->handle, SOUND_VOL_AUTOSTOP, MUSIC_FADE_FAST);
    }
 }
-#endif
 
 sdword musicEventCurrentTrack(void)
 {
