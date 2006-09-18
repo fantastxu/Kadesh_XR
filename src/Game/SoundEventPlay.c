@@ -80,6 +80,8 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 	sdword eventflag;
     ShipClass shipclass;
 
+    soundEventDebugPrint(__func__, event);
+
 
     if (!enableSFX)
     {
@@ -326,7 +328,9 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 				break;
 			
 			case Derelict_Flag:
-				dbgMessagef("SoundEventPlay: Derelict event %d", event);
+#if SE_VERBOSE_LEVEL > 0
+				dbgMessagef("%s: Derelict event %d", __func__, event);
+#endif
 				break;
 	
 			case Exp_Flag:
@@ -335,7 +339,9 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 					// don't want to play this sound from the manager screens
 					break;
 				}
-				dbgMessagef("SoundEventPlay: Explosion event %d", event);
+#if SE_VERBOSE_LEVEL > 0
+				dbgMessagef("%s: Explosion event %d", __func__, event);
+#endif
 				effect = (Effect *)object;
 				dist = fsqrt(effect->obj.cameraDistanceSquared);
 				if (SEinrange((event - Exp_Flag) + EXPLOSION_OFFSET, dist))
@@ -374,7 +380,9 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 				break;
 			
 			default:
-				dbgMessagef("soundEventPlaySound: %d event", event);
+#if SE_VERBOSE_LEVEL > 0
+				dbgMessagef("%s: %d event", __func__, event);
+#endif
 				break;
 		}
 	}

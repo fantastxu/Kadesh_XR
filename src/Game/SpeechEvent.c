@@ -413,7 +413,7 @@ void SEinitdelayEQ(void)
 }
 
 // call this function as follows:  soundEventDebugPrint(__func__, event);
-void soundEventDebugPrint(char *function_name, sdword event)
+void soundEventDebugPrint(char const *function_name, sdword event)
 {
 #if (SE_VERBOSE_LEVEL >= 1)
 

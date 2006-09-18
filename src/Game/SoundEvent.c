@@ -336,7 +336,7 @@ static void EndianFixBank( BANK *bank )
 		patches[i].datasize   = FIX_ENDIAN_INT_32( patches[i].datasize );
 		patches[i].loopstart  = FIX_ENDIAN_INT_32( patches[i].loopstart );
 		patches[i].loopend    = FIX_ENDIAN_INT_32( patches[i].loopend );
-		
+
 		patches[i].bitrate = FIX_ENDIAN_INT_16( patches[i].bitrate );
 		patches[i].flags   = FIX_ENDIAN_INT_16( patches[i].flags );
 		patches[i].wavepad = FIX_ENDIAN_INT_16( patches[i].wavepad );
@@ -359,9 +359,9 @@ static void EndianFixLUT( SFXLUT *lut )
 	lut->numvariations = FIX_ENDIAN_INT_16( lut->numvariations );
 	lut->numevents     = FIX_ENDIAN_INT_16( lut->numevents );
 	lut->numobjects    = FIX_ENDIAN_INT_16( lut->numobjects );
-    
+
 	lt = lut->numvariations * lut->numevents * lut->numobjects;
-    
+
 	for ( i=0; i<lt; i++ )
     {
 		lut->lookup[i] = FIX_ENDIAN_INT_16( lut->lookup[i] );
@@ -376,9 +376,9 @@ static void EndianFixTABLELUT( TABLELUT *lut )
 	lut->ID      = FIX_ENDIAN_INT_32( lut->ID );
 	lut->columns = FIX_ENDIAN_INT_16( lut->columns );
 	lut->rows    = FIX_ENDIAN_INT_16( lut->rows );
-    
+
 	lt = lut->columns * lut->rows;
-    
+
 	for ( i=0; i<lt; i++ )
     {
 		lut->lookup[i] = FIX_ENDIAN_INT_32( lut->lookup[i] );
@@ -393,9 +393,9 @@ static void EndianFixFREQLUT( FREQUENCYLUT *lut )
 	lut->ID      = FIX_ENDIAN_INT_32( lut->ID );
 	lut->columns = FIX_ENDIAN_INT_16( lut->columns );
 	lut->rows    = FIX_ENDIAN_INT_16( lut->rows );
-    
+
 	lt = lut->columns * lut->rows;
-    
+
 	for ( i=0; i<lt; i++ )
     {
 		lut->lookup[i] = FIX_ENDIAN_FLOAT_32( lut->lookup[i] );
@@ -871,6 +871,7 @@ void soundEventInit(void)
         SEloadbank();
     }
 
+// lmop
 #if SPEECH
     if (enableSpeech)
     {
@@ -2814,7 +2815,8 @@ void SEloadbank(void)
 		
 	if (ShipEventsLUT->checksum != ShipCmnEventsLUT->checksum)
 	{
-		dbgMessage("Lookup tables do not match.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: ShipEventsLUT (%d) ShipCmnEventsLUT (%d). Not from same generate.",
+                    ShipEventsLUT->checksum, ShipCmnEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 
@@ -2828,7 +2830,8 @@ void SEloadbank(void)
 		
 	if (DerelictEventsLUT->checksum != ShipCmnEventsLUT->checksum)
 	{
-		dbgMessage("Lookup tables do not match.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: DerelictEventsLUT (%d) ShipCmnEventsLUT (%d). Not from same generate.",
+                    DerelictEventsLUT->checksum, ShipCmnEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 
@@ -2861,7 +2864,8 @@ void SEloadbank(void)
 //	if (SpecHitEventsLUT->checksum != SpecEffectEventsLUT->checksum)
 	if (SpecHitEventsLUT->checksum != SpecExpEventsLUT->checksum)
 	{
-		dbgMessage("Lookup tables do not match.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: SpecHitEventsLUT (%d) SpecExpEventsLUT (%d). Not from same generate.",
+                    SpecHitEventsLUT->checksum, SpecExpEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 
@@ -2883,9 +2887,13 @@ void SEloadbank(void)
     EndianFixBank(GunBank);
 #endif
 #endif
-	if (soundbankadd(GunBank) != GunEventsLUT->checksum)
+
+    soundbankadd(GunBank);
+
+	if (GunBank->checksum != GunEventsLUT->checksum)
 	{
-		dbgMessage("Lookup tables do not match.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: GunBank (%d) GunEventsLUT (%d). Not from same generate.",
+                    GunBank->checksum, GunEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 
@@ -2899,9 +2907,13 @@ void SEloadbank(void)
     EndianFixBank(ShipBank);
 #endif
 #endif
-	if (soundbankadd(ShipBank) != ShipCmnEventsLUT->checksum)
+
+    soundbankadd(ShipBank);
+
+	if (ShipBank->checksum != ShipCmnEventsLUT->checksum)
 	{
-		dbgMessage("Ship bank file does not match Lookup tables.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: ShipBank (%d) ShipCmnEventsLUT (%d). Not from same generate.",
+                    ShipBank->checksum, ShipCmnEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 
@@ -2915,10 +2927,14 @@ void SEloadbank(void)
     EndianFixBank(SpecialEffectBank);
 #endif
 #endif
+
+    soundbankadd(SpecialEffectBank);
+
 //	if (soundbankadd(SpecialEffectBank) != SpecEffectEventsLUT->checksum)
-	if (soundbankadd(SpecialEffectBank) != SpecExpEventsLUT->checksum)
+	if (SpecialEffectBank->checksum != SpecExpEventsLUT->checksum)
 	{
-		dbgMessage("Lookup tables do not match.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: SpecialEffectBank (%d) SpecExpEventsLUT (%d). Not from same generate.",
+                    SpecialEffectBank->checksum, SpecExpEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 
@@ -2932,9 +2948,13 @@ void SEloadbank(void)
     EndianFixBank(UIBank);
 #endif
 #endif
-	if (soundbankadd(UIBank) != UIEventsLUT->checksum)
+
+    soundbankadd(UIBank);
+
+	if (UIBank->checksum != UIEventsLUT->checksum)
 	{
-		dbgMessage("Lookup tables do not match.  Not from same generate.");
+		dbgMessagef("Lookup tables mismatch: UIBank (%d) UIEventsLUT (%d). Not from same generate.",
+                    UIBank->checksum, UIEventsLUT->checksum);
 		dbgAssertOrIgnore(FALSE);
 	}
 }

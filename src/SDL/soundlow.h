@@ -133,7 +133,7 @@ typedef struct
 } STREAMEQ;
 
 
-typedef void (*streamprintfunction)(char *function, sdword event);
+typedef void (*streamprintfunction)(char const *function, sdword event);
 
 // channel functions
 void soundGetVoiceLimits(sdword *min,sdword *max);
