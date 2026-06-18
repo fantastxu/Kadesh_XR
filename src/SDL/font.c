@@ -178,7 +178,7 @@ color* glfontPackOntoPage(fontheader* header, glfontheader* glfont, glfontpage* 
     if (header == NULL)
     {
         //reset starting character index
-        charIndex = (udword)(lastChar);
+        charIndex = (lastChar == NULL) ? 0 : *lastChar;
         return NULL;
     }
 
@@ -313,7 +313,7 @@ glfontheader* glfontCreate(fontheader* header, fontheader* newHeader)
     {
     PACK_PAGE:
         //reset starting character index
-        glfontPackOntoPage(NULL, NULL, NULL, NULL, (sdword*)lastPageChar);
+        glfontPackOntoPage(NULL, NULL, NULL, NULL, &lastPageChar);
         page = &glfont->page[glfont->numPages - 1];
 
         for (index = 0;; index++)
@@ -368,7 +368,7 @@ glfontheader* glfontCreate(fontheader* header, fontheader* newHeader)
                 //failure, repack at larger dim
 
                 //reset starting character index
-                glfontPackOntoPage(NULL, NULL, NULL, NULL, (sdword*)lastPageChar);
+                glfontPackOntoPage(NULL, NULL, NULL, NULL, &lastPageChar);
                 memFree(data);
             }
             else
@@ -642,6 +642,13 @@ bool32 glfontDisplayString(fontheader* font, char* string, sdword x, sdword y, c
 
 
 #ifdef HW_PTR_64
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 sdword fontLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
     int i;
@@ -713,7 +720,7 @@ sdword fontLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
       }
     }
 
-    memcpy(newrootptr + sizeof(fontfileheader), oldrootptr + sizeof(fontfileheader_disk), oldlength - sizeof(fontfileheader_disk));
+    memcpy((ubyte *)newrootptr + sizeof(fontfileheader), (ubyte *)oldrootptr + sizeof(fontfileheader_disk), oldlength - sizeof(fontfileheader_disk));
 
     newlength = oldlength + fontfileheaderdiff;
 
@@ -722,6 +729,9 @@ sdword fontLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     *loadAddress = newrootptr;
     return newlength;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 

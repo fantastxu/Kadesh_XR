@@ -14,7 +14,13 @@
 #include <strings.h>
 #endif
 
+#if !defined _MSC_VER
 #include <unistd.h>
+#else
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#endif
 #include "../../src/Game/Types.h"
 #include "kas2c.h"
 

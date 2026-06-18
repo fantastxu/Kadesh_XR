@@ -1,8 +1,13 @@
+tutorial_pp_command = [meson.get_compiler('c').cmd_array(), '-E', '-x', 'c', '@INPUT@']
+if meson.get_compiler('c').get_id() == 'msvc'
+    tutorial_pp_command = [meson.get_compiler('c').cmd_array(), '/nologo', '/EP', '/TC', '@INPUT@']
+endif
+
 tutorial_01_pp = custom_target('Tutorial1.kp',
                                input: 'Tutorial1.kas',
                                output: 'Tutorial1.kp',
                                capture: true,
-                               command: [meson.get_compiler('c').cmd_array(), '-E', '-x', 'c', '@INPUT@'])
+                               command: tutorial_pp_command)
 
 src_missions_tutorials = []
 

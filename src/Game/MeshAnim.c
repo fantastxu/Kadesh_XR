@@ -52,6 +52,13 @@ static Ship *madDupeShip;
 
 
 #ifdef HW_PTR_64
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 sdword madFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
     int i;
@@ -129,10 +136,10 @@ sdword madFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     oldMOP = (madobjpath_disk*) oldAnim;
     newMOP = (madobjpath*) newAnim;
 
-    oldptr = oldbase + oldMOP->times;
+    oldptr = (ubyte *)oldbase + (memsize)oldMOP->times;
 
     newptr = (void*) newMOP;
-    newptr += sizeof(madobjpath) * newHeader->nObjects;
+    newptr = (ubyte *)newptr + sizeof(madobjpath) * newHeader->nObjects;
     offset = (memsize) ( (memsize)(newptr) - (memsize)(newbase));
 
     madOpArgs=sizeof(udword) /*times*/ + sizeof(tcb) /*parameters*/
@@ -144,7 +151,7 @@ sdword madFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
         madOpArgsThis = oldMOP->nKeyframes * madOpArgs;
 
-        oldptr = oldbase + oldMOP->times;
+        oldptr = (ubyte *)oldbase + (memsize)oldMOP->times;
 
         memcpy (newptr,oldptr,madOpArgsThis);
 
@@ -166,20 +173,23 @@ sdword madFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
         oldMOP++;
         newMOP++;
         offset +=madOpArgsThis;
-        newptr +=madOpArgsThis;
+        newptr = (ubyte *)newptr + madOpArgsThis;
     }
  
     newHeader->stringBlock = (char*)offset;
 
-    memcpy(newptr, oldbase + oldHeader->stringBlock, oldHeader->stringBlockLength);
+    memcpy(newptr, (ubyte *)oldbase + (memsize)oldHeader->stringBlock, oldHeader->stringBlockLength);
 
-    newptr += oldHeader->stringBlockLength;
+    newptr = (ubyte *)newptr + oldHeader->stringBlockLength;
     offset += oldHeader->stringBlockLength;
 
     memFree(oldbase);
     *loadAddress = newbase;
     return offset;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 

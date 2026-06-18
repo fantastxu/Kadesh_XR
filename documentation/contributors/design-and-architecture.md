@@ -4,6 +4,24 @@
 > 
 > Explain how the the code is structured, the different systems, KAS scripts, `.shp` files, etc.
 
+## Architectural Debt
+
+Several legacy asset loaders still adapt 32-bit on-disk file layouts to a
+64-bit runtime by copying the file into a wider in-memory layout. These files
+store many values as 32-bit byte offsets from the start of a file section, but
+some runtime structs model the same fields as native pointers. Some conversion
+functions now carry localized MSVC warning suppressions and TODO markers, while
+broader pointer-size warning suppressions still remain in `meson.build` for
+other legacy code paths.
+
+Do not fix these warnings by adding more casts throughout the C code. The
+preferred follow-up is tracked in #116: keep serialized offsets as 32-bit
+integers in the loader-facing structs, then resolve them to pointers only at the
+point of use. That should let us remove functions such as
+`trListFileLoadAndConvertTo64Bit`, `nisLoadAndConvertTo64Bit`,
+`meshLoadAndConvertTo64Bit`, and the related 64-bit conversion loaders instead
+of preserving the current widening step.
+
 ## `Warp.script`
 
 `Warp.script` is a single-player debug helper used to start the campaign directly at a later mission with a generated player fleet.

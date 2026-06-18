@@ -3774,7 +3774,7 @@ char* utyGameSystemsPreInit(void)
     utySet(SSA_MemoryHeap);
     if (memStartup(utyMemoryHeap, MemoryHeapSize, utyGrowthHeapAlloc) != OKAY)
     {
-        sprintf(errorString, "Error starting memory manager with heap size %u at 0x%x", MemoryHeapSize, (unsigned int)utyMemoryHeap);
+        sprintf(errorString, "Error starting memory manager with heap size %u at %p", MemoryHeapSize, utyMemoryHeap);
         return(errorString);
     }
     utySet(SSA_MemoryModule);

@@ -35,13 +35,19 @@ if get_option('b_sanitize') != 'none'
 	)
 endif
 
-dep_sdl = dependency('sdl2')
+dep_sdl = dependency(
+	'sdl2',
+	not_found_message: 'SDL2 development files are required. See the dependency installation section in the platform build guide.'
+)
 
 base_deps = []
 
 if host_machine.system() != 'emscripten'
 	base_deps += [
-		dependency('gl'),
+		dependency(
+			'gl',
+			not_found_message: 'OpenGL development files are required. On Debian/Ubuntu, install libgl-dev. See Linux/BUILD.md for other platforms.'
+		),
 		dep_sdl,
 		meson.get_compiler('c').find_library('m', required: false),
 	]
@@ -50,7 +56,9 @@ endif
 c_base_args = [
 	'-DHAVE_CONFIG_H',
 	'-D_REENTRANT',
+]
 
+c_gcc_warning_args = [
 	'-Wall',
 	'-Wextra',
 	# Treat all warnings as errors. We want all new code to be as safe & clean as possible
@@ -94,6 +102,59 @@ c_base_args = [
 	'-Wno-unused-result',
 ]
 
+if meson.get_compiler('c').get_id() == 'msvc'
+	c_base_args += [
+		# MSVC equivalent of -Werror: treat enabled warnings as errors.
+		# Meson's warning_level=3 maps to /W4 for MSVC; /Wall is too noisy for
+		# this legacy codebase and system headers, so keep suppressions explicit.
+		'/WX',
+		'/source-charset:windows-1252',
+		'/execution-charset:windows-1252',
+
+		# Ignore existing issues in the codebase.
+		# TODO: re-enable them one by one and prefer local pragmas for narrow
+		# legacy sites, especially around 32-bit serialized pointer offsets.
+		'/wd4005', # macro redefinition
+		'/wd4013', # function undefined; assuming extern returning int
+		'/wd4035', # no return value
+		'/wd4018', # signed/unsigned mismatch
+		'/wd4057', # pointer targets differ in signedness/qualifiers
+		'/wd4090', # different const/volatile qualifiers
+		'/wd4100', # unreferenced formal parameter
+		'/wd4101', # unreferenced local variable
+		'/wd4127', # conditional expression is constant
+		'/wd4152', # function/data pointer conversion
+		'/wd4189', # local variable initialized but not referenced
+		'/wd4200', # nonstandard zero-sized array in struct/union
+		'/wd4210', # nonstandard function given file scope
+		'/wd4244', # conversion with possible data loss
+		'/wd4245', # signed/unsigned conversion
+		'/wd4389', # signed/unsigned equality mismatch
+		'/wd4459', # declaration hides global declaration
+		'/wd4505', # unreferenced local function removed
+		'/wd4701', # potentially uninitialized local variable
+		'/wd4702', # unreachable code
+		'/wd4703', # potentially uninitialized local pointer
+		'/wd4706', # assignment within conditional expression
+		'/wd4996', # deprecated or unsafe CRT function
+		'/wd4047', # pointer differs in indirection level
+		'/wd4133', # incompatible pointer types
+		'/wd4131', # old-style function declarator
+		'/wd4146', # unary minus applied to unsigned type
+		'/wd4267', # size_t conversion with possible data loss
+		'/wd4305', # truncation from wider type
+		'/wd4306', # conversion to pointer of greater size
+		'/wd4310', # cast truncates constant value
+		'/wd4311', # pointer truncation
+		'/wd4312', # conversion to pointer of greater size
+		'/wd4456', # declaration hides previous local declaration
+		'/wd4457', # declaration hides function parameter
+		'/wd4477', # format string/type mismatch
+	]
+else
+	c_base_args += c_gcc_warning_args
+endif
+
 compiler = meson.get_compiler('c').get_id()
 if compiler == 'gcc'
 	c_base_args += [
@@ -135,10 +196,16 @@ elif host_machine.cpu_family() in ['aarch64']
 endif
 
 if host_machine.system() == 'linux'
-	base_deps += [dependency('x11')]
+	base_deps += [dependency(
+		'x11',
+		not_found_message: 'X11 development files are required. On Debian/Ubuntu, install libx11-dev. See Linux/BUILD.md for other platforms.'
+	)]
 	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE']
 elif host_machine.system() == 'darwin'
-	base_deps += [dependency('x11')]
+	base_deps += [dependency(
+		'x11',
+		not_found_message: 'X11 development files are required. See Mac/BUILD.md for installation instructions.'
+	)]
 	c_base_args += ['-D__APPLE___FIX_ANIM', '-D__APPLE___FIX_LAN', '-D__APPLE___FIX_MISC']
 
 	if host_machine.cpu_family() == 'x86_64'
@@ -170,11 +237,12 @@ if get_option('movies')
 		'Building with video cutscenes support. This requires a handful of extra dependencies (usually provided by FFMPEG). Disable with `meson configure -Dmovies=false`',
 	)
 
+	ffmpeg_not_found_message = 'FFmpeg development files are required for video cutscenes. Install the libav* development packages listed in Linux/BUILD.md, or configure with -Dmovies=false.'
 	base_deps += [
-		dependency('libavutil'),
-		dependency('libswscale'),
-		dependency('libavcodec'),
-		dependency('libavformat'),
+		dependency('libavutil', not_found_message: ffmpeg_not_found_message),
+		dependency('libswscale', not_found_message: ffmpeg_not_found_message),
+		dependency('libavcodec', not_found_message: ffmpeg_not_found_message),
+		dependency('libavformat', not_found_message: ffmpeg_not_found_message),
 	]
 	c_args += ['-DHW_ENABLE_MOVIES']
 endif

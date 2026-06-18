@@ -612,6 +612,13 @@ void meshFixupPacoUV(meshdata* mesh, sdword on)
 
 
 #ifdef HW_PTR_64
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
     int i;
@@ -679,10 +686,10 @@ sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     numPolygons = oldHeader->nPolygonObjects;
 
-    oldpolobj = (struct polygonobject_disk *) (((void *) sizeof(GeoFileHeader_disk)) + (Uint64)oldptr);
+    oldpolobj = (struct polygonobject_disk *)((ubyte *)oldptr + sizeof(GeoFileHeader_disk));
 
-    newpolobj = (struct polygonobject *) (newbase + sizeof(GeoFileHeader));
-    newptr += sizeof(GeoFileHeader);
+    newpolobj = (struct polygonobject *)((ubyte *)newbase + sizeof(GeoFileHeader));
+    newptr = (ubyte *)newptr + sizeof(GeoFileHeader);
     offset += sizeof(GeoFileHeader);
 
     for (i=0; i<numPolygons; i++){
@@ -714,7 +721,7 @@ sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
                  sizeof(struct polygonobject_disk) * sizeof(struct polygonobject) + sizeof(GeoFileHeader);
         }
 
-        newptr += sizeof(struct polygonobject);
+        newptr = (ubyte *)newptr + sizeof(struct polygonobject);
         offset += sizeof(struct polygonobject);
 
     }
@@ -725,7 +732,7 @@ sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     loopcount = oldHeader->nPublicMaterials + oldHeader->nLocalMaterials;
     
-    oldmaterial = (struct tagmaterialentry_disk *) ((Uint64)oldbase + oldHeader->oPublicMaterial);
+    oldmaterial = (struct tagmaterialentry_disk *)((ubyte *)oldbase + oldHeader->oPublicMaterial);
 
 
     newmaterialbase = (struct tagmaterialentry *) newptr;
@@ -769,37 +776,37 @@ sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     for (i=0; i < numPolygons; i++) {
     
         loopsize= oldpolobj[i].nPolygons * sizeof(struct tagpolygon);
-        memcpy(newptr, oldbase + oldpolobj[i].pPolygonList, loopsize);
+        memcpy(newptr, (ubyte *)oldbase + oldpolobj[i].pPolygonList, loopsize);
         newpolobj[i].pPolygonList = (polyentry *)offset;        
-        newptr += loopsize;
+        newptr = (ubyte *)newptr + loopsize;
         offset += loopsize;  
 
         loopsize= oldpolobj[i].nVertices * sizeof(struct tagvertex);
-        memcpy(newptr, oldbase + oldpolobj[i].pVertexList, loopsize);
+        memcpy(newptr, (ubyte *)oldbase + oldpolobj[i].pVertexList, loopsize);
         newpolobj[i].pVertexList = (vertexentry*)offset;        
-        newptr += loopsize;
+        newptr = (ubyte *)newptr + loopsize;
         offset += loopsize;  
         
         loopsize= (oldpolobj[i].nFaceNormals + oldpolobj[i].nVertexNormals) * sizeof(struct tagnormal);
-        memcpy(newptr, oldbase + oldpolobj[i].pNormalList, loopsize);
+        memcpy(newptr, (ubyte *)oldbase + oldpolobj[i].pNormalList, loopsize);
         newpolobj[i].pNormalList = (normalentry *)offset;        
-        newptr += loopsize;
+        newptr = (ubyte *)newptr + loopsize;
         offset += loopsize;  
     }
         
     for (i=0; i < numPolygons; i++) {
         if (oldpolobj[i].pName != 0) {
-            strcpy(newptr, oldbase + oldpolobj[i].pName);
-            loopsize = strlen(oldbase + oldpolobj[i].pName) + 1;
+            strcpy(newptr, (char *)((ubyte *)oldbase + oldpolobj[i].pName));
+            loopsize = strlen((char *)((ubyte *)oldbase + oldpolobj[i].pName)) + 1;
             newpolobj[i].pName = offset;
 
-            newptr += loopsize;
+            newptr = (ubyte *)newptr + loopsize;
             offset += loopsize;
         }
     }
 
 
-    oldmaterial = (struct tagmaterialentry_disk *) ((Uint64)oldbase + oldHeader->oPublicMaterial);
+    oldmaterial = (struct tagmaterialentry_disk *)((ubyte *)oldbase + oldHeader->oPublicMaterial);
     newmaterial = newmaterialbase;
 
     loopcount = oldHeader->nPublicMaterials + oldHeader->nLocalMaterials;
@@ -807,14 +814,14 @@ sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     for (loopvar=0; loopvar < loopcount; loopvar++) {
         if (oldmaterial->texture != 0){
             //printf("oldmaterial->texture = %x - %s \n",oldmaterial->texture, oldbase + oldmaterial->texture);
-            strcpy(newptr, oldbase + oldmaterial->texture);
-            loopsize=strlen(oldbase + oldmaterial->texture) + 1;
+            strcpy(newptr, (char *)((ubyte *)oldbase + oldmaterial->texture));
+            loopsize=strlen((char *)((ubyte *)oldbase + oldmaterial->texture)) + 1;
             newmaterial->texture = offset; 
         }
 
         newmaterial++;
         oldmaterial++;
-        newptr += loopsize;
+        newptr = (ubyte *)newptr + loopsize;
         offset += loopsize;  
 
     }
@@ -826,6 +833,9 @@ sdword meshLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     *loadAddress = newbase;
     return offset;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 

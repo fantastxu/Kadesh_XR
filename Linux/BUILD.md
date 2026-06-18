@@ -4,6 +4,27 @@
 
 Find your distro here, then skip ahead to [Quick Start](#quick-start).
 
+### Ubuntu / Debian
+
+Last tested: 2026-07-07, Ubuntu 24.04.2 LTS
+
+```bash
+sudo apt-get install -y \
+  build-essential \
+  meson \
+  ninja-build \
+  pkg-config \
+  libsdl2-dev \
+  libx11-dev \
+  libgl-dev \
+  libavutil-dev \
+  libswscale-dev \
+  libavcodec-dev \
+  libavformat-dev \
+  flex \
+  bison
+```
+
 ### Fedora
 
 Last tested: 2025-11-16, Fedora 42
@@ -55,13 +76,19 @@ It will be a boring "run meson -> fail -> install missing dependency -> run meso
 
 ### Meson
 
+From the repository root, configure and compile a debug build with:
+
 ``` sh
-meson setup build
-cd build
-meson compile
+meson setup build-linux
+meson compile -C build-linux
 ```
 
-> You are free to replace `build` above with anything you like. It will be the name of the build directory
+The executable is written to `build-linux/homeworld`.
+
+To see the available settings after configuring the build directory, run
+`meson configure build-linux` and look for **Project options**.
+
+> You are free to replace `build-linux` above with anything you like. It will be the name of the build directory.
 
 You can now [run the compiled executable for the first time](../README#running-the-game-for-the-first-time).
 
@@ -74,7 +101,15 @@ __If you experience any crash, please, [send us the log!](/documentation/communi
 But if the game is too slow or you encounter a crash that you cannot work around, you can compile an optimised version with:
 
 ```sh
-meson setup --buildtype=release -Db_sanitize=none build.fast
+meson setup --buildtype=release -Db_sanitize=none build-linux-release
+meson compile -C build-linux-release
+```
+
+If you do not need video cutscenes, disable FFmpeg movie support with:
+
+```sh
+meson setup -Dmovies=false build-linux-no-movies
+meson compile -C build-linux-no-movies
 ```
 
 > [!NOTE]
@@ -147,5 +182,4 @@ emrun .
 ```sh
 docker load < $(nix build --no-link --print-out-paths .#ci-docker-image)
 ```
-
 

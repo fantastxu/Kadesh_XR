@@ -1689,13 +1689,22 @@ bool32 feAtomOnScreen(featom* atom)
 }
 
 #ifdef HW_PTR_64
-char *stpcpy_reimplementation(char *__restrict__ dest, const char *__restrict__ src)
+char *stpcpy_reimplementation(char *dest, const char *src)
 {
   while ((*dest++ = *src++) != '\0')
     /* nothing */;
   return --dest;
 }
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+// 4306/4311/4312 are already disabled globally (see meson.build); only 4302
+// still needs a local override here.
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
     int i;
@@ -1727,19 +1736,19 @@ void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     header = oldptr = oldrootptr;
   
 
-    oldfescreen = oldrootptr + sizeof(fibfileheader); 
+    oldfescreen = (fescreen_disk *)((ubyte *)oldrootptr + sizeof(fibfileheader));
   
 //    newfescreen = newptr = newrootptr = malloc(sizeof(fescreen) * header->nScreens);
     newrootptr = memAlloc(2* oldlength, "feflow 64bit conversion", 0); 
-    newfescreen = newrootptr +sizeof(fibfileheader);
+    newfescreen = (fescreen *)((ubyte *)newrootptr + sizeof(fibfileheader));
 
-    newptr = (void *)((sizeof(fescreen) * header->nScreens)+ newrootptr+ sizeof(fibfileheader));
+    newptr = (ubyte *)newrootptr + sizeof(fibfileheader) + (sizeof(fescreen) * header->nScreens);
     memset(newrootptr, 0,2*oldlength);
     memcpy(newrootptr, oldrootptr, sizeof(fibfileheader));
 
     for (i = 0; i<header->nScreens; i++, oldfescreen++, newfescreen++){
       newfescreen->name = (char *)((Uint64)newptr - (Uint64)newrootptr );
-      newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfescreen->name + oldrootptr) );
+      newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfescreen->name));
       newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7)); 
       newfescreen->flags = oldfescreen->flags ;
       newfescreen->nLinks = oldfescreen->nLinks ;
@@ -1747,31 +1756,31 @@ void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
       newfescreen->links = (struct tagfelink *)((Uint64)newptr - (Uint64)newrootptr);
 
       newfelink = (struct tagfelink*) newptr;
-      newptr += sizeof(struct tagfelink) * oldfescreen->nLinks;
+      newptr = (ubyte *)newptr + sizeof(struct tagfelink) * oldfescreen->nLinks;
 
-      oldfelink= (struct tagfelink_disk *)((Uint64)oldfescreen->links + oldrootptr);
+      oldfelink = (struct tagfelink_disk *)((ubyte *)oldrootptr + (Uint64)oldfescreen->links);
 
       for(j=0; j<oldfescreen->nLinks;j++,newfelink++,oldfelink++){
         newfelink->name = (char *)((Uint64)newptr - (Uint64)newrootptr );
-        newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfelink->name + oldrootptr) );
+        newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfelink->name));
         newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7)); 
         
         newfelink->flags = oldfelink->flags;
 
         newfelink->linkToName = (char *)((Uint64)newptr - (Uint64)newrootptr );
-        newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfelink->linkToName + oldrootptr) );
+        newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfelink->linkToName));
         newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7)); 
       }
 
       newfescreen->atoms = (struct tagfeatom *)((Uint64)newptr - (Uint64)newrootptr);
       newfeatom = ( struct tagfeatom*) newptr;
-      oldfeatom = (struct tagfeatom_disk*) ((Uint64)oldfescreen->atoms + oldrootptr);
-      newptr += sizeof(struct tagfeatom) * oldfescreen->nAtoms;
+      oldfeatom = (struct tagfeatom_disk *)((ubyte *)oldrootptr + (Uint64)oldfescreen->atoms);
+      newptr = (ubyte *)newptr + sizeof(struct tagfeatom) * oldfescreen->nAtoms;
 
       for(j=0; j<oldfescreen->nAtoms;j++,newfeatom++,oldfeatom++){
         if (oldfeatom->name != 0){
           newfeatom->name = (char *)((Uint64)newptr - (Uint64)newrootptr );
-          newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfeatom->name + oldrootptr) );
+          newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfeatom->name));
           newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7)); 
         }
         newfeatom->flags = oldfeatom->flags;
@@ -1794,13 +1803,13 @@ void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
             newfeatom->pData = oldfeatom->pData;
           } else {
             newfeatom->pData = (ubyte *)((Uint64)newptr - (Uint64)newrootptr );
-            newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfeatom->pData + oldrootptr) );
+            newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfeatom->pData));
             newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7));
           }
         }
         if (oldfeatom->attribs != 0){
           newfeatom->attribs = (ubyte *)((Uint64)newptr - (Uint64)newrootptr );
-          newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfeatom->attribs + oldrootptr) );
+          newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfeatom->attribs));
           newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7)); 
         }
 //        strncpy(newfeatom->hotKeyModifiers, oldfeatom->hotKeyModifiers, 1);
@@ -1810,7 +1819,7 @@ void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
         newfeatom->drawstyle[1] = oldfeatom->drawstyle[1];
         if ((oldfeatom->region != 0) && (oldfeatom->region !=0xcdcdcdcd)){
           newfeatom->region = (char *)((Uint64)newptr - (Uint64)newrootptr );
-          newptr = stpcpy_reimplementation(newptr,  (char *)((Uint64)oldfeatom->region + oldrootptr) );
+          newptr = stpcpy_reimplementation(newptr, (char *)((ubyte *)oldrootptr + (Uint64)oldfeatom->region));
           newptr = (void*)(((Uint64)newptr + 8) & ((Uint64) ~7)); 
         }
 
@@ -1822,9 +1831,9 @@ void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     }
 
     newfescreen=newrootptr;
-    oldfescreen=oldrootptr + sizeof(fibfileheader);
+    oldfescreen = (fescreen_disk *)((ubyte *)oldrootptr + sizeof(fibfileheader));
 
-    oldfelink= (struct tagfelink_disk *)((Uint64)oldfescreen->links + oldrootptr);
+    oldfelink = (struct tagfelink_disk *)((ubyte *)oldrootptr + (Uint64)oldfescreen->links);
     newfelink = (struct tagfelink*) newptr;
 
 
@@ -1832,6 +1841,9 @@ void feScreensLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     *loadAddress = newrootptr;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 

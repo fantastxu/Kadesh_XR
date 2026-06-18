@@ -45,6 +45,10 @@ cscope.out
 *.DS_Store
 
 build
+build-*/
+build-*.zip
+.tools/
+*.deb
 
 # Required by clangd to properly discover headers
 compile_commands.json

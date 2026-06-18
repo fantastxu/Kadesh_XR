@@ -1521,7 +1521,7 @@ lifheader* tr64LifAdjustLoad(lifheader_disk *oldHeader, sdword oldLength)
     newHeader->teamEffect0 = (ubyte *)((Uint64)oldHeader->teamEffect0 + lenDiff);
     newHeader->teamEffect1 = (ubyte *)((Uint64)oldHeader->teamEffect1 + lenDiff);
 
-    memcpy ((void*)newHeader+sizeof(lifheader), (void*)oldHeader + sizeof(lifheader_disk), oldLength - sizeof(lifheader_disk));
+    memcpy((ubyte *)newHeader + sizeof(lifheader), (ubyte *)oldHeader + sizeof(lifheader_disk), oldLength - sizeof(lifheader_disk));
 
 //    memFree(oldHeader); // Probably should free this here as it'll not be free'ed elsewhere
     return newHeader;
@@ -2546,6 +2546,13 @@ itFitFine:;
 }
 
 #ifdef HW_PTR_64
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 void trListFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
     int i;
@@ -2562,11 +2569,11 @@ void trListFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     memsize offset=0;
     memsize loopsize=0;
 
-    void * oldptr = NULL;
-    void * newptr = NULL;
-    void * oldbase = NULL;
-    void * newbase = NULL;
-    void * tmpptr = NULL;
+    ubyte * oldptr = NULL;
+    ubyte * newptr = NULL;
+    ubyte * oldbase = NULL;
+    ubyte * newbase = NULL;
+    ubyte * tmpptr = NULL;
 
     int oldLength;
     int newLength;
@@ -2576,15 +2583,16 @@ void trListFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     oldLength = fileLoadAlloc(fileName, (void **)&oldbase, NonVolatile);
 
-    oldHeader = oldptr = oldbase;
+    oldHeader = (llfileheader *)oldbase;
+    oldptr = oldbase;
 
     //printf("%s size is %d\n", fileName, oldLength);
 
     newLength = 2*oldLength;
 
     newbase = memAlloc(2*oldLength, "texreg 64bit conversion", 0);
-    newHeader = newbase;
-    newptr =  (void*) newbase;
+    newHeader = (llfileheader *)newbase;
+    newptr = newbase;
 
     memset (newbase, 0 ,2*oldLength);
 
@@ -2602,8 +2610,8 @@ void trListFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     tmpptr=oldbase + 28 + ( newHeader->nElements * sizeof(llelement_disk));
 
-    oldElement= oldbase+ /*sizeof(llfileheader)*/ 28/*old llfileheader*/; 
-    newElement= newbase+ sizeof(llfileheader); 
+    oldElement = (llelement_disk *)(oldbase + /*sizeof(llfileheader)*/ 28/*old llfileheader*/);
+    newElement = (llelement *)(newbase + sizeof(llfileheader));
 
     for (i=0;i<newHeader->nElements;i++){
         newElement->textureName = (char*)((memsize)oldElement->textureName); 
@@ -2636,7 +2644,7 @@ void trListFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     }
 
-    oldptr = (void*)oldElement;
+    oldptr = (ubyte *)oldElement;
     memcpy(newptr,oldptr,newHeader->stringLength);
     offset+=newHeader->stringLength;
     newptr+=newHeader->stringLength;
@@ -2661,6 +2669,9 @@ void trListFileLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     
     *loadAddress = newbase;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 

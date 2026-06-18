@@ -23,7 +23,7 @@ These tools will vary depending on your Operating System (OS), so we have separa
 
 - [Linux](/Linux/BUILD.md)
 - [MacOS](/Mac/BUILD.md)
-- [Windows](/Windows/readme.txt)
+- [Windows](/Windows/BUILD.md)
 
 However these documentations are in various states of disrepair ([contributions welcome!](/documentation/README.md#helping-with-documentation)), so it might sometimes help to read that of another OS for pointers.
 

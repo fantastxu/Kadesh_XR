@@ -2578,6 +2578,13 @@ void SEstopsoundhandle(sdword *shandle, real32 fadetime)
 
 
 #ifdef HW_PTR_64
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 void loadbankAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
 	int i;
@@ -2667,6 +2674,9 @@ void loadbankAndConvertTo64Bit(char *fileName, void** loadAddress)
 	memFree(oldbase);
 	*loadAddress = newbase;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 

@@ -13,6 +13,7 @@ extern char *yytname[];
 %}
 
 %option noyywrap
+%option nounistd
 
 ws      [ \t]+
 comment2 \/\/.*

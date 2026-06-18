@@ -3,4 +3,6 @@ inc_src_third_party_crc = include_directories('.')
 
 lib_crc = static_library('hw_crc',
                          src_third_party_crc,
+                         include_directories: inc_src_game,
+                         dependencies: dep_sdl,
                          c_args: c_args)

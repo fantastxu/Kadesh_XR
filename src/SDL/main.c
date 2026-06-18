@@ -10,6 +10,9 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef _WIN32
+#define SDL_MAIN_HANDLED
+#endif
 #include <SDL2/SDL.h>
 
 #include "AIPlayer.h"
@@ -2171,6 +2174,10 @@ int main (int argc, char* argv[])
         }
     }
 #endif  /* Support for other platforms? */
+
+#ifdef _WIN32
+    SDL_SetMainReady();
+#endif
 
     // set audio resampling to highest quality
     SDL_SetHint(SDL_HINT_AUDIO_RESAMPLING_MODE, "3");

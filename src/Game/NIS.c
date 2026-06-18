@@ -4530,6 +4530,13 @@ sdword nisGenericObjectRegister(nisheader *header, char *name)
 
 
 #ifdef HW_PTR_64
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4302)
+#endif
+// TODO(#116): These legacy 32-bit asset files store byte offsets in fields
+// that runtime structs model as pointers. Keep the offsets as 32-bit integers
+// and resolve them at use time instead of widening them through pointer casts.
 void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 {
     int i;
@@ -4550,7 +4557,7 @@ void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     camerapath_disk *oldCamPath = NULL;
     camerapath *newCamPath = NULL;
 
-    void *offset = 0;
+    memsize offset = 0;
     memsize loopsize = 0;
 
     void *oldptr = NULL;
@@ -4589,11 +4596,11 @@ void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     newHeader->nEvents = oldHeader->nEvents;
 
     offset += sizeof(nisheader);
-    newptr += sizeof(nisheader);
+    newptr = (ubyte *)newptr + sizeof(nisheader);
 
     newHeader->objectPath = offset;
 
-    oldObjPath = (spaceobjpath_disk *)((void *)oldHeader + sizeof(nisheader_disk));
+    oldObjPath = (spaceobjpath_disk *)((ubyte *)oldHeader + sizeof(nisheader_disk));
     newObjPath = (spaceobjpath *)newptr;
 
     offset += sizeof(spaceobjpath) * newHeader->nObjectPaths;
@@ -4604,7 +4611,7 @@ void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     offset += sizeof(lightpath) * newHeader->nLightPaths;
     offset += sizeof(nisevent) * newHeader->nEvents;
 
-    newptr = (void *)((memsize)newbase + offset);
+    newptr = (ubyte *)newbase + offset;
 
     //printf("offest of objects: %x -- %d:%d:%d:%d\n", offset, newHeader->nObjectPaths, newHeader->nCameraPaths,
     //        newHeader->nLightPaths, newHeader->nEvents);
@@ -4616,26 +4623,26 @@ void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
         newObjPath[loopvar].parentIndex = oldObjPath[loopvar].parentIndex;
         newObjPath[loopvar].race = oldObjPath[loopvar].race;
         newObjPath[loopvar].nSamples = oldObjPath[loopvar].nSamples;
-        memcpy(newptr, oldptr + oldObjPath[loopvar].instance, 4 * oldObjPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldObjPath[loopvar].instance, 4 * oldObjPath[loopvar].nSamples);
         offset += 4 * newObjPath[loopvar].nSamples;
-        newptr += 4 * newObjPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + 4 * newObjPath[loopvar].nSamples;
         newObjPath[loopvar].timeOffset = oldObjPath[loopvar].timeOffset;
 
         newObjPath[loopvar].times = offset;
-        memcpy(newptr, oldptr + oldObjPath[loopvar].times, 4 * oldObjPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldObjPath[loopvar].times, 4 * oldObjPath[loopvar].nSamples);
         offset += 4 * newObjPath[loopvar].nSamples;
-        newptr += 4 * newObjPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + 4 * newObjPath[loopvar].nSamples;
 
         newObjPath[loopvar].parameters = offset;
-        memcpy(newptr, oldptr + oldObjPath[loopvar].parameters, sizeof(tcb) * oldObjPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldObjPath[loopvar].parameters, sizeof(tcb) * oldObjPath[loopvar].nSamples);
         offset += sizeof(tcb) * newObjPath[loopvar].nSamples;
-        newptr += sizeof(tcb) * newObjPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + sizeof(tcb) * newObjPath[loopvar].nSamples;
 
         for (j = 0; j < 6; j++) {
             newObjPath[loopvar].curve[j] = offset;
-            memcpy(newptr, oldptr + oldObjPath[loopvar].curve[j], sizeof(real32) * oldObjPath[loopvar].nSamples);
+            memcpy(newptr, (ubyte *)oldptr + oldObjPath[loopvar].curve[j], sizeof(real32) * oldObjPath[loopvar].nSamples);
             offset += sizeof(real32) * newObjPath[loopvar].nSamples;
-            newptr += sizeof(real32) * newObjPath[loopvar].nSamples;
+            newptr = (ubyte *)newptr + sizeof(real32) * newObjPath[loopvar].nSamples;
         }
     }
 
@@ -4647,35 +4654,35 @@ void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
     loopcount = newHeader->nCameraPaths;
     for (loopvar = 0; loopvar < loopcount; loopvar++) {
         newCamPath[loopvar].oLength = (udword)offset;
-        memcpy(newptr, oldptr + oldCamPath[loopvar].oLength, 4 * oldCamPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldCamPath[loopvar].oLength, 4 * oldCamPath[loopvar].nSamples);
         offset += 4 * newCamPath[loopvar].nSamples;
-        newptr += 4 * newCamPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + 4 * newCamPath[loopvar].nSamples;
 
         newCamPath[loopvar].nSamples = oldCamPath[loopvar].nSamples;
 
-        memcpy(newptr, oldptr + oldCamPath[loopvar].oLength, 4 * oldCamPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldCamPath[loopvar].oLength, 4 * oldCamPath[loopvar].nSamples);
         offset += 4 * newCamPath[loopvar].nSamples;
-        newptr += 4 * newCamPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + 4 * newCamPath[loopvar].nSamples;
 
         newCamPath[loopvar].times = offset;
-        memcpy(newptr, oldptr + oldCamPath[loopvar].times, 4 * oldCamPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldCamPath[loopvar].times, 4 * oldCamPath[loopvar].nSamples);
         offset += 4 * newCamPath[loopvar].nSamples;
-        newptr += 4 * newCamPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + 4 * newCamPath[loopvar].nSamples;
 
         newCamPath[loopvar].parameters = offset;
-        memcpy(newptr, oldptr + oldCamPath[loopvar].parameters, sizeof(tcb) * oldCamPath[loopvar].nSamples);
+        memcpy(newptr, (ubyte *)oldptr + oldCamPath[loopvar].parameters, sizeof(tcb) * oldCamPath[loopvar].nSamples);
         offset += sizeof(tcb) * newCamPath[loopvar].nSamples;
-        newptr += sizeof(tcb) * newCamPath[loopvar].nSamples;
+        newptr = (ubyte *)newptr + sizeof(tcb) * newCamPath[loopvar].nSamples;
 
         for (j = 0; j < 6; j++) {
             newCamPath[loopvar].curve[j] = offset;
-            memcpy(newptr, oldptr + oldCamPath[loopvar].curve[j], sizeof(real32) * oldCamPath[loopvar].nSamples);
+            memcpy(newptr, (ubyte *)oldptr + oldCamPath[loopvar].curve[j], sizeof(real32) * oldCamPath[loopvar].nSamples);
             offset += sizeof(real32) * newCamPath[loopvar].nSamples;
-            newptr += sizeof(real32) * newCamPath[loopvar].nSamples;
+            newptr = (ubyte *)newptr + sizeof(real32) * newCamPath[loopvar].nSamples;
         }
     }
 
-    memcpy(newptr, oldptr + (udword)oldHeader->stringBlock, oldHeader->stringBlockLength);
+    memcpy(newptr, (ubyte *)oldptr + (udword)oldHeader->stringBlock, oldHeader->stringBlockLength);
     newHeader->stringBlock = offset;
 
     offset += oldHeader->stringBlockLength;
@@ -4684,6 +4691,9 @@ void nisLoadAndConvertTo64Bit(char *fileName, void** loadAddress)
 
     *loadAddress = newbase;
 }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 
 
