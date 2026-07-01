@@ -446,7 +446,7 @@ int main(int argc, char **argv)
         fprintf(yyhout, "//\n");
         fprintf(yyhout, "//  level function pointer list\n");
         fprintf(yyhout, "//\n");
-        fprintf(yyhout, "extern const void* %s_FunctionPointers[];\n", levelName);
+        fprintf(yyhout, "extern funcptr const %s_FunctionPointers[];\n", levelName);
         fprintf(yyhout, "extern const unsigned int %s_FunctionPointerCount;\n", levelName);
     }
 
@@ -468,7 +468,7 @@ int main(int argc, char **argv)
         fprintf(yyfout, "#include \"%s\"  // prototypes and #includes for exposed game functions\n", houtfilename);
         fprintf(yyfout, "\n");
         fprintf(yyfout, "// FSM init/watch function pointers.\n");
-        fprintf(yyfout, "const void* %s_FunctionPointers[] =\n", levelName);
+        fprintf(yyfout, "funcptr const %s_FunctionPointers[] =\n", levelName);
         fprintf(yyfout, "{\n");
     }
 

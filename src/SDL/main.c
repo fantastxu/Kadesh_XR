@@ -69,6 +69,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#pragma clang diagnostic ignored "-Wc23-extensions" // TODO: find a way to call EM_ASM that satisfies clang
 #endif
 
 

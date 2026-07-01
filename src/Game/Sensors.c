@@ -4015,7 +4015,7 @@ void smSensorsBegin(char *name, featom *atom)
     {
 //        reg = (regionhandle)screen->atoms[index].region;
         regVerify(reg);
-        if (((featom *)reg->userID)->pData == (ubyte *)smViewportRender) //if this is a user region
+        if ((memsize)((featom *)reg->userID)->pData == (memsize)smViewportRender) //if this is a user region
         {
             smBackgroundColor = ((featom *)reg->userID)->contentColor;
 //            glClearColor(colUbyteToReal(colRed(smBackgroundColor)),

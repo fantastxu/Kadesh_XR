@@ -398,10 +398,11 @@ typedef struct
 }
 etgvariablecopy;
 //EOP_Function
+typedef memsize (*etgfunction)(void);
 typedef struct _etgfunctioncall_
 {
     etgopcode opcode;
-    memsize (*function)(void);                   //function to call
+    etgfunction function;                   //function to call
 #ifdef GENERIC_ETGCALLFUNCTION
     memsize (*wrap_function)(struct Effect *, struct etgeffectstatic *,struct _etgfunctioncall_ *);  //wrap function to call
 #endif
@@ -453,7 +454,7 @@ typedef void (*etgresolvefunction)(struct etgeffectstatic *stat, etgfunctioncall
 typedef struct
 {
     char *name;                                 //name of function
-    void *function;                             //function pointer
+    etgfunction function;                       //function pointer
 #ifdef GENERIC_ETGCALLFUNCTION
     memsize (*wrap_function)(struct Effect *, struct etgeffectstatic *,etgfunctioncall *);  //wrap function to call
 #endif

@@ -19,7 +19,10 @@
       mkShell {
         buildInputs = self.packages.x86_64-linux.default.buildInputs ++ [
           SDL2_image
-          clang-tools_16 # clangd, clang-format
+          clang-tools # clangd, clang-format
+          # TODO: Split out GCC and Clang to different dev shells. Currently they're both included (and therefore downloaded), which is not ideal if you just want to compile the game to play it.
+          clang # Must come after clang-tools to find system headers 🤪
+          llvm # to get llvm-symbolizer to get debug symbols in stack traces when compiling with clang
           meson
           pkg-config
           python3

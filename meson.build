@@ -51,6 +51,8 @@ c_base_args = [
 	'-DHAVE_CONFIG_H',
 	'-D_REENTRANT',
 
+	'-Wall',
+	'-Wextra',
 	# Treat all warnings as errors. We want all new code to be as safe & clean as possible
 	'-Werror',
 
@@ -58,7 +60,6 @@ c_base_args = [
 	# TODO: re-enable them one by one to fix them
 	'-Wno-address', # 2 occurrences
 	'-Wno-cast-function-type',
-	'-Wno-discarded-qualifiers',
 	'-Wno-enum-conversion', # 1 occurrence
 	'-Wno-empty-body',
 	'-Wno-format-security',
@@ -70,18 +71,13 @@ c_base_args = [
 	'-Wno-int-in-bool-context',
 	'-Wno-int-to-pointer-cast',
 	'-Wno-logical-not-parentheses',
-	'-Wno-maybe-uninitialized',
 	'-Wno-missing-field-initializers', # 1 occurrence
 	'-Wno-misleading-indentation', # 2 occurrences
-	'-Wno-multistatement-macros',
 	'-Wno-parentheses',
-	'-Wno-pedantic',
 	'-Wno-pointer-arith',
 	'-Wno-pointer-to-int-cast',
-	'-Wno-restrict',
+	'-Wno-pointer-sign',
 	'-Wno-sign-compare',
-	'-Wno-stringop-overflow',
-	'-Wno-stringop-overread',
 	'-Wno-type-limits',
 	'-Wno-unused-but-set-parameter',
 	'-Wno-unused-but-set-variable',
@@ -93,23 +89,34 @@ c_base_args = [
 	# TODO: Windows mingw build issues
 	'-Wno-array-bounds',
 	'-Wno-deprecated-declarations',
-	'-Wno-stringop-truncation',
 
 	# TODO: Linux gcc 13.2.0
 	'-Wno-unused-result',
 ]
 
-if host_machine.system() == 'emscripten'
+compiler = meson.get_compiler('c').get_id()
+if compiler == 'gcc'
 	c_base_args += [
 		# TODO: fix warnings
-		'-Wno-unknown-warning-option',
+		'-Wno-discarded-qualifiers',
+		'-Wno-maybe-uninitialized',
+		'-Wno-multistatement-macros',
+		'-Wno-restrict',
+		'-Wno-stringop-overflow',
+		'-Wno-stringop-overread',
+
+		# TODO: Windows mingw build issues
+		'-Wno-stringop-truncation',
+	]
+elif compiler == 'clang' or compiler == 'emscripten'
+	c_base_args += [
+		# TODO: fix warnings
 		'-Wno-constant-logical-operand',
-		'-Wno-deprecated-non-prototype',
-		'-Wno-pointer-sign',
 		'-Wno-invalid-source-encoding',
-		'-Wno-uninitialized',
-		'-Wno-sometimes-uninitialized',
 		'-Wno-non-literal-null-conversion', # 1 occurrence
+		'-Wno-sometimes-uninitialized',
+		'-Wno-strict-prototypes',
+		'-Wno-uninitialized', # 1 occurrence
 	]
 endif
 

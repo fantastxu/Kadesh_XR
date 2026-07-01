@@ -28,8 +28,8 @@
 #define LM_ShipSelectedTextColor    colRGB(255, 255, 105)
 #define LM_Ship2ListTextColor        colRGB(  0, 100, 140)
 #define LM_Ship2SelectedTextColor    colRGB(255, 220, 105)
-#define LM_UsedColor                colRGB(200,  50,  50);
-#define LM_AvailableColor           colRGB(50,  200,  50);
+#define LM_UsedColor                colRGB(200,  50,  50)
+#define LM_AvailableColor           colRGB(50,  200,  50)
 
 #define LM_DefaultFont          "default.hff"
 #define LM_ShipListFont         "HW_EuroseCond_11.hff"

@@ -739,11 +739,14 @@ bool32 SaveGame(char *filename)
     savefile = 0;
 
 #ifdef __EMSCRIPTEN__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions" // TODO: find a way to call EM_ASM that satisfies clang
     EM_ASM(
         FS.syncfs(function (err) {
             if (err) console.log("FS.syncfs error when saving game: " + err);
         });
     );
+#pragma clang diagnostic pop
 #endif
 
 

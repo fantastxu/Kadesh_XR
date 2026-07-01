@@ -71,6 +71,8 @@ typedef uword   bitflag16;
 typedef udword  bitflag32;
 typedef uqword  bitflag64;
 
+typedef void (*funcptr)(void);
+
 /*-------------------------------------------------------------------------
 	Functions for converting endian-specific values
 --------------------------------------------------------------------------*/

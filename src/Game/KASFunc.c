@@ -3630,8 +3630,8 @@ sdword kasfRenderedShips(GrowSelection *ships, sdword LOD) {
     if (ships == NULL || ships->selection == NULL)
         return 0;
 
-    LODmask = (ubyte)0b11111111u >> (7 - LOD);
-    // At LOD == 2:  0b00000111
+    LODmask = (ubyte) ((1 << 8) - 1) >> (7 - LOD);
+    // E.g. at LOD == 2: 0b00000111
 
     for (i = 0; i < ships->selection->numShips; ++i) // see if ship rendered at the specified LOD or lower
     {

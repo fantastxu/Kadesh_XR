@@ -783,7 +783,10 @@ void feUserRegionDraw(regionhandle region)
     featom *atom = (featom *)region->userID;
     fedrawfunction function;
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
     function = (fedrawfunction)atom->pData;                 //get draw function
+#pragma GCC diagnostic pop
     function(atom, region);                                 //call the draw function
 }
 
@@ -1227,7 +1230,10 @@ regionhandle feRegionsAdd(regionhandle parent, fescreen *screen, bool32 moveToFr
         {
             /* atom->region = NULL; */                            //assume no region for this atom
             case FA_UserRegion:                             //named old user region
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
                 atom->pData = (ubyte *)feDrawCallbackFind(atom->name);
+#pragma GCC diagnostic pop
 
                 if (atom->pData != NULL)
                 {

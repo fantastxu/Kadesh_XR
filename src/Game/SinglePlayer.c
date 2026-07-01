@@ -2934,7 +2934,7 @@ void singlePlayerKasMissionStart(MissionEnum mission)
     }
 }
 
-void *WatchFunctionAddress(MissionEnum mission)
+KASWatchFunction WatchFunctionAddress(MissionEnum mission)
 {
     switch (mission)
     {
@@ -2965,7 +2965,8 @@ void *WatchFunctionAddress(MissionEnum mission)
 }
 
 /* Get the proper FSM function list for the given mission index. */
-void const** FunctionListAddress(MissionEnum mission) {
+funcptr const* FunctionListAddress(MissionEnum mission)
+{
     switch (mission)
     {
         case MISSION_1_KHARAK_SYSTEM:              return Mission01_FunctionPointers;
@@ -3047,7 +3048,8 @@ KASWatchFunction MissionEnumToWatchFunction(MissionEnum mission)
     return WatchFunctionAddress(mission);
 }
 
-void const** MissionEnumToFunctionList(MissionEnum mission) {
+funcptr const* MissionEnumToFunctionList(MissionEnum mission)
+{
     dbgAssertOrIgnore(mission >= MISSION_ENUM_NOT_INITIALISED);
     dbgAssertOrIgnore(mission <  NUMBER_SINGLEPLAYER_MISSIONS);
     

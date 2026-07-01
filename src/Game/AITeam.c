@@ -237,20 +237,17 @@ void GenericCooperatingTeamDiedCB(AITeam *team)
     Some Save Game here
 =============================================================================*/
 
-void PreFixCooperatingTeamDiedCB(AITeam *team)
-{
-    if (team->cooperatingTeamDiedCB == aitSpecialDefenseCoopTeamDiedCB)
-    {
-        team->cooperatingTeamDiedCB = (void *)1;
-    }
-    else if (team->cooperatingTeamDiedCB == GenericCooperatingTeamDiedCB)
-    {
-        team->cooperatingTeamDiedCB = (void *)2;
-    }
-    else
-    {
+void PreFixCooperatingTeamDiedCB(AITeam* team) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+    if (team->cooperatingTeamDiedCB == aitSpecialDefenseCoopTeamDiedCB) {
+        team->cooperatingTeamDiedCB = (void*)1;
+    } else if (team->cooperatingTeamDiedCB == GenericCooperatingTeamDiedCB) {
+        team->cooperatingTeamDiedCB = (void*)2;
+    } else {
         team->cooperatingTeamDiedCB = 0;
     }
+#pragma GCC diagnostic pop
 }
 
 void FixCooperatingTeamDiedCB(AITeam *team)
@@ -2496,8 +2493,8 @@ void SaveThisAITeam(AITeam *team)
     sc->cooperatingTeam = (struct AITeam *)AITeamToTeamIndex(team->cooperatingTeam);
     sc->msgSender = (struct AITeam *)AITeamToTeamIndex(team->msgSender);
 
-    sc->kasFSMWatchFunction = (void *)kasConvertFuncPtrToOffset(team->kasFSMWatchFunction);
-    sc->kasStateWatchFunction = (void *)kasConvertFuncPtrToOffset(team->kasStateWatchFunction);
+    sc->kasFSMWatchFunction = (KASWatchFunction)kasConvertFuncPtrToOffset(team->kasFSMWatchFunction);
+    sc->kasStateWatchFunction = (KASWatchFunction)kasConvertFuncPtrToOffset(team->kasStateWatchFunction);
 
     SaveThisChunk(chunk);
     memFree(chunk);

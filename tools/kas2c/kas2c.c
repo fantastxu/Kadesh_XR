@@ -1565,7 +1565,7 @@ void kasInitializeStart(void)
 
     // function pointer
     if (yyfout)
-        fprintf(yyfout, "\t(void*)%s,\n", funcName);
+        fprintf(yyfout, "\t(funcptr)%s,\n", funcName);
     functionCount++;
 }
 
@@ -1657,7 +1657,7 @@ void kasWatchStart(void)
 
     // function pointer
     if (yyfout)
-        fprintf(yyfout, "\t(void*)%s,\n", funcName);
+        fprintf(yyfout, "\t(funcptr)%s,\n", funcName);
     functionCount++;
 }
 

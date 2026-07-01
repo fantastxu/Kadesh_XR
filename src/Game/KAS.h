@@ -103,8 +103,8 @@ void kasInit(void);
 // Save Game Stuff
 void kasSave(void);
 void kasLoad(void);
-void *kasConvertOffsetToFuncPtr(sdword offset);
-sdword kasConvertFuncPtrToOffset(void *func);
+funcptr kasConvertOffsetToFuncPtr(sdword offset);
+sdword kasConvertFuncPtrToOffset(funcptr func);
 
 
 #endif

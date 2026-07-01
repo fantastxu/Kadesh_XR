@@ -1382,7 +1382,7 @@ void kasLoad(void)
     timTimerLoad();
 }
 
-sdword kasConvertFuncPtrToOffset(void *func)
+sdword kasConvertFuncPtrToOffset(funcptr func)
 {
     if (func == NULL)
     {
@@ -1391,7 +1391,7 @@ sdword kasConvertFuncPtrToOffset(void *func)
     else
     {
         udword i;
-        const void** func_list;
+        funcptr const* func_list;
         udword func_list_size;
 
         func_list
@@ -1404,7 +1404,7 @@ sdword kasConvertFuncPtrToOffset(void *func)
 
         for (i = 0; i < func_list_size; i++)
         {
-            if (func_list[i] == (void*)func)
+            if (func_list[i] == func)
                 return (sdword)i;
         }
 
@@ -1412,7 +1412,7 @@ sdword kasConvertFuncPtrToOffset(void *func)
     }
 }
 
-void *kasConvertOffsetToFuncPtr(sdword offset)
+funcptr kasConvertOffsetToFuncPtr(sdword offset)
 {
     if (offset == -1)
     {
@@ -1420,7 +1420,7 @@ void *kasConvertOffsetToFuncPtr(sdword offset)
     }
     else
     {
-        const void** func_list;
+        funcptr const* func_list;
         udword func_list_size;
 
         func_list =

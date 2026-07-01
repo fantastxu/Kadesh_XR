@@ -1026,6 +1026,8 @@ bool32 setupPixelFormat()
 	lastFull   = fullScreen;
 
 #ifndef __EMSCRIPTEN__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
     glBindBuffer = SDL_GL_GetProcAddress("glBindBuffer");
     glDeleteBuffers = SDL_GL_GetProcAddress("glDeleteBuffers");
     glGenBuffers = SDL_GL_GetProcAddress("glGenBuffers");
@@ -1033,6 +1035,8 @@ bool32 setupPixelFormat()
     glBufferSubData = SDL_GL_GetProcAddress("glBufferSubData");
     glTexStorage2D = SDL_GL_GetProcAddress("glTexStorage2D");
     glGenerateMipmap = SDL_GL_GetProcAddress("glGenerateMipmap");
+#pragma GCC diagnostic pop
+
 #endif
 
     gl_extensions = glGetString(GL_EXTENSIONS);

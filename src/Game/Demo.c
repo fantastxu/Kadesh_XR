@@ -209,7 +209,7 @@ void demStateSave(void)
 #if DEM_CHECKSUM
     sdword numShips;
 #endif
-    ubyte keyScanCodeCopy;
+    keyScanType keyScanCodeCopy;
 
     dbgAssertOrIgnore(demDemoRecording);
     state.time = taskTimeElapsed;                           //basic state stuff
@@ -266,14 +266,11 @@ void demStateSave(void)
 
     for (index = state.nKeys = 0; index < KEY_TOTAL_KEYS; index++)
     {                                                       //for all keys
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
-        memcpy(&keyScanCodeCopy, &keyScanCode[index], sizeof(ubyte));
-#pragma GCC diagnostic pop
-        if (keyScanCodeCopy != 0)
+        keyScanCodeCopy = keyScanCode[index];
+        if (keyScanCodeCopy.keypressed)
         {                                                   //if this scan code has some activity
             state.key[state.nKeys].index = (ubyte)index;    //save it
-            state.key[state.nKeys].key = keyScanCode[index];
+            state.key[state.nKeys].key = keyScanCodeCopy;
             state.nKeys++;                                  //and increase the number of keys
         }
     }

@@ -232,7 +232,7 @@ MissionEnum      WatchFunctionToMissionEnum(KASWatchFunction watchFunction);
 KASWatchFunction MissionEnumToWatchFunction(MissionEnum mission);
 
 udword FunctionListSize(MissionEnum mission);
-const void** MissionEnumToFunctionList(MissionEnum mission);
+funcptr const* MissionEnumToFunctionList(MissionEnum mission);
 
 #if SP_NISLET_TEST
 void spNISletTestAttempt(sdword index);
