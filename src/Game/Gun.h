@@ -41,6 +41,14 @@
 bool32 gunCanShoot(Ship *ship, Gun *gun);
 bool32 gunOrientGimbleGun(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target);
 void missileShoot(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target);
+void gunRegenerateOneMissile(Ship* ship, GunType gunType);
+void gunRegenerateOneMissileAfter(Ship* ship, GunType gunType, real32* lastRegenerateTime, real32 regenerateTime);
+void gunRegenerateOneMissileAfterLag(Ship* ship,
+                                     GunType gunType,
+                                     real32* lastRegenerateTime,
+                                     real32 regenerateTime,
+                                     real32* lastTargetingTime,
+                                     real32 lagTime);
 void gunShoot(Ship *ship,Gun *gun, SpaceObjRotImpTarg *target);
 bool32 gunShootGunsAtTarget(Ship *ship,SpaceObjRotImpTarg *target,real32 range,vector *trajectory);
 bool32 gunShootGunsAtMultipleTargets(Ship *ship);

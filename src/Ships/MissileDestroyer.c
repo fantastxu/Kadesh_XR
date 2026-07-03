@@ -98,49 +98,19 @@ void MissileDestroyerAttackPassive(Ship *ship,Ship *target,bool32 rotate)
     }
 }
 
-void MissileDestroyerHousekeep(Ship *ship)
+// Regenerates missiles in Missile Destroyer
+void MissileDestroyerHousekeep(Ship* ship)
 {
-    ShipStaticInfo *shipstaticinfo = (ShipStaticInfo *)ship->staticinfo;
-    MissileDestroyerSpec *spec = (MissileDestroyerSpec *)ship->ShipSpecifics;
-    MissileDestroyerStatics *mdestroyerstat = (MissileDestroyerStatics *)shipstaticinfo->custstatinfo;
-    sdword numGuns;
-    sdword i;
-    Gun *gun;
-    GunStatic *gunstatic;
-    sdword minMissiles;
-    sdword minIndex;
+    ShipStaticInfo* shipStaticInfo = (ShipStaticInfo*)ship->staticinfo;
+    MissileDestroyerStatics* mdestroyerstat = (MissileDestroyerStatics*)shipStaticInfo->custstatinfo;
+    MissileDestroyerSpec* spec = (MissileDestroyerSpec*)ship->ShipSpecifics;
 
-    if ((universe.totaltimeelapsed - spec->lasttimeDidSpecialTargeting) > mdestroyerstat->missileLagVolleyTime)
-    {
-        if ((universe.totaltimeelapsed - spec->lasttimeRegeneratedMissiles) > mdestroyerstat->missileRegenerateTime)
-        {
-            spec->lasttimeRegeneratedMissiles = universe.totaltimeelapsed;
-            numGuns = ship->gunInfo->numGuns;
-
-            // find missile launcher with least missiles, and give it a missile
-            for (i=0,minIndex=-1,minMissiles=100000;i<numGuns;i++)
-            {
-                gunstatic = &shipstaticinfo->gunStaticInfo->gunstatics[i];
-                if (gunstatic->guntype == GUN_MissileLauncher)
-                {
-                    gun = &ship->gunInfo->guns[i];
-                    if (gun->numMissiles < gunstatic->maxMissiles)
-                    {
-                        if (gun->numMissiles < minMissiles)
-                        {
-                            minMissiles = gun->numMissiles;
-                            minIndex = i;
-                        }
-                    }
-                }
-            }
-
-            if (minIndex != -1)
-            {
-                ship->gunInfo->guns[minIndex].numMissiles++;
-            }
-        }
-    }
+    gunRegenerateOneMissileAfterLag(ship,
+                                    GUN_MissileLauncher,
+                                    &spec->lasttimeRegeneratedMissiles,
+                                    mdestroyerstat->missileRegenerateTime,
+                                    &spec->lasttimeDidSpecialTargeting,
+                                    mdestroyerstat->missileLagVolleyTime);
 }
 
 bool32 MissileDestroyerSpecialTarget(Ship *ship,void *custom)

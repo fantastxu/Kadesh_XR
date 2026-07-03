@@ -201,6 +201,63 @@ dontdospecialpassivefix2:
     }
 }
 
+// Find missile launcher with fewest missiles, and give it a missile.
+void gunRegenerateOneMissile(Ship* ship, GunType gunType)
+{
+    if (ship == NULL) return;
+
+    GunInfo* gunInfo = ship->gunInfo;
+    ShipStaticInfo* shipStaticInfo = ship->staticinfo;
+    if (shipStaticInfo == NULL || gunInfo == NULL) return;
+
+    GunStaticInfo* gunStaticInfo = shipStaticInfo->gunStaticInfo;
+    if (gunStaticInfo == NULL) return;
+
+    GunStatic* gunstatic;
+    Gun* gun;
+    sdword index;
+    sdword minIndex = -1;
+    sdword minMissiles = 100000;
+
+    for (index = 0; index < gunInfo->numGuns; index++)
+    {
+        gunstatic = &gunStaticInfo->gunstatics[index];
+        if (gunstatic->guntype == gunType)
+        {
+            gun = &gunInfo->guns[index];
+            if (gun->numMissiles < gunstatic->maxMissiles &&
+                gun->numMissiles < minMissiles)
+            {
+                minMissiles = gun->numMissiles;
+                minIndex = index;
+            }
+        }
+    }
+
+    if (minIndex != -1)
+    {
+        gunInfo->guns[minIndex].numMissiles++;
+    }
+}
+
+void gunRegenerateOneMissileAfter(Ship* ship, GunType gunType, real32* lastRegenerateTime, real32 regenerateTime)
+{
+    if (universe.totaltimeelapsed - *lastRegenerateTime <= regenerateTime) return;
+    *lastRegenerateTime = universe.totaltimeelapsed;
+    gunRegenerateOneMissile(ship, gunType);
+}
+
+void gunRegenerateOneMissileAfterLag(Ship* ship,
+                                     GunType gunType,
+                                     real32* lastRegenerateTime,
+                                     real32 regenerateTime,
+                                     real32* lastTargetingTime,
+                                     real32 lagTime)
+{
+    if (universe.totaltimeelapsed - *lastTargetingTime <= lagTime) return;
+    gunRegenerateOneMissileAfter(ship, gunType, lastRegenerateTime, regenerateTime);
+}
+
 /*-----------------------------------------------------------------------------
     Name        : gunNewGimbleUpdateCoordSys
     Description : update a New_Gimble gun's coordinate system to reflect gun->angle, gun->declination

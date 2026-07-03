@@ -634,9 +634,7 @@ bool32 MinelayerCorvetteSpecialActivate(Ship *ship)
 
 void MineLayerCorvetteDied(Ship *ship)
 {
-    MinelayerCorvetteStatics *minelayercorvettestatics;
     MinelayerCorvetteSpec *spec = (MinelayerCorvetteSpec *)ship->ShipSpecifics;
-    minelayercorvettestatics = (MinelayerCorvetteStatics *) ((ShipStaticInfo *)(ship->staticinfo))->custstatinfo;
 
     if(spec->mineforminfo != NULL)
     {
@@ -645,53 +643,17 @@ void MineLayerCorvetteDied(Ship *ship)
     }
 }
 
-/*-----------------------------------------------------------------------------
-    Name        : MinelayerCorvetteHousekeep
-    Description : Regenerates mines in Minlayer corvette
-    Inputs      :
-    Outputs     :
-    Return      :
-----------------------------------------------------------------------------*/
-void MinelayerCorvetteHousekeep(Ship *ship)
+// Regenerates mines in Minelayer Corvette
+void MinelayerCorvetteHousekeep(Ship* ship)
 {
-    ShipStaticInfo *shipstaticinfo = (ShipStaticInfo *)ship->staticinfo;
-    MinelayerCorvetteSpec *spec = (MinelayerCorvetteSpec *)ship->ShipSpecifics;
-    MinelayerCorvetteStatics *mstat = (MinelayerCorvetteStatics *)shipstaticinfo->custstatinfo;
-    sdword numGuns;
-    sdword i;
-    Gun *gun;
-    GunStatic *gunstatic;
-    sdword minMissiles;
-    sdword minIndex;
+    ShipStaticInfo* shipStaticInfo = (ShipStaticInfo*)ship->staticinfo;
+    MinelayerCorvetteSpec* spec = (MinelayerCorvetteSpec*)ship->ShipSpecifics;
+    MinelayerCorvetteStatics* mstat = (MinelayerCorvetteStatics*)shipStaticInfo->custstatinfo;
 
-    if ((universe.totaltimeelapsed - spec->lasttimeRegeneratedMines) > mstat->mineRegenerateTime)
-    {
-        spec->lasttimeRegeneratedMines = universe.totaltimeelapsed;
-        numGuns = ship->gunInfo->numGuns;
-
-        // find missile launcher with least missiles, and give it a missile
-        for (i=0,minIndex=-1,minMissiles=100000;i<numGuns;i++)
-        {
-            gunstatic = &shipstaticinfo->gunStaticInfo->gunstatics[i];
-            if (gunstatic->guntype == GUN_MineLauncher)
-            {
-                gun = &ship->gunInfo->guns[i];
-                if (gun->numMissiles < gunstatic->maxMissiles)
-                {
-                    if (gun->numMissiles < minMissiles)
-                    {
-                        minMissiles = gun->numMissiles;
-                        minIndex = i;
-                    }
-                }
-            }
-        }
-
-        if (minIndex != -1)
-        {
-            ship->gunInfo->guns[minIndex].numMissiles++;
-        }
-    }
+    gunRegenerateOneMissileAfter(ship,
+                                 GUN_MineLauncher,
+                                 &spec->lasttimeRegeneratedMines,
+                                 mstat->mineRegenerateTime);
 }
 
 /*-----------------------------------------------------------------------------

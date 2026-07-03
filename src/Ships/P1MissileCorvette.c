@@ -93,49 +93,19 @@ void P1MissileCorvetteAttackPassive(Ship *ship,Ship *target,bool32 rotate)
     }
 }
 
-void P1MissileCorvetteHousekeep(Ship *ship)
+// Regenerates missiles in Missile Corvette
+void P1MissileCorvetteHousekeep(Ship* ship)
 {
-    ShipStaticInfo *shipstaticinfo = (ShipStaticInfo *)ship->staticinfo;
-    P1MissileCorvetteSpec *spec = (P1MissileCorvetteSpec *)ship->ShipSpecifics;
-    P1MissileCorvetteStatics *mcorvettestat = (P1MissileCorvetteStatics *)shipstaticinfo->custstatinfo;
-    sdword numGuns;
-    sdword i;
-    Gun *gun;
-    GunStatic *gunstatic;
-    sdword minMissiles;
-    sdword minIndex;
+    ShipStaticInfo* shipStaticInfo = (ShipStaticInfo*)ship->staticinfo;
+    P1MissileCorvetteStatics* mcorvettestat = (P1MissileCorvetteStatics*)shipStaticInfo->custstatinfo;
+    P1MissileCorvetteSpec* spec = (P1MissileCorvetteSpec*)ship->ShipSpecifics;
 
-    if ((universe.totaltimeelapsed - spec->lasttimeDidSpecialTargeting) > mcorvettestat->missileLagVolleyTime)
-    {
-        if ((universe.totaltimeelapsed - spec->lasttimeRegeneratedMissiles) > mcorvettestat->missileRegenerateTime)
-        {
-            spec->lasttimeRegeneratedMissiles = universe.totaltimeelapsed;
-            numGuns = ship->gunInfo->numGuns;
-
-            // find missile launcher with least missiles, and give it a missile
-            for (i=0,minIndex=-1,minMissiles=100000;i<numGuns;i++)
-            {
-                gunstatic = &shipstaticinfo->gunStaticInfo->gunstatics[i];
-                if (gunstatic->guntype == GUN_MissileLauncher)
-                {
-                    gun = &ship->gunInfo->guns[i];
-                    if (gun->numMissiles < gunstatic->maxMissiles)
-                    {
-                        if (gun->numMissiles < minMissiles)
-                        {
-                            minMissiles = gun->numMissiles;
-                            minIndex = i;
-                        }
-                    }
-                }
-            }
-
-            if (minIndex != -1)
-            {
-                ship->gunInfo->guns[minIndex].numMissiles++;
-            }
-        }
-    }
+    gunRegenerateOneMissileAfterLag(ship,
+                                    GUN_MissileLauncher,
+                                    &spec->lasttimeRegeneratedMissiles,
+                                    mcorvettestat->missileRegenerateTime,
+                                    &spec->lasttimeDidSpecialTargeting,
+                                    mcorvettestat->missileLagVolleyTime);
 }
 
 bool32 P1MissileCorvetteSpecialTarget(Ship *ship,void *custom)
