@@ -1429,12 +1429,16 @@ funcptr kasConvertOffsetToFuncPtr(sdword offset)
             ? FunctionListSize(spGetCurrentMission())
             : 0);
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
+#endif
         return ((udword)offset < func_list_size
             ? func_list[offset]
             : NULL);
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
     }
 }
 

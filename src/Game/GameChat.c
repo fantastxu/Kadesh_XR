@@ -922,10 +922,14 @@ void gcStartup(void)
         chatdrawatom.y      = gcScreenHandle->atoms[0].y;
         chatdrawatom.width  = gcScreenHandle->atoms[0].width;
         chatdrawatom.height = gcScreenHandle->atoms[0].height;
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
+#endif
         chatdrawatom.pData = (ubyte *)gcChatTextDraw;
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 
         chatwidth = chatdrawatom.width;
 

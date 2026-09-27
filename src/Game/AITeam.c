@@ -238,8 +238,10 @@ void GenericCooperatingTeamDiedCB(AITeam *team)
 =============================================================================*/
 
 void PreFixCooperatingTeamDiedCB(AITeam* team) {
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
+#endif
     if (team->cooperatingTeamDiedCB == aitSpecialDefenseCoopTeamDiedCB) {
         team->cooperatingTeamDiedCB = (void*)1;
     } else if (team->cooperatingTeamDiedCB == GenericCooperatingTeamDiedCB) {
@@ -247,7 +249,9 @@ void PreFixCooperatingTeamDiedCB(AITeam* team) {
     } else {
         team->cooperatingTeamDiedCB = 0;
     }
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 }
 
 void FixCooperatingTeamDiedCB(AITeam *team)

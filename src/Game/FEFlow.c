@@ -783,10 +783,14 @@ void feUserRegionDraw(regionhandle region)
     featom *atom = (featom *)region->userID;
     fedrawfunction function;
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
+#endif
     function = (fedrawfunction)atom->pData;                 //get draw function
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
     function(atom, region);                                 //call the draw function
 }
 
@@ -1230,10 +1234,14 @@ regionhandle feRegionsAdd(regionhandle parent, fescreen *screen, bool32 moveToFr
         {
             /* atom->region = NULL; */                            //assume no region for this atom
             case FA_UserRegion:                             //named old user region
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
+#endif
                 atom->pData = (ubyte *)feDrawCallbackFind(atom->name);
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 
                 if (atom->pData != NULL)
                 {

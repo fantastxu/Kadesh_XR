@@ -971,8 +971,10 @@ void InitShipForResourceCollection(Ship *ship,Resource *resource)
 
 void PreFix_ShipXHarvestsResourceY(Ship *ship)
 {
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
+#endif
     if (ship->ShipXHarvestsResourceY == DefaultShipHarvestsResource)
     {
         ship->ShipXHarvestsResourceY = (void *) 0;
@@ -985,7 +987,9 @@ void PreFix_ShipXHarvestsResourceY(Ship *ship)
     {
         ship->ShipXHarvestsResourceY = (void *) -1;
     }
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 }
 
 void Fix_ShipXHarvestsResourceY(Ship *ship)
