@@ -2985,16 +2985,18 @@ void SalCapOrderChangedCleanUp(Ship *ship)
     #endif
             salCapUnBusySalvagePoint(ship,spec->target);
             if (spec->target->salvageInfo->numNeededForSalvage > 0) {
-                dbgAssertOrIgnore(spec->target->header.objtype == OBJ_ShipType);
-                Ship* shipTarget = (Ship*)spec->target;
-                // ship isn't capable of being salvaged now...so undisable it
-                if ((shipTarget->shiptype != CryoTray) &&
-                    !bitTest(spec->target->specialFlags2, SPECIAL_2_DisabledForever) &&
-                    shipTarget->playerowner->playerState == PLAYER_ALIVE) {
-                    bitSet(spec->target->header.flags, SOF_Selectable);
+                // the target can also be a derelict (e.g. the Khar-Selim in mission 2)
+                if (spec->target->header.objtype == OBJ_ShipType) {
+                    Ship* shipTarget = (Ship*)spec->target;
+                    // ship isn't capable of being salvaged now...so undisable it
+                    if ((shipTarget->shiptype != CryoTray) &&
+                        !bitTest(spec->target->specialFlags2, SPECIAL_2_DisabledForever) &&
+                        shipTarget->playerowner->playerState == PLAYER_ALIVE) {
+                        bitSet(spec->target->header.flags, SOF_Selectable);
+                    }
+                    bitClear(shipTarget->dontrotateever, 1);
+                    bitClear(shipTarget->dontapplyforceever, 1);
                 }
-                bitClear(shipTarget->dontrotateever, 1);
-                bitClear(shipTarget->dontapplyforceever, 1);
 
                 if (!bitTest(spec->target->specialFlags2, SPECIAL_2_DisabledForever) &&
                     (spec->target->salvageInfo->numSalvagePoints - spec->target->salvageInfo->numSalvagePointsFree >
