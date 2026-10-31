@@ -3107,9 +3107,6 @@ void partModifyColorC(psysPtr psys, color c)
     udword i;
     real32 r, g, b, a;
 
-#if FIX_ENDIAN
-    c = FIX_ENDIAN_INT_32(c);
-#endif
 
     particle *p = (particle*)(psys + partHeaderSize(psys));
 
@@ -3134,9 +3131,6 @@ void partModifyDeltaColorC(psysPtr psys, color c)
     udword i;
     real32 r, g, b, a;
 
-#if FIX_ENDIAN
-    c = FIX_ENDIAN_INT_32(c);
-#endif
 
     particle *p = (particle*)(psys + partHeaderSize(psys));
 
@@ -3268,9 +3262,6 @@ void partModifyAddColor(psysPtr psys, color c)
 {
     udword i;
 
-#if FIX_ENDIAN
-    c = FIX_ENDIAN_INT_32(c);
-#endif
 
     real32 r = colUbyteToReal(colRed(c));
     real32 g = colUbyteToReal(colGreen(c));
@@ -3967,4 +3958,3 @@ void partCreateCallbackSet(void (*function)(sdword userValue, ubyte *userData), 
     partCreateUserValue = userValue;
     partCreateUserData  = userData;
 }
-

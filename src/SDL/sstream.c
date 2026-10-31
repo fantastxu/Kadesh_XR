@@ -176,9 +176,6 @@ udword soundstreamopenfile(char *pszStreamFile, smemsize *handle)
 #if VCE_BACKWARDS_COMPATIBLE
     fileBlockRead(streamfile, &identifier, sizeof(identifier));//read in an identifier
 
-#if FIX_ENDIAN
-    identifier = FIX_ENDIAN_INT_32( identifier );
-#endif
 
     if (identifier == ID_STREAM_DATA)
     {                                                       //if it's 'DATA'
@@ -190,9 +187,6 @@ udword soundstreamopenfile(char *pszStreamFile, smemsize *handle)
 
 	fileBlockRead(streamfile, &checksum, sizeof(checksum));
 
-#if FIX_ENDIAN
-    checksum = FIX_ENDIAN_INT_32( checksum );
-#endif
 
 	fileSeek(streamfile, 0, FS_Start);
 
@@ -733,10 +727,6 @@ sdword ssSubtitleRead(STREAMHEADER *header, filehandle handle, sdword actornum, 
     length = fileBlockRead(handle, header, sizeof(STREAMHEADER));//read in the "INFO" and length
     dbgAssertOrIgnore(length == sizeof(STREAMHEADER));
 
-#if FIX_ENDIAN
-    header->ID = FIX_ENDIAN_INT_32(header->ID);
-    header->size = FIX_ENDIAN_INT_32(header->size);
-#endif
     if (header->ID != ID_STREAM_INFO)
     {                                                       //if we didn't read "INFO"
         //!!!dbgAssertOrIgnore(header->ID == ID_STREAM_DATA);            //it must have been "DATA"
@@ -750,10 +740,6 @@ sdword ssSubtitleRead(STREAMHEADER *header, filehandle handle, sdword actornum, 
             currentOffset = fileSeek(handle, 0, FS_Current);//get current location in file
             fileSeek(handle, header->size, FS_Current);     //seek to end of data to read in the info
             length2 = fileBlockRead(handle, &header2, sizeof(STREAMHEADER));
-#if FIX_ENDIAN
-            header2.ID = FIX_ENDIAN_INT_32(header2.ID);
-            header2.size = FIX_ENDIAN_INT_32(header2.size);
-#endif
             if (header2.ID != ID_STREAM_INFO)
             {                                               //if didn't find data
                 fileSeek(handle, currentOffset, FS_Start);  //seek back to start of data
@@ -789,10 +775,6 @@ foundInfo:;
     else
     {
         length2 = fileBlockRead(handle, header, sizeof(STREAMHEADER));
-#if FIX_ENDIAN
-        header->ID = FIX_ENDIAN_INT_32(header->ID);
-        header->size = FIX_ENDIAN_INT_32(header->size);
-#endif
     }
 #endif
     dbgAssertOrIgnore(length2 == sizeof(STREAMHEADER));
@@ -1408,4 +1390,3 @@ Recover:
 #endif // _MACOSX_FIX_SOUND
     return 1;
 }
-

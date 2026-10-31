@@ -327,28 +327,10 @@ static void bigFilenameExtract(char *filenameonly, char *fullpathname)
 static void bigTOCFileEntryWrite(bigTOCFileEntry *fileEntry, FILE *bigFilePtr)
 {
 // fiddle for writing
-#if FIX_ENDIAN
-    fileEntry->nameCRC1     = FIX_ENDIAN_INT_32( fileEntry->nameCRC1     );
-    fileEntry->nameCRC2     = FIX_ENDIAN_INT_32( fileEntry->nameCRC2     );
-    fileEntry->nameLength   = FIX_ENDIAN_INT_16( fileEntry->nameLength   );
-    fileEntry->storedLength = FIX_ENDIAN_INT_32( fileEntry->storedLength );
-    fileEntry->realLength   = FIX_ENDIAN_INT_32( fileEntry->realLength   );
-    fileEntry->offset       = FIX_ENDIAN_INT_32( fileEntry->offset       );
-    fileEntry->timeStamp    = FIX_ENDIAN_INT_32( fileEntry->timeStamp    );
-#endif
 
     fwrite((void *)fileEntry, sizeof(bigTOCFileEntry), 1, bigFilePtr);
 
 // put it back the way it was
-#if FIX_ENDIAN
-    fileEntry->nameCRC1     = FIX_ENDIAN_INT_32( fileEntry->nameCRC1     );
-    fileEntry->nameCRC2     = FIX_ENDIAN_INT_32( fileEntry->nameCRC2     );
-    fileEntry->nameLength   = FIX_ENDIAN_INT_16( fileEntry->nameLength   );
-    fileEntry->storedLength = FIX_ENDIAN_INT_32( fileEntry->storedLength );
-    fileEntry->realLength   = FIX_ENDIAN_INT_32( fileEntry->realLength   );
-    fileEntry->offset       = FIX_ENDIAN_INT_32( fileEntry->offset       );
-    fileEntry->timeStamp    = FIX_ENDIAN_INT_32( fileEntry->timeStamp    );
-#endif
 }
 
 /*-----------------------------------------------------------------------------
@@ -364,13 +346,8 @@ static void bigTOCFileEntryWrite(bigTOCFileEntry *fileEntry, FILE *bigFilePtr)
 static int bigTOCWrite(FILE *fp, bigTOC *toc)
 {
     int i;
-#if FIX_ENDIAN
-	int numFiles = FIX_ENDIAN_INT_32( toc->numFiles );
-	int flags    = FIX_ENDIAN_INT_32( toc->flags );
-#else
 	int numFiles = toc->numFiles;
 	int flags    = toc->flags;
-#endif
 
     fwrite((void *)&numFiles, sizeof(toc->numFiles), 1, fp);
     fwrite((void *)&flags,    sizeof(toc->flags),    1, fp);
@@ -404,10 +381,6 @@ static int bigTOCRead(FILE *fp, bigTOC *toc)
     fread((void *)&(toc->numFiles), sizeof(toc->numFiles), 1, fp);
     fread((void *)&(toc->flags),    sizeof(toc->flags),    1, fp);
 
-#if FIX_ENDIAN
-  	toc->numFiles = FIX_ENDIAN_INT_32( toc->numFiles );
-	  toc->flags    = FIX_ENDIAN_INT_32( toc->flags );
-#endif
 
     if (toc->numFiles)
     {
@@ -440,20 +413,6 @@ static int bigTOCRead(FILE *fp, bigTOC *toc)
 
         }
 
-#if FIX_ENDIAN
-        //int i;
-		for( i=0; i < toc->numFiles; ++i )
-		{
-			bigTOCFileEntry *e = &toc->fileEntries[i];
-			e->nameCRC1     = FIX_ENDIAN_INT_32( e->nameCRC1 );
-			e->nameCRC2     = FIX_ENDIAN_INT_32( e->nameCRC2 );
-			e->nameLength   = FIX_ENDIAN_INT_16( e->nameLength );
-			e->storedLength = FIX_ENDIAN_INT_32( e->storedLength );
-			e->realLength   = FIX_ENDIAN_INT_32( e->realLength );
-			e->offset       = FIX_ENDIAN_INT_32( e->offset );
-			e->timeStamp    = FIX_ENDIAN_INT_32( e->timeStamp );
-		}
-#endif
     }
     
     return 1;
@@ -1656,22 +1615,13 @@ int bigFastCreate(char *bigfilename, int numFiles, char *filenames[], int optCom
                 break;
 
             case 0:
-#if FIX_ENDIAN
-                filesAdded = FIX_ENDIAN_INT_32( filesAdded );
-#endif
                 fwrite((void *)&(filesAdded), sizeof(filesAdded), 1, bigFP);
                 filesAdded = 0;
                 
-#if FIX_ENDIAN
-                toc.flags = FIX_ENDIAN_INT_32( toc.flags );
-#endif
 
                 fwrite((void *)&(toc.flags), sizeof(toc.flags), 1, bigFP);
 
 // reset back again
-#if FIX_ENDIAN
-                toc.flags = FIX_ENDIAN_INT_32( toc.flags );
-#endif
                 break;
 
             case 1:

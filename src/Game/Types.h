@@ -61,35 +61,6 @@ typedef uqword  bitflag64;
 
 typedef void (*funcptr)(void);
 
-/*-------------------------------------------------------------------------
-	Functions for converting endian-specific values
---------------------------------------------------------------------------*/
-
-// NB: Homeworld was originally written for IBM-compatible PCs which use
-//     the little-endian convention. All data structures read/written from/to
-//     disk should be assumed to be byte-arranged in this way. Consequently we
-//     only need to support conversion to/from little-endian data types.
-#define HW_ENDIAN  SDL_LIL_ENDIAN
-
-// bizarrely SDL endian support only exists for integer types
-float  SwapFloat32( float val );
-
-// we could use SDL's byte swapping definitions directly but for consistency of
-// use with regard to floats, we redefine them
-#if SDL_BYTEORDER == HW_ENDIAN
-    #define FIX_ENDIAN                0
-
-	#define FIX_ENDIAN_INT_16(x)      (x)
-	#define FIX_ENDIAN_INT_32(x)      (x)
-	#define FIX_ENDIAN_FLOAT_32(x)    (x)
-#else
-    #define FIX_ENDIAN                1
-
-	#define FIX_ENDIAN_INT_16(x)      SDL_Swap16(x)
-	#define FIX_ENDIAN_INT_32(x)      SDL_Swap32(x)
-	#define FIX_ENDIAN_FLOAT_32(x)    SwapFloat32(x)
-#endif
-
 udword Real32ToUdword(real32 a);
 
 udword Real32ToSdword(real32 a);

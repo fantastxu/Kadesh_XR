@@ -858,16 +858,6 @@ meshdata *meshLoad(char *inFileName)
     trhandle *handles;
     ubyte *loadAddress;
 
-#if FIX_ENDIAN
-    sdword i;
-	udword *vertsDone  = NULL;
-	udword *normsDone  = NULL;
-	udword *polysDone  = NULL;
-	int found          = -1;
-	int vertsDoneCount = 0;
-	int normsDoneCount = 0;
-	int polysDoneCount = 0;
-#endif
 
     bool32 allowPacking;
     bool32 newFormat;
@@ -895,24 +885,6 @@ meshdata *meshLoad(char *inFileName)
     
     memcpy(&header, loadAddress, sizeof(GeoFileHeader));
 
-#if FIX_ENDIAN
-	header.version          = FIX_ENDIAN_INT_32( header.version );
-	header.pName            = ( char *)FIX_ENDIAN_INT_32( ( udword )header.pName );
-	header.localSize        = FIX_ENDIAN_INT_32( header.localSize );
-	header.nPublicMaterials = FIX_ENDIAN_INT_32( header.nPublicMaterials );
-	header.nLocalMaterials  = FIX_ENDIAN_INT_32( header.nLocalMaterials );
-	header.oPublicMaterial  = FIX_ENDIAN_INT_32( header.oPublicMaterial );
-	header.oLocalMaterial   = FIX_ENDIAN_INT_32( header.oLocalMaterial );
-	header.nPolygonObjects  = FIX_ENDIAN_INT_32( header.nPolygonObjects );
-
-	vertsDone = ( udword *)malloc( header.nPolygonObjects * sizeof( udword ) );
-	normsDone = ( udword *)malloc( header.nPolygonObjects * sizeof( udword ) );
-	polysDone = ( udword *)malloc( header.nPolygonObjects * sizeof( udword ) );
-
-	memset( vertsDone, 0, header.nPolygonObjects * sizeof( udword ) );
-	memset( normsDone, 0, header.nPolygonObjects * sizeof( udword ) );
-	memset( polysDone, 0, header.nPolygonObjects * sizeof( udword ) );
-#endif
 
 #if MESH_ERROR_CHECKING
     if (strncmp(header.identifier, MESH_FileID, MESH_FileIDLength))//verify ident. string
@@ -970,32 +942,6 @@ meshdata *meshLoad(char *inFileName)
     {
         object = &mesh->object[index];                      //get pointer to poly object
 
-#if FIX_ENDIAN
-		if( !object ) continue;
-
-		object->pName          = ( char *)FIX_ENDIAN_INT_32( ( udword )object->pName );
-		object->nameCRC        = FIX_ENDIAN_INT_16( object->nameCRC );
-		object->nVertices      = FIX_ENDIAN_INT_32( object->nVertices );
-		object->nFaceNormals   = FIX_ENDIAN_INT_32( object->nFaceNormals );
-		object->nVertexNormals = FIX_ENDIAN_INT_32( object->nVertexNormals );
-		object->nPolygons      = FIX_ENDIAN_INT_32( object->nPolygons );
-		object->pVertexList    = ( vertexentry *)FIX_ENDIAN_INT_32( ( udword )object->pVertexList );
-		object->pNormalList    = ( normalentry *)FIX_ENDIAN_INT_32( ( udword )object->pNormalList );
-		object->pPolygonList   = ( polyentry *)FIX_ENDIAN_INT_32( ( udword )object->pPolygonList );
-		object->pMother        = ( polygonobject *)FIX_ENDIAN_INT_32( ( udword )object->pMother );
-		object->pDaughter      = ( polygonobject *)FIX_ENDIAN_INT_32( ( udword )object->pDaughter );
-		object->pSister        = ( polygonobject *)FIX_ENDIAN_INT_32( ( udword )object->pSister );
-
-        // anonymous block so I can declare mptr with limited scope and not have
-        // a plain C compiler complain
-		{
-            real32 *mptr = ( real32 *)&object->localMatrix;
-		    for( i=0; i<16; i++ )
-            {
-			    mptr[i] = FIX_ENDIAN_FLOAT_32( mptr[i] );
-            }
-        }
-#endif
 
         //object->pName += offset;                          //!!! is there a name
         object->pVertexList = (vertexentry *)(offset + (ubyte *)object->pVertexList);             //fixup vertex list pointer
@@ -1020,102 +966,8 @@ meshdata *meshLoad(char *inFileName)
         object->iObject = index;
         object->nameCRC = crc16Compute((ubyte*)object->pName, strlen(object->pName));
 
-#if FIX_ENDIAN
-		found = -1;
-		for( i=0; i<mesh->nPolygonObjects; i++ )
-		{
-			if( vertsDone[i] == object->pVertexList )
-			{
-				found = i;
-				break;
-			}
-		}
 
-		if( found == -1 )
-		{
-			for( i=0; i<object->nVertices; i++ )
-			{
-				object->pVertexList[i].x = FIX_ENDIAN_FLOAT_32( object->pVertexList[i].x );
-				object->pVertexList[i].y = FIX_ENDIAN_FLOAT_32( object->pVertexList[i].y );
-				object->pVertexList[i].z = FIX_ENDIAN_FLOAT_32( object->pVertexList[i].z );
-				object->pVertexList[i].iVertexNormal = FIX_ENDIAN_INT_32( object->pVertexList[i].iVertexNormal );
-			}
-
-			vertsDone[vertsDoneCount++] = object->pVertexList;
-		}
-
-		found = -1;
-		for( i=0; i<mesh->nPolygonObjects; i++ )
-		{
-			if( normsDone[i] == object->pNormalList )
-			{
-				found = i;
-				break;
-			}
-		}
-
-		if( found == -1 )
-		{
-			for( i=0; i<object->nFaceNormals + object->nVertexNormals; i++ )
-			{
-				object->pNormalList[i].x = FIX_ENDIAN_FLOAT_32( object->pNormalList[i].x );
-				object->pNormalList[i].y = FIX_ENDIAN_FLOAT_32( object->pNormalList[i].y );
-				object->pNormalList[i].z = FIX_ENDIAN_FLOAT_32( object->pNormalList[i].z );
-			}
-
-			normsDone[normsDoneCount++] = object->pNormalList;
-		}
-
-		found = -1;
-		for( i=0; i<mesh->nPolygonObjects; i++ )
-		{
-			if( polysDone[i] == object->pPolygonList )
-			{
-				found = i;
-				break;
-			}
-		}
-
-		if( found == -1 )
-		{
-			for( i=0; i<object->nPolygons; i++ )
-			{
-				object->pPolygonList[i].iFaceNormal = FIX_ENDIAN_INT_32( object->pPolygonList[i].iFaceNormal );
-				object->pPolygonList[i].iV0 = FIX_ENDIAN_INT_16( object->pPolygonList[i].iV0 );
-				object->pPolygonList[i].iV1 = FIX_ENDIAN_INT_16( object->pPolygonList[i].iV1 );
-				object->pPolygonList[i].iV2 = FIX_ENDIAN_INT_16( object->pPolygonList[i].iV2 );
-				object->pPolygonList[i].iMaterial = FIX_ENDIAN_INT_16( object->pPolygonList[i].iMaterial );
-				object->pPolygonList[i].s0 = FIX_ENDIAN_FLOAT_32( object->pPolygonList[i].s0 );
-				object->pPolygonList[i].t0 = FIX_ENDIAN_FLOAT_32( object->pPolygonList[i].t0 );
-				object->pPolygonList[i].s1 = FIX_ENDIAN_FLOAT_32( object->pPolygonList[i].s1 );
-				object->pPolygonList[i].t1 = FIX_ENDIAN_FLOAT_32( object->pPolygonList[i].t1 );
-				object->pPolygonList[i].s2 = FIX_ENDIAN_FLOAT_32( object->pPolygonList[i].s2 );
-				object->pPolygonList[i].t2 = FIX_ENDIAN_FLOAT_32( object->pPolygonList[i].t2 );
-				object->pPolygonList[i].flags = FIX_ENDIAN_INT_16( object->pPolygonList[i].flags );
-			}
-
-			polysDone[polysDoneCount++] = object->pPolygonList;
-		}
-    }
-
-	free( vertsDone );
-	free( normsDone );
-	free( polysDone );
-
-	for (index = 0; index < mesh->nLocalMaterials + mesh->nPublicMaterials; index++)
-	{
-		mesh->localMaterial[index].pName = ( char *)FIX_ENDIAN_INT_32( ( udword )mesh->localMaterial[index].pName );
-//		mesh->localMaterial[index].ambient = FIX_ENDIAN_INT_32( mesh->localMaterial[index].ambient );
-//		mesh->localMaterial[index].diffuse = FIX_ENDIAN_INT_32( mesh->localMaterial[index].diffuse );
-//		mesh->localMaterial[index].specular = FIX_ENDIAN_INT_32( mesh->localMaterial[index].specular );
-		mesh->localMaterial[index].kAlpha = FIX_ENDIAN_FLOAT_32( mesh->localMaterial[index].kAlpha );
-		mesh->localMaterial[index].texture = FIX_ENDIAN_INT_32( mesh->localMaterial[index].texture );
-		mesh->localMaterial[index].flags = FIX_ENDIAN_INT_16( mesh->localMaterial[index].flags );
-		mesh->localMaterial[index].textureNameSave = ( char *)FIX_ENDIAN_INT_32( ( udword )mesh->localMaterial[index].textureNameSave );
-#endif // FIX_ENDIAN
-
-	} // FIX_ENDIAN:    end of for(index < mesh->nLocalMaterials...) loop
-      // everyone else: end of for(index < mesh->nPolygonObjects)    loop
+	}
 
     if (allowPacking && mainOnlyPacking && (fileName != pagedName))
     {

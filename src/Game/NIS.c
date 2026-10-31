@@ -4729,25 +4729,6 @@ nisheader *nisLoad(char *fileName, char *scriptName)
     
     memcpy(&header, loadAddress, sizeof(nisheader));
 
-#if FIX_ENDIAN
-	header.version           = FIX_ENDIAN_INT_32( header.version );
-	header.flags             = FIX_ENDIAN_INT_32( header.flags );
-	header.stringBlock       = ( char *)FIX_ENDIAN_INT_32( ( udword )header.stringBlock );
-	header.stringBlockLength = FIX_ENDIAN_INT_32( header.stringBlockLength );
-	header.length            = FIX_ENDIAN_FLOAT_32( header.length );
-	header.loop              = FIX_ENDIAN_FLOAT_32( header.loop );
-	header.nObjectPaths      = FIX_ENDIAN_INT_32( header.nObjectPaths );
-	header.objectPath        = ( spaceobjpath *)FIX_ENDIAN_INT_32( ( udword )header.objectPath );
-	header.nCameraPaths      = FIX_ENDIAN_INT_32( header.nCameraPaths );
-	header.cameraPath        = ( camerapath *)FIX_ENDIAN_INT_32( ( udword )header.cameraPath );
-	header.nLightPaths       = FIX_ENDIAN_INT_32( header.nLightPaths );
-	header.lightPath         = ( lightpath *)FIX_ENDIAN_INT_32( ( udword )header.lightPath );
-	header.nEvents           = FIX_ENDIAN_INT_32( header.nEvents );
-	header.events            = ( nisevent *)FIX_ENDIAN_INT_32( ( udword )header.events );
-	header.nGenericObjects   = FIX_ENDIAN_INT_32( header.nGenericObjects );
-	header.genericObject     = ( nisgenericobject **)FIX_ENDIAN_INT_32( ( udword )header.genericObject );
-	header.iLookyObject      = FIX_ENDIAN_INT_32( header.iLookyObject );
-#endif
 
 #if NIS_ERROR_CHECKING
     if (strcmp(header.identifier, NIS_Identifier) != 0)
@@ -4776,26 +4757,6 @@ nisheader *nisLoad(char *fileName, char *scriptName)
 
     newHeader->objectPath = (spaceobjpath *)((memsize)newHeader + (ubyte *)newHeader->objectPath);//fixup the object motion path array
 
-#if FIX_ENDIAN
-	for (index = 0; index < newHeader->nObjectPaths; index++)
-    {                                                       //for each object motion path
-        objPath = &newHeader->objectPath[index];            //get pointer to this motion path
-		objPath->instance = FIX_ENDIAN_INT_32( objPath->instance );
-		objPath->type = FIX_ENDIAN_INT_32( objPath->type );
-		objPath->parentIndex = FIX_ENDIAN_INT_32( objPath->parentIndex );
-		objPath->race = FIX_ENDIAN_INT_32( objPath->race );
-		objPath->nSamples = FIX_ENDIAN_INT_32( objPath->nSamples );
-		objPath->timeOffset = FIX_ENDIAN_FLOAT_32( objPath->timeOffset );
-		objPath->times = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->times );
-		objPath->parameters = ( tcb *)FIX_ENDIAN_INT_32( ( udword )objPath->parameters );
-		objPath->curve[0] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->curve[0] );
-		objPath->curve[1] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->curve[1] );
-		objPath->curve[2] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->curve[2] );
-		objPath->curve[3] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->curve[3] );
-		objPath->curve[4] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->curve[4] );
-		objPath->curve[5] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )objPath->curve[5] );
-	}
-#endif
 
     //sort the object headers based upon their parentage
     qsort(newHeader->objectPath, newHeader->nObjectPaths, sizeof(spaceobjpath), nisCompareFunc);
@@ -4810,22 +4771,6 @@ nisheader *nisLoad(char *fileName, char *scriptName)
             objPath->curve[j] = (real32 *)((memsize)newHeader + (ubyte *)objPath->curve[j]);
         }
 
-#if FIX_ENDIAN
-		for( j = 0; j < objPath->nSamples; j++ )
-		{
-			int k;
-
-			objPath->times[j]                 = FIX_ENDIAN_FLOAT_32( objPath->times[j] );
-			objPath->parameters[j].tension    = FIX_ENDIAN_FLOAT_32( objPath->parameters[j].tension );
-			objPath->parameters[j].continuity = FIX_ENDIAN_FLOAT_32( objPath->parameters[j].continuity );
-			objPath->parameters[j].bias       = FIX_ENDIAN_FLOAT_32( objPath->parameters[j].bias );
-			
-			for( k = 0; k < 6; k++ )
-			{
-				objPath->curve[k][j] = FIX_ENDIAN_FLOAT_32( objPath->curve[k][j] );
-			}
-		}
-#endif
 
 #if NIS_NORMALIZE_ANGLES
 
@@ -4953,40 +4898,14 @@ foundOne:;
     {                                                       //for each object motion path
         camPath = &newHeader->cameraPath[index];            //get pointer to this motion path
 
-#if FIX_ENDIAN
-		camPath->oLength = FIX_ENDIAN_FLOAT_32( camPath->oLength );
-		camPath->nSamples = FIX_ENDIAN_INT_32( camPath->nSamples );
-		camPath->timeOffset = FIX_ENDIAN_FLOAT_32( camPath->timeOffset );
-		camPath->times = ( real32 *)FIX_ENDIAN_INT_32( ( udword )camPath->times );
-		camPath->parameters = ( tcb *)FIX_ENDIAN_INT_32( ( udword )camPath->parameters );
-#endif
 
         camPath->parameters = (tcb *)((memsize)newHeader + (ubyte *)camPath->parameters);  //fixup the various arrays
         camPath->times = (real32 *)((memsize)newHeader + (ubyte *)camPath->times);
         for (j = 0; j < 6; j++)
         {
-#if FIX_ENDIAN
-			camPath->curve[j] = ( real32 *)FIX_ENDIAN_INT_32( ( udword )camPath->curve[j] );
-#endif
             camPath->curve[j] = (real32 *)((memsize)newHeader + (ubyte *)camPath->curve[j]);
         }
 
-#if FIX_ENDIAN
-		for( j = 0; j < camPath->nSamples; j++ )
-		{
-			int k;
-
-			camPath->times[j]                 = FIX_ENDIAN_FLOAT_32( camPath->times[j] );
-			camPath->parameters[j].tension    = FIX_ENDIAN_FLOAT_32( camPath->parameters[j].tension );
-			camPath->parameters[j].continuity = FIX_ENDIAN_FLOAT_32( camPath->parameters[j].continuity );
-			camPath->parameters[j].bias       = FIX_ENDIAN_FLOAT_32( camPath->parameters[j].bias );
-			
-			for( k = 0; k < 6; k++ )
-			{
-				camPath->curve[k][j] = FIX_ENDIAN_FLOAT_32( camPath->curve[k][j] );
-			}
-		}
-#endif
 
 #if NIS_NORMALIZE_ANGLES
         for (j = 3; j < 6; j++)
@@ -5456,4 +5375,3 @@ void nisStaticDraw(nisstatic *snow)
     glDisable(GL_BLEND);
     rndTextureEnable(FALSE);
 }
-

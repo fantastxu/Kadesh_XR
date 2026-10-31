@@ -1945,11 +1945,7 @@ sdword FlagBit;
     pFlagMem = (sdword *)&tutEnable;
 	pFlagMem += Index/32;
 
-#if FIX_ENDIAN
-	FlagBit = 1 << (31 - Index & 31);
-#else
 	FlagBit = 1 << (Index & 31);
-#endif
 
     if(Val)
         *pFlagMem |= FlagBit;

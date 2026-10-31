@@ -7906,11 +7906,6 @@ void etgModifyDepthWrite(ubyte *sys, udword write)
 
 void etgSetColorA(color c) 
 {
-#if FIX_ENDIAN
-    // color c is actually a numerically calculated RGBA udword
-    // rather than properly constructed from its constituents
-    c = FIX_ENDIAN_INT_32(c);
-#endif
 
     partSetColorA(
         colUbyteToReal(colRed  (c)),
@@ -7922,11 +7917,6 @@ void etgSetColorA(color c)
 
 void etgSetColor(color c)
 {
-#if FIX_ENDIAN
-    // color c is actually a numerically calculated RGBA udword
-    // rather than properly constructed from its constituents
-    c = FIX_ENDIAN_INT_32(c);
-#endif
 
     partSetColor(
         colUbyteToReal(colRed  (c)),
@@ -8128,5 +8118,4 @@ etglod *saveIndexToEtglodGunEvent(sdword index)
 
     return NULL;
 }
-
 

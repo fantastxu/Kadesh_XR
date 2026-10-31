@@ -8,8 +8,6 @@
 
 // _MACOSX     -         Mac-specific code (#define'd on gcc command line / target info in Xcode)
 
-// FIX_ENDIAN  - use where data needs byte-swapping
-
 // _MACOSX_FIX_ANIM  - use to toggle animatic (movie) code
 // _MACOSX_FIX_GL    - use to toggle glcaps and other gl related code
 // _MACOSX_FIX_LAN   - use to toggle LAN related code

@@ -3281,25 +3281,6 @@ udword rndLoadTarga(char* filename, sdword* width, sdword* height)
     head.imageType = *pdata++;
     psdata = (uword*)pdata;
 
-#if FIX_ENDIAN
-    head.colorMapStartIndex = FIX_ENDIAN_INT_16(*psdata);
-    pdata += 2;
-    psdata = (uword*)pdata;
-    head.colorMapNumEntries = FIX_ENDIAN_INT_16(*psdata);
-    pdata += 2;
-    head.colorMapBitsPerEntry = *pdata++;
-    psdata = (uword*)pdata;
-    head.imageOffsetX = FIX_ENDIAN_INT_16((sword)*psdata);
-    pdata += 2;
-    psdata = (uword*)pdata;
-    head.imageOffsetY = FIX_ENDIAN_INT_16((sword)*psdata);
-    pdata += 2;
-    psdata = (uword*)pdata;
-    head.imageWidth = FIX_ENDIAN_INT_16(*psdata);
-    pdata += 2;
-    psdata = (uword*)pdata;
-    head.imageHeight = FIX_ENDIAN_INT_16(*psdata);
-#else
     head.colorMapStartIndex = *psdata;
     pdata += 2;
     psdata = (uword*)pdata;
@@ -3317,7 +3298,6 @@ udword rndLoadTarga(char* filename, sdword* width, sdword* height)
     pdata += 2;
     psdata = (uword*)pdata;
     head.imageHeight = *psdata;
-#endif
 
     pdata += 2;
     head.pixelDepth = *pdata++;

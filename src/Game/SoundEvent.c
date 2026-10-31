@@ -313,96 +313,6 @@ extern SENTENCELUT *SentenceLUT;
 sdword SEselectsentence(sdword actor, sdword event, sdword variable, sdword setvariation, sdword **pOffsets, udword *pDuration);
 void SEinitHandles(void);
 
-#if FIX_ENDIAN
-
-static void EndianFixBank( BANK *bank )
-{
-	PATCH_DISK *patches;
-	int i;
-
-	bank->id         = FIX_ENDIAN_INT_32( bank->id );
-	bank->checksum   = FIX_ENDIAN_INT_32( bank->checksum );
-	bank->numpatches = FIX_ENDIAN_INT_32( bank->numpatches );
-
-	/* firstpatch aliases patches[0].id; swap it only in the loop below. */
-	patches = (PATCH_DISK *)&bank->firstpatch;
-
-	for( i = 0; i < bank->numpatches; i++ )
-	{
-		patches[i].id         = FIX_ENDIAN_INT_32( patches[i].id );
-		patches[i].priority   = FIX_ENDIAN_INT_32( patches[i].priority );
-		patches[i].pitch      = FIX_ENDIAN_INT_32( patches[i].pitch );
-		patches[i].dataoffset = FIX_ENDIAN_INT_32( patches[i].dataoffset );
-		patches[i].datasize   = FIX_ENDIAN_INT_32( patches[i].datasize );
-		patches[i].loopstart  = FIX_ENDIAN_INT_32( patches[i].loopstart );
-		patches[i].loopend    = FIX_ENDIAN_INT_32( patches[i].loopend );
-
-		patches[i].bitrate = FIX_ENDIAN_INT_16( patches[i].bitrate );
-		patches[i].flags   = FIX_ENDIAN_INT_16( patches[i].flags );
-		patches[i].wavepad = FIX_ENDIAN_INT_16( patches[i].wavepad );
-
-		patches[i].waveformat.format            = FIX_ENDIAN_INT_16( patches[i].waveformat.format );
-		patches[i].waveformat.channels          = FIX_ENDIAN_INT_16( patches[i].waveformat.channels );
-		patches[i].waveformat.frequency         = FIX_ENDIAN_INT_32( patches[i].waveformat.frequency );
-		patches[i].waveformat.avgBytesPerSecond = FIX_ENDIAN_INT_32( patches[i].waveformat.avgBytesPerSecond );
-		patches[i].waveformat.blockAlign        = FIX_ENDIAN_INT_16( patches[i].waveformat.blockAlign );
-	}
-}
-
-
-static void EndianFixLUT( SFXLUT *lut )
-{
-	int i, lt;
-
-	lut->ID            = FIX_ENDIAN_INT_32( lut->ID );
-	lut->checksum      = FIX_ENDIAN_INT_32( lut->checksum );
-	lut->numvariations = FIX_ENDIAN_INT_16( lut->numvariations );
-	lut->numevents     = FIX_ENDIAN_INT_16( lut->numevents );
-	lut->numobjects    = FIX_ENDIAN_INT_16( lut->numobjects );
-
-	lt = lut->numvariations * lut->numevents * lut->numobjects;
-
-	for ( i=0; i<lt; i++ )
-    {
-		lut->lookup[i] = FIX_ENDIAN_INT_16( lut->lookup[i] );
-    }
-}
-
-
-static void EndianFixTABLELUT( TABLELUT *lut )
-{
-	int i, lt;
-
-	lut->ID      = FIX_ENDIAN_INT_32( lut->ID );
-	lut->columns = FIX_ENDIAN_INT_16( lut->columns );
-	lut->rows    = FIX_ENDIAN_INT_16( lut->rows );
-
-	lt = lut->columns * lut->rows;
-
-	for ( i=0; i<lt; i++ )
-    {
-		lut->lookup[i] = FIX_ENDIAN_INT_32( lut->lookup[i] );
-    }
-}
-
-
-static void EndianFixFREQLUT( FREQUENCYLUT *lut )
-{
-	int i, lt;
-
-	lut->ID      = FIX_ENDIAN_INT_32( lut->ID );
-	lut->columns = FIX_ENDIAN_INT_16( lut->columns );
-	lut->rows    = FIX_ENDIAN_INT_16( lut->rows );
-
-	lt = lut->columns * lut->rows;
-
-	for ( i=0; i<lt; i++ )
-    {
-		lut->lookup[i] = FIX_ENDIAN_FLOAT_32( lut->lookup[i] );
-    }
-}
-
-#endif // FIX_ENDIAN
 
 
 
@@ -836,27 +746,18 @@ void soundEventInit(void)
     size = fileLoadAlloc(loadfile, (void**)&VolumeLUT, NonVolatile);
     VolumeFloatLUT = memAlloc(size, "Volume Table", NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixTABLELUT( VolumeLUT );
-#endif
 
     strcpy(loadfile, SOUNDFXDIR);
     strcat(loadfile, "Range.lut");
     size = fileLoadAlloc(loadfile, (void**)&RangeLUT, NonVolatile);
 	RangeFloatLUT = memAlloc(size, "Range Table", NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixTABLELUT( RangeLUT );
-#endif
     
     strcpy(loadfile, SOUNDFXDIR);
     strcat(loadfile, "Frequency.lut");
     size = fileLoadAlloc(loadfile, (void**)&FrequencyLUT, NonVolatile);
 	FreqLUT = memAlloc(size, "Frequency Table", NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixFREQLUT( FrequencyLUT );
-#endif
     
     /* do some pre-calculations on the volume, range and frequency tables */
 	SEprecalcVolTables();
@@ -1049,9 +950,6 @@ void soundEventReloadVolumes(void)
     memFree(VolumeLUT);
     VolumeLUT = (TABLELUT *)tempLUT;
 
-#if FIX_ENDIAN
-    EndianFixTABLELUT( VolumeLUT );
-#endif
 
     strcpy(loadfile, SOUNDFXDIR);
     strcat(loadfile, "Range.lut");
@@ -1059,9 +957,6 @@ void soundEventReloadVolumes(void)
     memFree(RangeLUT);
     RangeLUT = (TABLELUT *)tempLUT;
 
-#if FIX_ENDIAN
-    EndianFixTABLELUT( RangeLUT );
-#endif
 
     strcpy(loadfile, SOUNDFXDIR);
     strcat(loadfile, "Frequency.lut");
@@ -1069,9 +964,6 @@ void soundEventReloadVolumes(void)
     memFree(FrequencyLUT);
     FrequencyLUT = (FREQUENCYLUT *)tempLUT;
 
-#if FIX_ENDIAN
-    EndianFixFREQLUT( FrequencyLUT );
-#endif
 
     /* do some pre-calculations on the volume, range and frequency tables */
 	SEprecalcVolTables();
@@ -2708,9 +2600,6 @@ void loadbankAndConvertTo64Bit(char *fileName, void** loadAddress)
 	oldLength = fileLoadAlloc(fileName, (void **)&oldbase, NonVolatile);
     oldHeader = oldptr = oldbase;
 
-#if FIX_ENDIAN
-    EndianFixBank(oldHeader);
-#endif
 
     //printf("%s size is %d\n",oldFile, oldLength);
 
@@ -2793,25 +2682,16 @@ void SEloadbank(void)
     strcat(loadfile, "GunEvents.lut");
     fileLoadAlloc(loadfile, (void**)&GunEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( GunEventsLUT );
-#endif
 
     strcpy(loadfile, SOUNDFXDIR);
     strcat(loadfile, "ShipCmnEvents.lut");
     fileLoadAlloc(loadfile, (void**)&ShipCmnEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( ShipCmnEventsLUT );
-#endif
 		
     strcpy(loadfile, SOUNDFXDIR);
     strcat(loadfile, "ShipEvents.lut");
     fileLoadAlloc(loadfile, (void**)&ShipEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( ShipEventsLUT );
-#endif
 		
 	if (ShipEventsLUT->checksum != ShipCmnEventsLUT->checksum)
 	{
@@ -2824,9 +2704,6 @@ void SEloadbank(void)
     strcat(loadfile, "DerelictEvents.lut");
     fileLoadAlloc(loadfile, (void**)&DerelictEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( DerelictEventsLUT );
-#endif
 		
 	if (DerelictEventsLUT->checksum != ShipCmnEventsLUT->checksum)
 	{
@@ -2843,9 +2720,6 @@ void SEloadbank(void)
     strcat(loadfile, "SpecExpEvents.lut");
     fileLoadAlloc(loadfile, (void**)&SpecExpEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( SpecExpEventsLUT );
-#endif
 
 //	if (SpecExpEventsLUT->checksum != SpecEffectEventsLUT->checksum)
 //	{
@@ -2857,9 +2731,6 @@ void SEloadbank(void)
     strcat(loadfile, "SpecHitEvents.lut");
     fileLoadAlloc(loadfile, (void**)&SpecHitEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( SpecHitEventsLUT );
-#endif
 		
 //	if (SpecHitEventsLUT->checksum != SpecEffectEventsLUT->checksum)
 	if (SpecHitEventsLUT->checksum != SpecExpEventsLUT->checksum)
@@ -2873,9 +2744,6 @@ void SEloadbank(void)
     strcat(loadfile, "UIEvents.lut");
     fileLoadAlloc(loadfile, (void**)&UIEventsLUT, NonVolatile);
 
-#if FIX_ENDIAN
-    EndianFixLUT( UIEventsLUT );
-#endif
 
     strcpy(loadfile, SOUNDFXDIR);
 	strcat(loadfile, "Guns.bnk");
@@ -2883,9 +2751,6 @@ void SEloadbank(void)
     loadbankAndConvertTo64Bit(loadfile, (void**)&GunBank);
 #else
     fileLoadAlloc(loadfile, (void**)&GunBank, NonVolatile);
-#if FIX_ENDIAN
-    EndianFixBank(GunBank);
-#endif
 #endif
 
     soundbankadd(GunBank);
@@ -2903,9 +2768,6 @@ void SEloadbank(void)
     loadbankAndConvertTo64Bit(loadfile, (void**)&ShipBank);
 #else
     fileLoadAlloc(loadfile, (void**)&ShipBank, NonVolatile);
-#if FIX_ENDIAN
-    EndianFixBank(ShipBank);
-#endif
 #endif
 
     soundbankadd(ShipBank);
@@ -2923,9 +2785,6 @@ void SEloadbank(void)
     loadbankAndConvertTo64Bit(loadfile, (void**)&SpecialEffectBank);
 #else
     fileLoadAlloc(loadfile, (void**)&SpecialEffectBank, NonVolatile);
-#if FIX_ENDIAN
-    EndianFixBank(SpecialEffectBank);
-#endif
 #endif
 
     soundbankadd(SpecialEffectBank);
@@ -2944,9 +2803,6 @@ void SEloadbank(void)
     loadbankAndConvertTo64Bit(loadfile, (void**)&UIBank);
 #else
     fileLoadAlloc(loadfile, (void**)&UIBank, NonVolatile);
-#if FIX_ENDIAN
-    EndianFixBank(UIBank);
-#endif
 #endif
 
     soundbankadd(UIBank);
@@ -3164,5 +3020,4 @@ sword SEgetAngleToCamera(Ship *ship)
 
     return((sword) (angle*PI_UNDER_180));
 }
-
 

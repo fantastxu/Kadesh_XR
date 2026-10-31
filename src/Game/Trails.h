@@ -34,11 +34,7 @@
 /*=============================================================================
     Definitions:
 =============================================================================*/
-#if FIX_ENDIAN
-    #define TP_KeyColor  0xffffff00
-#else
     #define TP_KeyColor  0x00ffffff  //high bit (alpha) clear means this is a key color
-#endif
 
 /*=============================================================================
     Type definitions:

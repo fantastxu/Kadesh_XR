@@ -105,21 +105,6 @@ typedef struct
     (Yuck - using "spare" capacity in an oversized variables use to store something
     else. sdword = 4 bytes)
 -----------------------------------------------------------------------------*/
-#if FIX_ENDIAN
-    typedef struct
-    {
-        sdword duration;          // duration of sentence, in milliseconds
-
-        ubyte low[2];             // used for low word of random sequence by the game, not in data
-        ubyte pad0;
-        ubyte probability;        // sentence variation, 0..100
-
-        ubyte high[2];            // used for high word of random sequence by the game, not in data
-        ubyte pad1;
-        ubyte numoffsets;         // number of speech fragments in this sentence
-    }
-    lookupinterp;
-#else
     typedef struct
     {
         sdword duration;          // duration of sentence, in milliseconds
@@ -133,7 +118,6 @@ typedef struct
         ubyte high[2];            // used for high word of random sequence by the game, not in data
     }
     lookupinterp;
-#endif
 
 typedef struct
 {

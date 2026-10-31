@@ -80,35 +80,4 @@ void usage (int argc, char *argv[]) {
 }
 
 void fix_header_endian (btgHeader *btg_header) {
-#if FIX_ENDIAN
-    btg_header->btgFileVersion = FIX_ENDIAN_INT_32( btg_header->btgFileVersion );
-
-    btg_header->numVerts       = FIX_ENDIAN_INT_32( btg_header->numVerts       );
-    btg_header->numStars       = FIX_ENDIAN_INT_32( btg_header->numStars       );
-    btg_header->numPolys       = FIX_ENDIAN_INT_32( btg_header->numPolys       );
-
-    btg_header->xScroll        = FIX_ENDIAN_INT_32( btg_header->xScroll        );
-    btg_header->yScroll        = FIX_ENDIAN_INT_32( btg_header->yScroll        );
-
-    btg_header->zoomVal        = FIX_ENDIAN_INT_32( btg_header->zoomVal        );
-
-    btg_header->pageWidth      = FIX_ENDIAN_INT_32( btg_header->pageWidth      );
-    btg_header->pageHeight     = FIX_ENDIAN_INT_32( btg_header->pageHeight     );
-
-    btg_header->mRed           = FIX_ENDIAN_INT_32( btg_header->mRed           );
-    btg_header->mGreen         = FIX_ENDIAN_INT_32( btg_header->mGreen         );
-    btg_header->mBlue          = FIX_ENDIAN_INT_32( btg_header->mBlue          );
-
-    btg_header->mBGRed         = FIX_ENDIAN_INT_32( btg_header->mBGRed         );
-    btg_header->mBGGreen       = FIX_ENDIAN_INT_32( btg_header->mBGGreen       );
-    btg_header->mBGBlue        = FIX_ENDIAN_INT_32( btg_header->mBGBlue        );
-
-    btg_header->bVerts         = FIX_ENDIAN_INT_32( btg_header->bVerts         );
-    btg_header->bPolys         = FIX_ENDIAN_INT_32( btg_header->bPolys         );
-    btg_header->bStars         = FIX_ENDIAN_INT_32( btg_header->bStars         );
-    btg_header->bOutlines      = FIX_ENDIAN_INT_32( btg_header->bOutlines      );
-    btg_header->bBlends        = FIX_ENDIAN_INT_32( btg_header->bBlends        );
-
-    btg_header->renderMode     = FIX_ENDIAN_INT_32( btg_header->renderMode     );
-#endif
 }

@@ -303,25 +303,6 @@ void btgGetTexture(char* filename, udword* thandle, sdword* width, sdword* heigh
         head.imageType = *pdata++;
         psdata = (unsigned short*)pdata;
 
-#if FIX_ENDIAN
-        head.colorMapStartIndex = FIX_ENDIAN_INT_16( *psdata );
-        pdata += 2;
-        psdata = (unsigned short*)pdata;
-        head.colorMapNumEntries = FIX_ENDIAN_INT_16( *psdata );
-        pdata += 2;
-        head.colorMapBitsPerEntry = *pdata++;
-        psdata = (unsigned short*)pdata;
-        head.imageOffsetX = (signed short)FIX_ENDIAN_INT_16( *psdata );
-        pdata += 2;
-        psdata = (unsigned short*)pdata;
-        head.imageOffsetY = (signed short)FIX_ENDIAN_INT_16( *psdata );
-        pdata += 2;
-        psdata = (unsigned short*)pdata;
-        head.imageWidth = FIX_ENDIAN_INT_16( *psdata );
-        pdata += 2;
-        psdata = (unsigned short*)pdata;
-        head.imageHeight = FIX_ENDIAN_INT_16( *psdata );
-#else
         head.colorMapStartIndex = *psdata;
         pdata += 2;
         psdata = (unsigned short*)pdata;
@@ -339,7 +320,6 @@ void btgGetTexture(char* filename, udword* thandle, sdword* width, sdword* heigh
         pdata += 2;
         psdata = (unsigned short*)pdata;
         head.imageHeight = *psdata;
-#endif // FIX_ENDIAN
 
         pdata += 2;
         head.pixelDepth = *pdata++;
@@ -530,9 +510,6 @@ void btgLoad(char* filename)
     udword polySize;
     real32 thetaSave, phiSave;
     udword i;
-#if FIX_ENDIAN
-    Uint64 *swap;
-#endif
 
 #if BTG_VERBOSE_LEVEL >= 2
     dbgMessagef("filename= %s", filename);
@@ -633,29 +610,6 @@ void btgLoad(char* filename)
         
 //    memcpy(btgHead, btgData, headSize);  //See above.
 
-#if FIX_ENDIAN
-	btgHead->btgFileVersion = FIX_ENDIAN_INT_32( btgHead->btgFileVersion );
-	btgHead->numVerts       = FIX_ENDIAN_INT_32( btgHead->numVerts );
-	btgHead->numStars       = FIX_ENDIAN_INT_32( btgHead->numStars );
-	btgHead->numPolys       = FIX_ENDIAN_INT_32( btgHead->numPolys );
-	btgHead->xScroll        = FIX_ENDIAN_INT_32( btgHead->xScroll );
-	btgHead->yScroll        = FIX_ENDIAN_INT_32( btgHead->yScroll );
-	btgHead->zoomVal        = FIX_ENDIAN_INT_32( btgHead->zoomVal );
-	btgHead->pageWidth      = FIX_ENDIAN_INT_32( btgHead->pageWidth );
-	btgHead->pageHeight     = FIX_ENDIAN_INT_32( btgHead->pageHeight );
-	btgHead->mRed           = FIX_ENDIAN_INT_32( btgHead->mRed );
-	btgHead->mGreen         = FIX_ENDIAN_INT_32( btgHead->mGreen );
-	btgHead->mBlue          = FIX_ENDIAN_INT_32( btgHead->mBlue );
-	btgHead->mBGRed         = FIX_ENDIAN_INT_32( btgHead->mBGRed );
-	btgHead->mBGGreen       = FIX_ENDIAN_INT_32( btgHead->mBGGreen );
-	btgHead->mBGBlue        = FIX_ENDIAN_INT_32( btgHead->mBGBlue );
-	btgHead->bVerts         = FIX_ENDIAN_INT_32( btgHead->bVerts );
-	btgHead->bPolys         = FIX_ENDIAN_INT_32( btgHead->bPolys );
-	btgHead->bStars         = FIX_ENDIAN_INT_32( btgHead->bStars );
-	btgHead->bOutlines      = FIX_ENDIAN_INT_32( btgHead->bOutlines );
-	btgHead->bBlends        = FIX_ENDIAN_INT_32( btgHead->bBlends );
-	btgHead->renderMode     = FIX_ENDIAN_INT_32( btgHead->renderMode );
-#endif
 
     //set background colour
     universe.backgroundColor = colRGB(btgHead->mBGRed, btgHead->mBGGreen, btgHead->mBGBlue);
@@ -701,24 +655,6 @@ void btgLoad(char* filename)
 
 //        memcpy(btgVerts, btgData + headSize, vertSize);  //Replaced by above.
 
-#if FIX_ENDIAN
-        for( i=0; i<btgHead->numVerts; i++ )
-        {
-            btgVerts[i].flags = FIX_ENDIAN_INT_32( btgVerts[i].flags );
-            
-            swap  = ( Uint64 *)&btgVerts[i].x;
-            *swap = SDL_SwapLE64( *swap );
-            
-            swap  = ( Uint64 *)&btgVerts[i].y;
-            *swap = SDL_SwapLE64( *swap );
-            
-            btgVerts[i].red        = FIX_ENDIAN_INT_32( btgVerts[i].red );
-            btgVerts[i].green      = FIX_ENDIAN_INT_32( btgVerts[i].green );
-            btgVerts[i].blue       = FIX_ENDIAN_INT_32( btgVerts[i].blue );
-            btgVerts[i].alpha      = FIX_ENDIAN_INT_32( btgVerts[i].alpha );
-            btgVerts[i].brightness = FIX_ENDIAN_INT_32( btgVerts[i].brightness );
-        }
-#endif
     }
 
 #if BTG_VERBOSE_LEVEL >= 2
@@ -778,28 +714,13 @@ void btgLoad(char* filename)
 #endif
             fileStarSize += tempSize;
 
-#if FIX_ENDIAN
-            swap = ( Uint64 *)&outstarp->x;
-            *swap = SDL_SwapLE64( *swap );
-            swap = ( Uint64 *)&outstarp->y;
-            *swap = SDL_SwapLE64( *swap );
-            outstarp->header.flags = FIX_ENDIAN_INT_32( outstarp->header.flags );
-            outstarp->red   = FIX_ENDIAN_INT_32( outstarp->red );
-            outstarp->green = FIX_ENDIAN_INT_32( outstarp->green );
-            outstarp->blue  = FIX_ENDIAN_INT_32( outstarp->blue );
-            outstarp->alpha = FIX_ENDIAN_INT_32( outstarp->alpha );
-#endif
 
             //extract variable-sized filename
             count = 0;
             memset(filename, 0, 48);
             udp = (udword*)instarp;
 
-#if FIX_ENDIAN
-            length = FIX_ENDIAN_INT_32( (sdword)*udp );
-#else
             length = (sdword)*udp;
-#endif
 
 #if BTG_VERBOSE_LEVEL >=4
  dbgMessagef("instarp= %x", instarp);
@@ -861,15 +782,6 @@ void btgLoad(char* filename)
 
 	}
 		
-#if FIX_ENDIAN
-		for( i=0; i<btgHead->numPolys; i++ )
-		{
-			btgPolys[i].flags = FIX_ENDIAN_INT_32( btgPolys[i].flags );
-			btgPolys[i].v0    = FIX_ENDIAN_INT_32( btgPolys[i].v0 );
-			btgPolys[i].v1    = FIX_ENDIAN_INT_32( btgPolys[i].v1 );
-			btgPolys[i].v2    = FIX_ENDIAN_INT_32( btgPolys[i].v2 );
-		}
-#endif
     }
 
     memFree(btgData);

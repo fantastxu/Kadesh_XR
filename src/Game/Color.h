@@ -21,18 +21,6 @@ typedef rgbaquad color;
     Macros:
 =============================================================================*/
 //create RGB/RGBA quads
-#if FIX_ENDIAN
-
-    #define colRGB(r,g,b)       colRGBA((r),(g),(b),0x000000ff)
-    #define colRGBA(r,g,b,a)    ((((udword)(r)) << 24) | (((udword)(g)) << 16) | (((udword)(b)) << 8) | ((udword)(a)))
-    
-    //extract elements from RGB/RGBA quads
-    #define colRed(rgb)         ((ubyte)(((udword)(rgb) & 0xff000000) >> 24))
-    #define colGreen(rgb)       ((ubyte)(((udword)(rgb) & 0x00ff0000) >> 16))
-    #define colBlue(rgb)        ((ubyte)(((udword)(rgb) & 0x0000ff00) >> 8))
-    #define colAlpha(rgba)      ((ubyte)((udword)(rgba) & 0x000000ff))
-    
-#else
 
     #define colRGB(r,g,b)       (0xff000000 | (((ubyte)(b)) << 16) | (((ubyte)(g)) << 8) | ((ubyte)(r)))
     #define colRGBA(r,g,b,a)    ((((udword)(a)) << 24) | (((udword)(b)) << 16) | (((udword)(g)) << 8) | (udword)(r))
@@ -43,7 +31,6 @@ typedef rgbaquad color;
     #define colBlue(rgb)        ((ubyte)(((rgb) & 0x00ff0000) >> 16))
     #define colAlpha(rgba)      ((ubyte)(((rgba) & 0xff000000) >> 24))
 
-#endif // FIX_ENDIAN
 
 #define colClampRed(rgb)    colClamp256(colRed(rgb))
 #define colClampGreen(rgb)  colClamp256(colGreen(rgb))

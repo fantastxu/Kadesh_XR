@@ -147,3 +147,10 @@ We had considered distributing those changes in a `GoK.big` file for people play
 [1.05 patch]: https://www.homeworldaccess.net/infusions/downloads/downloads.php?file_id=35
 [hw universe discord]: https://discord.gg/homeworld
 [gearbox]: https://www.gearboxsoftware.com/
+
+## Big-Endian CPU architectures (PowerPC)
+
+This game was at one point ported to [PowerPC](https://en.wikipedia.org/wiki/PowerPC) (which is big-endian, as opposed to the vast majority of modern consumer hardware).
+
+If you are interested in restoring that compatibility, try reverting the commit that added this paragraph.
+(This could be relevant to retro-gaming on old hardware like Macs from between 1991 to 2005, the Xbox 360, Playstation 3, Wii, or Wii U.)

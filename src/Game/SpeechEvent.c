@@ -542,9 +542,6 @@ sdword speechEventInit(void)
     char loadfile[100];
     sdword i, j;
 
-#if FIX_ENDIAN
-    sdword p, z;
-#endif
 
 #if 0
     sdword numoffsets;
@@ -560,26 +557,6 @@ sdword speechEventInit(void)
 #endif
     fileLoadAlloc(loadfile, (void**)&SentenceLUT, NonVolatile);
 
-#if FIX_ENDIAN
-	SentenceLUT->ID         = FIX_ENDIAN_INT_32( SentenceLUT->ID );
-	SentenceLUT->checksum   = FIX_ENDIAN_INT_32( SentenceLUT->checksum );
-	SentenceLUT->numcolumns = FIX_ENDIAN_INT_16( SentenceLUT->numcolumns );
-	SentenceLUT->numevents  = FIX_ENDIAN_INT_16( SentenceLUT->numevents );
-	SentenceLUT->numactors  = FIX_ENDIAN_INT_16( SentenceLUT->numactors );
-#if defined(HW_GAME_DEMO)
-	SentenceLUT->compbitrate[0] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[0] );
-	SentenceLUT->compbitrate[1] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[1] );
-	SentenceLUT->compbitrate[2] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[2] );
-#else
-	SentenceLUT->compbitrate[0] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[0] );
-	SentenceLUT->compbitrate[1] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[1] );
-	SentenceLUT->compbitrate[2] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[2] );
-	SentenceLUT->compbitrate[3] = FIX_ENDIAN_INT_16( SentenceLUT->compbitrate[3] );
-#endif // HW_GAME_DEMO
-	for ( z=0; z< (SentenceLUT->numcolumns*(SentenceLUT->numactors*SentenceLUT->numevents)); z++){
-		SentenceLUT->lookup[z] = FIX_ENDIAN_INT_16( SentenceLUT->lookup[z] );
-	}
-#endif // FIX_ENDIAN
 
     strcpy(loadfile, SOUNDFXDIR);
 #ifdef HW_GAME_DEMO
@@ -589,16 +566,6 @@ sdword speechEventInit(void)
 #endif
     fileLoadAlloc(loadfile, (void**)&PhraseLUT, NonVolatile);
 
-#if FIX_ENDIAN
-	PhraseLUT->ID = FIX_ENDIAN_INT_32( PhraseLUT->ID );
-	PhraseLUT->checksum = FIX_ENDIAN_INT_32( PhraseLUT->checksum );
-	PhraseLUT->numcolumns = FIX_ENDIAN_INT_16( PhraseLUT->numcolumns );
-	PhraseLUT->numsentences = FIX_ENDIAN_INT_16( PhraseLUT->numsentences );
-
-	for ( p=0; p< (PhraseLUT->numcolumns*PhraseLUT->numsentences); p++){
-		PhraseLUT->lookupsy[p] = FIX_ENDIAN_INT_32( PhraseLUT->lookupsy[p] );
-	}
-#endif
 
     /* verify sentence and phrase luts */
     if (SentenceLUT->checksum != PhraseLUT->checksum)
@@ -679,21 +646,6 @@ sdword speechEventInit(void)
     strcat(loadfile,musicHeaderName);
     fileLoadAlloc(loadfile, (void**)&musicheader, NonVolatile);
 
-#if FIX_ENDIAN
-	musicheader->ID = FIX_ENDIAN_INT_32( musicheader->ID );
-	musicheader->checksum = FIX_ENDIAN_INT_32( musicheader->checksum );
-	musicheader->numstreams = FIX_ENDIAN_INT_32( musicheader->numstreams );
-
-    for( i = 0; i < musicheader->numstreams; i++ )
-    {
-        MUSICSTREAM *ms = &musicheader->mstreams[i];
-
-        ms->offset  = FIX_ENDIAN_INT_32( ms->offset );
-        ms->flags   = FIX_ENDIAN_INT_16( ms->flags );
-        ms->bitrate = FIX_ENDIAN_INT_16( ms->bitrate );
-        ms->pad     = FIX_ENDIAN_INT_16( ms->pad );
-    }
-#endif
 
     /* open music file and compare checksums */
     strcpy(loadfile,utyMusicFilename);

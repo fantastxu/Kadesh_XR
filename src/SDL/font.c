@@ -762,10 +762,6 @@ fontheader *fontLoad(char *fileName)
     length = fileLoadAlloc(fileName, (void **)(&fileHeader), NonVolatile);
 #endif
 
-#if FIX_ENDIAN
-	fileHeader->version = FIX_ENDIAN_INT_16( fileHeader->version );
-	fileHeader->flags   = FIX_ENDIAN_INT_16( fileHeader->flags );
-#endif
 
 #if FONT_ERROR_CHECKING
     if (strcmp(fileHeader->identification, FONT_Identification))
@@ -780,19 +776,6 @@ fontheader *fontLoad(char *fileName)
     header = &fileHeader->header;
 	dbgAssertOrIgnore(fileHeader->flags == 0);  //!!! don't yet support color or anti-aliased fonts
 
-#if FIX_ENDIAN
-	header->nCharacters = FIX_ENDIAN_INT_32( header->nCharacters );
-	header->spacing     = FIX_ENDIAN_INT_32( header->spacing );
-	header->fullHeight  = FIX_ENDIAN_INT_32( header->fullHeight );
-	header->baseLine    = FIX_ENDIAN_INT_32( header->baseLine );
-	header->name        = ( char *)FIX_ENDIAN_INT_32( ( udword )header->name );
-	header->imageWidth  = FIX_ENDIAN_INT_32( header->imageWidth );
-	header->imageHeight = FIX_ENDIAN_INT_32( header->imageHeight );
-	header->nColors     = FIX_ENDIAN_INT_32( header->nColors );
-	header->palette     = ( color *)FIX_ENDIAN_INT_32( ( udword )header->palette );
-	header->image       = ( ubyte *)FIX_ENDIAN_INT_32( ( udword )header->image );
-	header->glFont      = ( void *)FIX_ENDIAN_INT_32( ( udword )header->glFont );
-#endif
 
 #if FONT_VERBOSE_LEVEL >= 2
     dbgMessagef("fontLoad: loaded %d bytes and %d characters from file '%s'", length, header->nCharacters, fileName);
@@ -806,19 +789,10 @@ fontheader *fontLoad(char *fileName)
     sizeTotal = 0;
     for (index = iCharacter = 0; index < 256; index++)
     {                                                       //for all possible characters
-#if FIX_ENDIAN
-		header->character[index] = ( charheader *)FIX_ENDIAN_INT_32( ( memsize )header->character[index] );
-#endif
 
         if (header->character[index] != NULL)
         {
 		header->character[index] = (charheader *)((memsize)fileHeader + (ubyte *)header->character[index]);
-#if FIX_ENDIAN
-			header->character[index]->width   = FIX_ENDIAN_INT_16( header->character[index]->width );
-			header->character[index]->height  = FIX_ENDIAN_INT_16( header->character[index]->height );
-			header->character[index]->offsetX = FIX_ENDIAN_INT_16( header->character[index]->offsetX );
-			header->character[index]->offsetY = FIX_ENDIAN_INT_16( header->character[index]->offsetY );
-#endif
 
             pFileCharacter = (charfileheader *)header->character[index];//get reference to data loaded from disk
             size = (pFileCharacter->width - pFileCharacter->offsetX) *
@@ -844,10 +818,6 @@ fontheader *fontLoad(char *fileName)
             newHeader->character[index] = pCharacter;       //set character * for this character
             pFileCharacter = (charfileheader *)header->character[index];//get reference to data loaded from disk
 
-#if FIX_ENDIAN
-			pFileCharacter->u   = FIX_ENDIAN_INT_16( pFileCharacter->u );
-			pFileCharacter->v   = FIX_ENDIAN_INT_16( pFileCharacter->v );
-#endif
 
             pCharacter->width   = pFileCharacter->width;      //duplicate attributes
             pCharacter->height  = pFileCharacter->height;
@@ -1353,4 +1323,3 @@ sdword fontHeightf(char *format, ...)
 {
     return(fontCurrentFont->fullHeight);
 }
-

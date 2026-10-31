@@ -20,16 +20,8 @@
 #include "main.h"
 #include "Globals.h"
 
-#ifdef _MACOSX_SOUND_PPC
-    #include <SDL2/SDL_thread.h>
-    #include "Types.h"
-#endif
 
-#ifdef _MACOSX_SOUND_PPC
-#define MIX_BLOCK_SIZE			FQ_SIZE * sizeof(uword) * 2 // 256 samples, 16-bit, stereo = 1024 bytes
-#else
 #define MIX_BLOCK_SIZE			FQ_SIZE * sizeof(short) * 2 // 256 samples, 16-bit, stereo = 1024 bytes
-#endif
 
 #define DS_NUM_BUFFER_BLOCKS	32
 #define DS_MIX_BUFFER_SIZE		(32 * MIX_BLOCK_SIZE)
@@ -58,10 +50,6 @@ struct fake_wavehdr {
     udword dwFlags;
 } WaveHead[WO_NUM_BUFFER_BLOCKS];
 
-#ifdef _MACOSX_SOUND_PPC
-    ubyte waveoutbuffer[WO_MIX_BUFFER_SIZE];
-    sdword nBufWIndex = 0;
-#endif
 
 udword mixerticks = 0;
 udword panicdur = 0L;
@@ -178,26 +166,6 @@ void soundMixerSetMode(sdword mode)		// mode SOUND_MODE_NORM or SOUND_MODE_AUTO 
 	return;
 }
 
-#ifdef _MACOSX_SOUND_PPC
-sdword smixInitMixBuffer(SDL_AudioSpec *aspec)
-{
-    unsigned i;
-
-    buffersize = WO_MIX_BUFFER_SIZE;
-    dwBlockSize = buffersize / WO_NUM_BUFFER_BLOCKS;
-    dwMixAhead = WO_MIX_BUFFER_AHEAD;
-
-    for (i = 0; i < WO_NUM_BUFFER_BLOCKS; i++)
-    {
-        WaveHead[i].lpData =
-            (char *)(waveoutbuffer + (dwBlockSize * i));
-        WaveHead[i].dwBufferLength = dwBlockSize;
-        WaveHead[i].dwFlags = 0;
-    }
-
-    return (SOUND_OK);
-}
-#endif
 
 
 void soundPanicReset(void)
@@ -240,15 +208,6 @@ sdword isoundmixerinit(SDL_AudioSpec *aspec)
 		return (SOUND_ERR);
 	}
 
-#ifdef _MACOSX_SOUND_PPC
-	if (smixInitMixBuffer(aspec) != SOUND_OK)
-	{
-		return (SOUND_ERR);
-	}
-
-    // start the thread
-    SDL_CreateThread(isoundmixerthreadSDL, "soundmixer", NULL);
-#endif
 
 	return (SOUND_OK);
 }
@@ -287,9 +246,6 @@ sdword isoundmixerprocess(void *pBuf1, udword nSize1, void *pBuf2, udword nSize2
 	// begin panic mode code
 	////////////////////////
 
-#ifdef _MACOSX_SOUND_PPC
-  //  dbgAssertOrIgnore(streams[0].readblock > 1 );  // something corrupted the stream...
-#endif
 
 	// check game running and sound deactivated flags
 	if((gameIsRunning) && (!bSoundDeactivated))
@@ -864,97 +820,6 @@ sdword isoundmixerdecodeEffect(sbyte *readptr, real32 *writeptr1, real32 *writep
 	Return		: nothing
 ----------------------------------------------------------------------------*/
 
-#ifdef _MACOSX_SOUND_PPC
-
-SDL_sem *audio_ready;
-SDL_sem *audio_received;
-
-int isoundmixerthreadSDL(void *dummy)
-{
-    sdword i;
-
-    audio_ready = SDL_CreateSemaphore(0);
-    audio_received = SDL_CreateSemaphore(0);
-
-    SDL_PauseAudio(0);
-
-    nBufWIndex = 0;
-    for(i=0;i<WO_NUM_BUFFER_BLOCKS-1;i++)
-    {
-        isoundmixerqueueSDL();
-        // Sleep(0);
-    }
-
-    mixer.status = SOUND_PLAYING;
-
-    while (soundinited && (mixer.status >= SOUND_STOPPED))
-    {
-        if (mixer.status >= SOUND_PLAYING)
-        {
-            isoundmixerqueueSDL();
-
-            if (mixer.status == SOUND_STOPPING)
-            {
-                /* check and see if its done yet */
-                if (mixer.timeout <= mixerticks)
-                {
-                    mixer.timeout = 0;
-
-                    // mmresult = waveOutReset(hwo);
-                    // dbgAssertOrIgnore(mmresult == MMSYSERR_NOERROR);
-
-                    mixer.status = SOUND_STOPPED;
-                }
-            }
-
-            if (bSoundPaused && (mixer.status == SOUND_PLAYING))
-            {
-                mixer.status = SOUND_STOPPING;
-            }
-
-            if (bSoundDeactivated && (mixer.status == SOUND_PLAYING))
-            {
-                // mmresult = waveOutReset(hwo);//
-                // dbgAssertOrIgnore(mmresult == MMSYSERR_NOERROR);
-
-                mixer.status = SOUND_STOPPED;
-            }
-        }
-        else if (mixer.status == SOUND_STOPPED)
-        {
-            /* mixer is paused so don't do anything */
-            if ((!bSoundPaused) && (!bSoundDeactivated))
-            {
-                memset(&waveoutbuffer, 0, buffersize);
-
-                nBufWIndex = 0;
-                for (i=0; i<WO_NUM_BUFFER_BLOCKS-1; i++)
-                {
-                    isoundmixerqueueSDL();
-                    // Sleep(0L);
-                }
-
-                mixer.status = SOUND_PLAYING;
-            }
-            else
-            {
-                // Sleep(0L);
-            }
-       }
-   }
-
-   // mmresult = waveOutReset(hwo);
-   // dbgAssertOrIgnore(mmresult == MMSYSERR_NOERROR);
-
-   SDL_DestroySemaphore(audio_ready);
-   SDL_DestroySemaphore(audio_received);
-
-   mixer.status = SOUND_FREE;
-   // _endthread();
-   return 0;
-}
-
-#endif
 
 
 /*-----------------------------------------------------------------------------
@@ -965,48 +830,6 @@ int isoundmixerthreadSDL(void *dummy)
 	Return		:
 ----------------------------------------------------------------------------*/
 
-#ifdef _MACOSX_SOUND_PPC // LMOP
-
-void isoundmixerqueueSDL()
-{
-	udword i, dataleft;
-	short *lpvWritePtr;
-
-	// set flags field
-	// WaveHead[nBufWIndex].dwFlags = (DWORD)WHDR_PREPARED;
-
-	lpvWritePtr = (short *)WaveHead[nBufWIndex].lpData;
-	dataleft = WaveHead[nBufWIndex].dwBufferLength;
-
-	for (i = 0; i < dwBlockSize; i += MIX_BLOCK_SIZE)
-	{
-		dataleft -= MIX_BLOCK_SIZE;
-
-		if (dataleft >= 0)
-		{
-			// process 256 samples, 16-bit (independent of # of channels)
-			isoundmixerprocess(lpvWritePtr, FQ_SIZE * sizeof(short), NULL, 0);
-			/* write(adump_fd, lpvWritePtr, FQ_SIZE * sizeof(short)); */
-			lpvWritePtr += FQ_SIZE * sizeof(short);
-		}
-		// dbgAssertOrIgnore(dataleft >= 0);
-	}
-
-	// write data to waveout device
-	SDL_SemPost(audio_ready);
-	SDL_SemWait(audio_received);
-	// dbgAssertOrIgnore(mmresult == MMSYSERR_NOERROR);
-
-	nBufWIndex++;
-	if (nBufWIndex >= WO_NUM_BUFFER_BLOCKS)
-	{
-		nBufWIndex = 0;
-	}
-
-	return;
-}
-
-#else
 
 static Uint8 oddbuf[MIX_BLOCK_SIZE];
 static udword oddbufpos = 0;
@@ -1062,7 +885,6 @@ void isoundmixerqueueSDL(Uint8 *stream, int len)
 #endif
 }
 
-#endif
 
 /*-----------------------------------------------------------------------------
 	Name		:
@@ -1072,28 +894,6 @@ void isoundmixerqueueSDL(Uint8 *stream, int len)
 	Return		:
 ----------------------------------------------------------------------------*/
 
-#ifdef _MACOSX_SOUND_PPC
-
-void soundfeedercb(void *userdata, Uint8 *stream, int len)
-{
-	int i;
-	uword *b;
-    SDL_SemWait(audio_ready);
-    dbgAssertOrIgnore(len == (int)WaveHead[nBufWIndex].dwBufferLength);
-    memcpy(stream, WaveHead[nBufWIndex].lpData, len);
-//	printf( "soundfeedercb, len = %d, nBufWIndex = %d\n", len, nBufWIndex );
-	b = ( uword *)stream;
-	for( i = 0; i < len / 2; i++ )
-	{
-		b[i] = FIX_ENDIAN_INT_16( b[i] );
-//		printf( "%d ", WaveHead[nBufWIndex].lpData[i] );
-	}
-//	printf( "\n" );
-    SDL_SemPost(audio_received);
-    return;
-}
-
-#else
 
 void soundfeedercb(void *userdata, Uint8 *stream, int len)
 {
@@ -1129,5 +929,3 @@ void soundfeedercb(void *userdata, Uint8 *stream, int len)
 		SDL_PauseAudio(TRUE);
 	}
 }
-
-#endif
