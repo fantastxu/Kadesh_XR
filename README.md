@@ -1,5 +1,13 @@
 # Welcome to the Gardens of Kadesh
 
+**📣⚠️The GoK project is currently on hold, and no longer actively maintained!⚠️**
+
+You can open issues and merge requests, but no one will look at them.
+If you want to advertize for your own fork, please open an MR titled "[Fork] {name of your fork}" with a short description of your objectives/vision for that fork.
+We will list it here.
+
+---
+
 Gardens of Kadesh (GoK) is a fan project to maintain and improve the 1999 classics RTS game [Homeworld]™.
 
 - [How do I play it?](/documentation/community/players-manual.md)
