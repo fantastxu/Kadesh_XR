@@ -1679,7 +1679,9 @@ void meshObjectRender(polygonobject *object, materialentry *materials, sdword iC
 
     if (g_WireframeHack)
     {
+#ifndef HW_ENABLE_GLES
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+#endif
         lightOn = rndLightingEnable(FALSE);
         glColor3ub(200,200,200);
         enableBlend = TRUE;
@@ -1901,7 +1903,9 @@ void meshObjectRender(polygonobject *object, materialentry *materials, sdword iC
 
     if (g_WireframeHack)
     {
+#ifndef HW_ENABLE_GLES
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+#endif
         rndLightingEnable(lightOn);
         if (enableBlend)
         {
@@ -1918,8 +1922,10 @@ void meshEnableVertexArrays(void* vlist, sdword first, sdword count)
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+#ifndef HW_ENABLE_GLES
     glDisableClientState(GL_EDGE_FLAG_ARRAY);
     glDisableClientState(GL_INDEX_ARRAY);
+#endif
 
     /*
     if (1)//glCapFeatureExists(GL_COMPILED_ARRAYS_EXT))

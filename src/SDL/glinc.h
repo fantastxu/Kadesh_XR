@@ -209,9 +209,39 @@ static inline void glVertex3fv(const GLfloat *v) {
     glVertex3f(v[0], v[1], v[2]);
 }
 
+static const GLvoid *gles_array_pointer = NULL;
+static GLint gles_array_size = 3;
+static GLsizei gles_array_stride = 0;
+
+static inline void glesVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
+    gles_array_pointer = pointer;
+    gles_array_size = size;
+    gles_array_stride = stride ? stride : size * (GLsizei)sizeof(GLfloat);
+    glVertexPointer(size, type, stride, pointer);
+}
+
+// Assumes GL_FLOAT vertex arrays, which is all the game uses.
+static inline void glArrayElement(GLint i) {
+    const GLfloat *v = (const GLfloat *)((const char *)gles_array_pointer + i * gles_array_stride);
+    if (gles_array_size == 2) glVertex2f(v[0], v[1]);
+    else glVertex3f(v[0], v[1], v[2]);
+}
+
+static inline void glGenerateMipmap(GLenum target) {
+    static void (*generate)(GLenum) = NULL;
+    static int looked_up = 0;
+    if (!looked_up) {
+        generate = (void (*)(GLenum))eglGetProcAddress("glGenerateMipmapOES");
+        looked_up = 1;
+    }
+    if (generate) generate(target);
+}
+
 #define glColor4ub(R, G, B, A) glesColor4ub(R, G, B, A)
 #define glColor4f(R, G, B, A) glesColor4f(R, G, B, A)
 #define glNormal3f(X, Y, Z) glesNormal3f(X, Y, Z)
+#define glVertexPointer(S, T, ST, P) glesVertexPointer(S, T, ST, P)
+#define glFogi(P, V) glFogf(P, (GLfloat)(V))
 
 #else
 

@@ -42,7 +42,16 @@ dep_sdl = dependency(
 
 base_deps = []
 
-if host_machine.system() != 'emscripten'
+if host_machine.system() == 'android'
+	cc = meson.get_compiler('c')
+	base_deps += [
+		cc.find_library('GLESv1_CM'),
+		cc.find_library('EGL'),
+		cc.find_library('log'),
+		dep_sdl,
+		cc.find_library('m', required: false),
+	]
+elif host_machine.system() != 'emscripten'
 	base_deps += [
 		dependency(
 			'gl',
@@ -215,6 +224,8 @@ elif host_machine.system() == 'darwin'
 	endif
 elif host_machine.system() == 'windows'
 	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE', '-D_WIN32', '-DWIN32', '-DWINDOWS']
+elif host_machine.system() == 'android'
+	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE', '-DHW_ENABLE_GLES']
 elif host_machine.system() == 'emscripten'
 	base_deps += [subproject('demo-assets').get_variable('demo_assets_dep')]
 	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE']
@@ -295,6 +306,17 @@ if host_machine.system() == 'emscripten'
 		src,
 		include_directories: inc_src,
 		link_with: [lib_sdl],
+		c_args: c_args,
+		install: true,
+	)
+elif host_machine.system() == 'android'
+	# SDL's Android Java activity loads libmain.so and calls SDL_main.
+	shared_library(
+		'main',
+		src,
+		include_directories: inc_src,
+		link_with: [lib_sdl],
+		dependencies: base_deps,
 		c_args: c_args,
 		install: true,
 	)

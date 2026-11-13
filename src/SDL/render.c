@@ -916,7 +916,18 @@ bool32 setupPixelFormat()
     flags |= SDL_WINDOW_RESIZABLE;
 #endif
 
-#ifdef HW_ENABLE_GLES
+#if defined(HW_ENABLE_GLES) && defined(__ANDROID__)
+    // The renderer is fixed-function, so it needs an ES 1.x context; SDL owns EGL on Android.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+        MAIN_WindowWidth, MAIN_WindowHeight, flags)))
+        return FALSE;
+
+    if(!(glcontext = SDL_GL_CreateContext(sdlwindow)))
+        return FALSE;
+#elif defined(HW_ENABLE_GLES)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -1025,7 +1036,7 @@ bool32 setupPixelFormat()
 	lastDepth  = MAIN_WindowDepth;
 	lastFull   = fullScreen;
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(HW_ENABLE_GLES)
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"

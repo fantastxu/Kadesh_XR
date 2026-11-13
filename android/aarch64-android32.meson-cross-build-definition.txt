@@ -1,0 +1,29 @@
+# Use with a preceding cross file that defines the `ndk` and `deps` constants, e.g.
+#   [constants]
+#   ndk = '/path/to/android-ndk'
+#   deps = '/path/to/android/sysroot/with/sdl2'
+[constants]
+toolchain = ndk / 'toolchains/llvm/prebuilt/darwin-x86_64/bin/'
+
+[binaries]
+c = toolchain / 'aarch64-linux-android32-clang'
+cpp = toolchain / 'aarch64-linux-android32-clang++'
+ar = toolchain / 'llvm-ar'
+strip = toolchain / 'llvm-strip'
+pkg-config = 'pkg-config'
+
+[built-in options]
+pkg_config_path = deps / 'lib/pkgconfig'
+b_sanitize = 'none'
+default_library = 'static'
+# The code includes <SDL2/SDL.h>, while sdl2.pc only adds include/SDL2.
+c_args = ['-I' + deps / 'include']
+
+[properties]
+pkg_config_libdir = deps / 'lib/pkgconfig'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'
