@@ -23,6 +23,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <EGL/egl.h>
 #define GL_GLES_PROTOTYPES 0        // no gl* prototypes: they'd resolve to gl4es's exports
@@ -65,7 +66,8 @@ static PFN_xrGetInstanceProcAddr pxrGetInstanceProcAddr;
     X(xrAcquireSwapchainImage) X(xrWaitSwapchainImage) X(xrReleaseSwapchainImage) \
     X(xrStringToPath) X(xrCreateActionSet) X(xrCreateAction) \
     X(xrSuggestInteractionProfileBindings) X(xrAttachSessionActionSets) X(xrSyncActions) \
-    X(xrGetActionStateFloat) X(xrCreateActionSpace) X(xrLocateSpace)
+    X(xrGetActionStateFloat) X(xrGetActionStateBoolean) X(xrGetActionStateVector2f) \
+    X(xrCreateActionSpace) X(xrLocateSpace)
 
 #define XR_DECLARE(name) static PFN_##name p##name;
 XR_FUNCS(XR_DECLARE)
@@ -105,16 +107,58 @@ static uint32_t scImageCount;
 static GLuint scFramebuffers[8];
 static int scIsSrgb, haveSrgbWriteControl;
 
+/*-----------------------------------------------------------------------------
+    Input state. Controls are assigned by role, not by hand: the pointer hand is
+    the mouse, the modifier hand holds the keyboard modifiers
+    (Docs/controller-mapping.md). Left-handed mode swaps the roles; it is on when
+    the file "xr-left-handed" exists in the data directory.
+-----------------------------------------------------------------------------*/
+enum { HAND_LEFT, HAND_RIGHT };
+static int pointerHand = HAND_RIGHT, modifierHand = HAND_LEFT;
+
 static XrActionSet actionSet;
-static XrAction aimAction, triggerAction;
+static XrAction aimAction, triggerAction, gripAction, stickAction, stickClickAction;
+static XrAction primaryAction, secondaryAction, menuAction;   // A/X, B/Y, left menu
 static XrPath handPath[2];
 static XrSpace aimSpace[2];
-static int activeHand = 1;          // 0 left, 1 right: the hand that last pulled its trigger
-static int triggerDown[2];
-static int leftButtonDown;
+
+typedef struct
+{
+    float trigger, grip;
+    XrVector2f stick;
+    int stickClick, primary, secondary, menu;
+} HandInput;
+
+// Every game key we can hold, with its current state, so all can be released together.
+typedef enum
+{
+    K_SHIFT, K_CTRL, K_ALT, K_Z, K_F, K_ESC, K_M, K_SPACE, K_P, K_TAB, K_LEFT, K_RIGHT, K_COUNT
+} GameKey;
+static const SDL_Scancode gameKeyScancode[K_COUNT] = {
+    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_LCTRL, SDL_SCANCODE_LALT, SDL_SCANCODE_Z, SDL_SCANCODE_F,
+    SDL_SCANCODE_ESCAPE, SDL_SCANCODE_M, SDL_SCANCODE_SPACE, SDL_SCANCODE_P, SDL_SCANCODE_TAB,
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+};
+static int gameKeyDown[K_COUNT];
+// Taps are held for a few frames, like a real key press: the game drains all queued events
+// first and only then asks keyIsHit(), so a modifier released in the same batch would be missed.
+#define TAP_FRAMES 3
+static int gameKeyTapFrames[K_COUNT];
+
+static int leftButtonDown, rightButtonDown;
+static int pointerTrigger, pointerGrip, modifierTrigger, modifierGrip;  // with hysteresis
+static int flickArmed = 1;
 static int cursorX = -1, cursorY = -1;
 static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
+
+// Camera control: the game's joystick hooks (Camera.c), consumed and reset every frame.
+extern short camJoyZoom, camJoyDeclination, camJoyRightAscension;
+#define CAM_JOY_ROT_SENS  0.15f     // CAMERA_JOYSTICK_*_SENS in Camera.c
+#define CAM_JOY_ZOOM_SENS 0.2f      // CAMERA_JOYSTICK_ZOOM_SENS
+#define STICK_DEADZONE    0.15f
+#define ROTATE_MAX_RAD_S  1.75f     // ~100 degrees per second at full deflection
+#define ZOOM_MAX_PER_S    3.0f      // x3 closer / farther per second at full deflection
 
 static int xrCheck(XrResult r, const char *what)
 {
@@ -302,6 +346,19 @@ static int createSwapchain(void)
     return 1;
 }
 
+static XrAction makeAction(XrActionType type, const char *name, const char *label)
+{
+    XrActionCreateInfo aci = {XR_TYPE_ACTION_CREATE_INFO};
+    aci.actionType = type;
+    strncpy(aci.actionName, name, XR_MAX_ACTION_NAME_SIZE - 1);
+    strncpy(aci.localizedActionName, label, XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+    aci.countSubactionPaths = 2;
+    aci.subactionPaths = handPath;
+    XrAction action = XR_NULL_HANDLE;
+    XR_CHECK(pxrCreateAction(actionSet, &aci, &action));
+    return action;
+}
+
 static int createActions(void)
 {
     XrActionSetCreateInfo asci = {XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -309,28 +366,34 @@ static int createActions(void)
     strcpy(asci.localizedActionSetName, "Gameplay");
     if (!XR_CHECK(pxrCreateActionSet(instance, &asci, &actionSet))) return 0;
 
-    handPath[0] = path("/user/hand/left");
-    handPath[1] = path("/user/hand/right");
+    handPath[HAND_LEFT] = path("/user/hand/left");
+    handPath[HAND_RIGHT] = path("/user/hand/right");
 
-    XrActionCreateInfo aci = {XR_TYPE_ACTION_CREATE_INFO};
-    aci.countSubactionPaths = 2;
-    aci.subactionPaths = handPath;
-
-    aci.actionType = XR_ACTION_TYPE_POSE_INPUT;
-    strcpy(aci.actionName, "aim");
-    strcpy(aci.localizedActionName, "Aim");
-    if (!XR_CHECK(pxrCreateAction(actionSet, &aci, &aimAction))) return 0;
-
-    aci.actionType = XR_ACTION_TYPE_FLOAT_INPUT;
-    strcpy(aci.actionName, "trigger");
-    strcpy(aci.localizedActionName, "Trigger");
-    if (!XR_CHECK(pxrCreateAction(actionSet, &aci, &triggerAction))) return 0;
+    aimAction        = makeAction(XR_ACTION_TYPE_POSE_INPUT,     "aim",         "Aim");
+    triggerAction    = makeAction(XR_ACTION_TYPE_FLOAT_INPUT,    "trigger",     "Trigger");
+    gripAction       = makeAction(XR_ACTION_TYPE_FLOAT_INPUT,    "grip",        "Grip");
+    stickAction      = makeAction(XR_ACTION_TYPE_VECTOR2F_INPUT, "stick",       "Thumbstick");
+    stickClickAction = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "stick_click", "Thumbstick click");
+    primaryAction    = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "primary",     "A / X");
+    secondaryAction  = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "secondary",   "B / Y");
+    menuAction       = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "menu",        "Menu");
 
     XrActionSuggestedBinding bindings[] = {
-        {aimAction, path("/user/hand/left/input/aim/pose")},
-        {aimAction, path("/user/hand/right/input/aim/pose")},
-        {triggerAction, path("/user/hand/left/input/trigger/value")},
-        {triggerAction, path("/user/hand/right/input/trigger/value")},
+        {aimAction,        path("/user/hand/left/input/aim/pose")},
+        {aimAction,        path("/user/hand/right/input/aim/pose")},
+        {triggerAction,    path("/user/hand/left/input/trigger/value")},
+        {triggerAction,    path("/user/hand/right/input/trigger/value")},
+        {gripAction,       path("/user/hand/left/input/squeeze/value")},
+        {gripAction,       path("/user/hand/right/input/squeeze/value")},
+        {stickAction,      path("/user/hand/left/input/thumbstick")},
+        {stickAction,      path("/user/hand/right/input/thumbstick")},
+        {stickClickAction, path("/user/hand/left/input/thumbstick/click")},
+        {stickClickAction, path("/user/hand/right/input/thumbstick/click")},
+        {primaryAction,    path("/user/hand/left/input/x/click")},
+        {primaryAction,    path("/user/hand/right/input/a/click")},
+        {secondaryAction,  path("/user/hand/left/input/y/click")},
+        {secondaryAction,  path("/user/hand/right/input/b/click")},
+        {menuAction,       path("/user/hand/left/input/menu/click")},
     };
     XrInteractionProfileSuggestedBinding ipsb = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     ipsb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
@@ -351,6 +414,17 @@ static int createActions(void)
         asc.poseInActionSpace.orientation.w = 1.0f;
         if (!XR_CHECK(pxrCreateActionSpace(session, &asc, &aimSpace[h]))) return 0;
     }
+
+    // Handedness (to become an in-game option): touch <data>/xr-left-handed to swap roles.
+    char flag[1024];
+    const char *data = getenv("HW_Data");
+    snprintf(flag, sizeof(flag), "%s/xr-left-handed", data ? data : ".");
+    if (access(flag, F_OK) == 0)
+    {
+        pointerHand = HAND_LEFT;
+        modifierHand = HAND_RIGHT;
+    }
+    LOGI("pointer hand: %s", pointerHand == HAND_RIGHT ? "right" : "left");
     return 1;
 }
 
@@ -460,11 +534,17 @@ static void copyFrameToSwapchain(void)
     XR_CHECK(pxrReleaseSwapchainImage(swapchain, &ri));
 }
 
-static void pushMouseButton(int down, int x, int y)
+static Uint32 currentWindowId(void)
+{
+    SDL_Window *w = SDL_GL_GetCurrentWindow();
+    return w ? SDL_GetWindowID(w) : 0;
+}
+
+static void pushMouseButton(Uint8 button, int down, int x, int y)
 {
     SDL_Event e;
     SDL_zero(e);
-    if (down)
+    if (down && button == SDL_BUTTON_LEFT)
     {   // SDL can't see these clicks, so count double-clicks ourselves
         Uint32 now = SDL_GetTicks();
         if (now - lastClickTime < 400 && abs(x - lastClickX) < 12 && abs(y - lastClickY) < 12) clickCount++;
@@ -474,17 +554,124 @@ static void pushMouseButton(int down, int x, int y)
         lastClickY = y;
     }
     e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-    e.button.button = SDL_BUTTON_LEFT;
+    e.button.button = button;
     e.button.state = down ? SDL_PRESSED : SDL_RELEASED;
-    e.button.clicks = (Uint8)(clickCount > 2 ? 2 : clickCount);
+    e.button.clicks = button == SDL_BUTTON_LEFT ? (Uint8)(clickCount > 2 ? 2 : clickCount) : 1;
     e.button.x = x;
     e.button.y = y;
-    SDL_Window *w = SDL_GL_GetCurrentWindow();
-    e.button.windowID = w ? SDL_GetWindowID(w) : 0;
+    e.button.windowID = currentWindowId();
     SDL_PushEvent(&e);
 }
 
-// Intersect the aim ray of a hand with the virtual screen; returns 1 and window pixel coords on a hit.
+static void setGameKey(GameKey k, int down)
+{
+    if (gameKeyDown[k] == down) return;
+    gameKeyDown[k] = down;
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    e.key.keysym.scancode = gameKeyScancode[k];
+    e.key.keysym.sym = SDL_GetKeyFromScancode(gameKeyScancode[k]);
+    e.key.windowID = currentWindowId();
+    SDL_PushEvent(&e);
+}
+
+static void tapGameKey(GameKey k)
+{
+    setGameKey(k, 1);
+    gameKeyTapFrames[k] = TAP_FRAMES;
+}
+
+// Held state for a key = what the controller says, or a tap still running.
+static void holdGameKey(GameKey k, int held)
+{
+    setGameKey(k, held || gameKeyTapFrames[k] > 0);
+}
+
+static void tickTaps(void)
+{
+    for (int k = 0; k < K_COUNT; k++)
+    {
+        if (gameKeyTapFrames[k] > 0 && --gameKeyTapFrames[k] == 0) holdGameKey((GameKey)k, 0);
+    }
+}
+
+// Release everything we hold, e.g. when the system menu takes input focus.
+static void releaseAll(void)
+{
+    for (int k = 0; k < K_COUNT; k++)
+    {
+        gameKeyTapFrames[k] = 0;
+        setGameKey((GameKey)k, 0);
+    }
+    if (leftButtonDown) pushMouseButton(SDL_BUTTON_LEFT, 0, cursorX, cursorY);
+    if (rightButtonDown) pushMouseButton(SDL_BUTTON_RIGHT, 0, cursorX, cursorY);
+    leftButtonDown = rightButtonDown = 0;
+    pointerTrigger = pointerGrip = modifierTrigger = modifierGrip = 0;
+    camJoyZoom = camJoyDeclination = camJoyRightAscension = 0;
+}
+
+static float getFloat(XrAction a, int hand)
+{
+    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
+    gi.action = a;
+    gi.subactionPath = handPath[hand];
+    XrActionStateFloat st = {XR_TYPE_ACTION_STATE_FLOAT};
+    return XR_SUCCEEDED(pxrGetActionStateFloat(session, &gi, &st)) && st.isActive ? st.currentState : 0.0f;
+}
+
+static int getBool(XrAction a, int hand)
+{
+    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
+    gi.action = a;
+    gi.subactionPath = handPath[hand];
+    XrActionStateBoolean st = {XR_TYPE_ACTION_STATE_BOOLEAN};
+    return XR_SUCCEEDED(pxrGetActionStateBoolean(session, &gi, &st)) && st.isActive && st.currentState;
+}
+
+static XrVector2f getStick(int hand)
+{
+    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
+    gi.action = stickAction;
+    gi.subactionPath = handPath[hand];
+    XrActionStateVector2f st = {XR_TYPE_ACTION_STATE_VECTOR2F};
+    XrVector2f zero = {0.0f, 0.0f};
+    return XR_SUCCEEDED(pxrGetActionStateVector2f(session, &gi, &st)) && st.isActive ? st.currentState : zero;
+}
+
+static void readHand(int hand, HandInput *in)
+{
+    in->trigger = getFloat(triggerAction, hand);
+    in->grip = getFloat(gripAction, hand);
+    in->stick = getStick(hand);
+    in->stickClick = getBool(stickClickAction, hand);
+    in->primary = getBool(primaryAction, hand);
+    in->secondary = getBool(secondaryAction, hand);
+    in->menu = getBool(menuAction, hand);
+}
+
+static int analogPressed(float value, int wasDown)
+{
+    return wasDown ? value > 0.45f : value > 0.55f;     // hysteresis
+}
+
+static float deadzone(float v)
+{
+    if (fabsf(v) < STICK_DEADZONE) return 0.0f;
+    return (v - copysignf(STICK_DEADZONE, v)) / (1.0f - STICK_DEADZONE);
+}
+
+static short toCamJoy(float v)
+{
+    if (v > 1.0f) v = 1.0f;
+    if (v < -1.0f) v = -1.0f;
+    return (short)(v * 32767.0f);
+}
+
+// Intersect a hand's aim ray with the virtual screen. A ray slightly past an edge is clamped onto
+// that edge, like a mouse stopped by the screen border, so pointing below the screen reaches the
+// bottom row and pops up the taskbar. Returns 1 and window pixel coords on a hit.
 static int aimAtScreen(int hand, XrTime time, int *px, int *py)
 {
     XrSpaceLocation loc = {XR_TYPE_SPACE_LOCATION};
@@ -503,15 +690,22 @@ static int aimAtScreen(int hand, XrTime time, int *px, int *py)
     float hx = o.x + t * dx, hy = o.y + t * dy;
     float u = hx / SCREEN_WIDTH_M + 0.5f;            // 0..1 left to right
     float v = 0.5f - hy / SCREEN_HEIGHT_M;           // 0..1 top to bottom
-    if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) return 0;
-    *px = (int)(u * scWidth);
-    *py = (int)(v * scHeight);
+    const float margin = 0.25f;
+    if (u < -margin || u > 1.0f + margin || v < -margin || v > 1.0f + margin) return 0;
+    if (u < 0.0f) u = 0.0f;
+    if (v < 0.0f) v = 0.0f;
+    *px = u >= 1.0f ? scWidth - 1 : (int)(u * scWidth);
+    *py = v >= 1.0f ? scHeight - 1 : (int)(v * scHeight);
     return 1;
 }
 
-static void updateInput(XrTime time)
+static void updateInput(XrTime time, XrDuration period)
 {
-    if (sessionState != XR_SESSION_STATE_FOCUSED) return;   // system menu etc. has the input
+    if (sessionState != XR_SESSION_STATE_FOCUSED)
+    {   // system menu etc. has the input
+        releaseAll();
+        return;
+    }
 
     XrActiveActionSet active = {actionSet, XR_NULL_PATH};
     XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO};
@@ -519,31 +713,85 @@ static void updateInput(XrTime time)
     si.activeActionSets = &active;
     if (!XR_SUCCEEDED(pxrSyncActions(session, &si))) return;
 
-    for (int h = 0; h < 2; h++)
-    {
-        XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
-        gi.action = triggerAction;
-        gi.subactionPath = handPath[h];
-        XrActionStateFloat st = {XR_TYPE_ACTION_STATE_FLOAT};
-        if (!XR_SUCCEEDED(pxrGetActionStateFloat(session, &gi, &st)) || !st.isActive) continue;
-        int was = triggerDown[h];
-        triggerDown[h] = was ? st.currentState > 0.45f : st.currentState > 0.55f;  // hysteresis
-        if (triggerDown[h] && !was && !leftButtonDown) activeHand = h;
-    }
+    tickTaps();
 
+    HandInput p, m;
+    readHand(pointerHand, &p);
+    readHand(modifierHand, &m);
+    float dt = period > 0 ? (float)period * 1e-9f : 1.0f / 72.0f;
+
+    // --- Pointer hand: the mouse. While the right button is held the game itself steers the
+    // cursor (it centres it and measures drags), so the ray must leave it alone then.
     int x, y;
-    if (aimAtScreen(activeHand, time, &x, &y) && (x != cursorX || y != cursorY))
+    if (!rightButtonDown && aimAtScreen(pointerHand, time, &x, &y) && (x != cursorX || y != cursorY))
     {
         cursorX = x;
         cursorY = y;
         SDL_WarpMouseInWindow(NULL, x, y);
     }
-
-    int down = triggerDown[activeHand];
-    if (down != leftButtonDown && cursorX >= 0)
+    pointerTrigger = analogPressed(p.trigger, pointerTrigger);
+    pointerGrip = analogPressed(p.grip, pointerGrip);
+    if (cursorX >= 0)
     {
-        leftButtonDown = down;
-        pushMouseButton(down, cursorX, cursorY);
+        if (pointerTrigger != leftButtonDown)
+        {
+            leftButtonDown = pointerTrigger;
+            pushMouseButton(SDL_BUTTON_LEFT, leftButtonDown, cursorX, cursorY);
+        }
+        if (pointerGrip != rightButtonDown)
+        {
+            rightButtonDown = pointerGrip;
+            pushMouseButton(SDL_BUTTON_RIGHT, rightButtonDown, cursorX, cursorY);
+        }
+    }
+    holdGameKey(K_F, p.primary);         // focus
+    holdGameKey(K_ESC, p.secondary);     // cancel / back / game menu
+    holdGameKey(K_M, p.stickClick);      // move
+
+    // Camera orbit, like dragging with the right mouse button: stick right = drag right.
+    float rx = deadzone(p.stick.x), ry = deadzone(p.stick.y);
+    camJoyRightAscension = toCamJoy(-rx * ROTATE_MAX_RAD_S * dt / CAM_JOY_ROT_SENS);
+    camJoyDeclination = toCamJoy(ry * ROTATE_MAX_RAD_S * dt / CAM_JOY_ROT_SENS);
+
+    // --- Modifier hand: keyboard modifiers, held.
+    modifierGrip = analogPressed(m.grip, modifierGrip);
+    modifierTrigger = analogPressed(m.trigger, modifierTrigger);
+    holdGameKey(K_SHIFT, modifierGrip);
+    holdGameKey(K_CTRL, modifierTrigger);
+    holdGameKey(K_ALT, m.primary);
+    holdGameKey(K_Z, m.secondary);
+    holdGameKey(K_SPACE, m.stickClick);  // sensors manager
+    holdGameKey(K_P, m.menu || p.menu);  // pause (only the left controller has a menu button)
+
+    // Zoom: push forward to zoom in. camJoyZoom > 0 zooms out (multiplier 1 + 0.2 * v).
+    float mz = deadzone(m.stick.y);
+    float factor = powf(ZOOM_MAX_PER_S, -mz * dt);
+    camJoyZoom = toCamJoy((factor - 1.0f) / CAM_JOY_ZOOM_SENS);
+
+    // Flicks, re-armed near the centre:
+    //   right = Tab (next formation), left = Shift+Tab (previous; tutorial lesson 7 needs Tab)
+    //   with X (Alt) held: left/right = Alt+arrow, the game's own keys for focus back/forward
+    if (flickArmed && fabsf(m.stick.x) > 0.8f)
+    {
+        int right = m.stick.x > 0.0f;
+        if (gameKeyDown[K_ALT])
+        {
+            tapGameKey(right ? K_RIGHT : K_LEFT);
+        }
+        else if (right)
+        {
+            tapGameKey(K_TAB);
+        }
+        else
+        {
+            tapGameKey(K_SHIFT);    // pressed before Tab, released a few frames later
+            tapGameKey(K_TAB);
+        }
+        flickArmed = 0;
+    }
+    else if (fabsf(m.stick.x) < 0.3f)
+    {
+        flickArmed = 1;
     }
 }
 
@@ -564,7 +812,7 @@ int xrPresentFrame(void)
     XrFrameBeginInfo fbi = {XR_TYPE_FRAME_BEGIN_INFO};
     if (!XR_CHECK(pxrBeginFrame(session, &fbi))) return 1;
 
-    updateInput(fs.predictedDisplayTime);
+    updateInput(fs.predictedDisplayTime, fs.predictedDisplayPeriod);
 
     XrCompositionLayerQuad quad = {XR_TYPE_COMPOSITION_LAYER_QUAD};
     const XrCompositionLayerBaseHeader *layers[1];

@@ -1016,6 +1016,15 @@ bool32 setupPixelFormat()
 
     if(!(glcontext = SDL_GL_CreateContext(sdlwindow)))
         return FALSE;
+    {
+        // Desktop GL starts with viewport and scissor box = window size. gl4es didn't create the
+        // context, so it reports 0x0 until they're set, and code that saves/restores the viewport
+        // (ShipView.c in the build manager) then leaves everything after it drawn into a 0x0 viewport.
+        int w = 0, h = 0;
+        SDL_GL_GetDrawableSize(sdlwindow, &w, &h);
+        glViewport(0, 0, w, h);
+        glScissor(0, 0, w, h);
+    }
 #ifdef HW_ENABLE_XR
     xrStartup();    // on failure the game just keeps presenting to its window
 #endif
