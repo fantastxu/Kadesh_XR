@@ -19,6 +19,17 @@ void xrPassEnd(int pass);
 int xrPresentFrame(int taskFrame);
 void xrFrameFinish(void);
 
+// Stereo (phase 4b). In a stereo frame the first passes are eye passes: xrPassEye(pass) returns
+// the eye (0 left, 1 right) or -1 for a normal pass. An eye pass draws into the bottom-left
+// xrEyeViewport() part of the window. xrEyeFrustum gives the eye's left/right/down/up
+// tangents; xrEyeViewMatrix the column-major view matrix of the eye relative to the session
+// origin, with translations converted to game units.
+int xrPassEye(int pass);
+void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
+void xrEyeViewport(int *w, int *h);
+void xrEyeFrustum(int eye, float tangents[4]);
+void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16]);
+
 #endif
 
 #endif

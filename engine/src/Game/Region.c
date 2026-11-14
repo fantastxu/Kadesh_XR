@@ -1097,6 +1097,30 @@ void regFunctionsDraw(void)
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : regFunctionsDrawOnly
+    Description : Like regFunctionsDraw, but only calls the queued draws that use
+                  the given function (stereo eye passes draw just the main view).
+                  Does not count as a frame draw.
+    Inputs      : function - draw function to keep
+    Outputs     :
+    Return      : number of regions drawn
+----------------------------------------------------------------------------*/
+sdword regFunctionsDrawOnly(regiondrawfunction function)
+{
+    sdword index, drawn = 0;
+
+    for (index = regRenderEventIndex - 1; index >= 0; index--)
+    {
+        if (regRenderEvent[index].function == function)
+        {
+            regRenderEvent[index].function(regRenderEvent[index].reg);
+            drawn++;
+        }
+    }
+    return drawn;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : regChildAlloc
     Description : Create a region as a child of the specified region.
     Inputs      : parent - regionhandle of the parent of the region to be created

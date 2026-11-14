@@ -144,6 +144,8 @@ extern bool32 enableMSAA;
 renderfunction rndMainViewRender = rndMainViewRenderFunction;
 sdword rndPassIndex = 0;
 sdword rndPassCount = 1;
+sdword rndEyeIndex = -1;
+sdword rndFirstFullPass = 0;
 static bool32 rndFlushingFrame = FALSE;  // rndFlush called by rndRenderTask at the end of a frame
 
 #if USE_RND_HINT
@@ -1359,6 +1361,50 @@ static real64 rndNear(real64 in)
 }
 
 /*-----------------------------------------------------------------------------
+    Stereo (phase 4b). In an eye pass (rndEyeIndex >= 0) the main view uses the eye's
+    asymmetric frustum instead of the game's field of view, and the eye's pose (relative to
+    where the head was when the session started) in front of the game camera's view.
+----------------------------------------------------------------------------*/
+// The camera's focus point appears this far ahead of the player: the scene is scaled so
+// that one metre of head movement covers 1/RND_XR_FOCUS_DISTANCE_M of the camera distance.
+#define RND_XR_FOCUS_DISTANCE_M     2.0f
+#define RND_XR_MIN_CAMERA_DISTANCE  50.0f
+
+static void rndPerspective(GLfloat fovy, GLfloat aspect, GLfloat zNear, GLfloat zFar)
+{
+#ifdef HW_ENABLE_XR
+    if (rndEyeIndex >= 0)
+    {
+        float t[4];     // left, right, down, up tangents
+        xrEyeFrustum(rndEyeIndex, t);
+        glFrustum(t[0] * zNear, t[1] * zNear, t[2] * zNear, t[3] * zNear, zNear, zFar);
+        return;
+    }
+#endif
+    rgluPerspective(fovy, aspect, zNear, zFar);
+}
+
+// Multiply the eye's view transform onto the modelview matrix (before the game camera's
+// look-at). Does nothing outside eye passes.
+// rotationOnly: for things at infinity (background, stars), which must not get parallax.
+static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
+{
+#ifdef HW_ENABLE_XR
+    if (rndEyeIndex >= 0)
+    {
+        vector d;
+        real32 dist;
+        GLfloat m[16];
+        vecSub(d, camera->eyeposition, camera->lookatpoint);
+        dist = fsqrt(vecMagnitudeSquared(d));
+        if (dist < RND_XR_MIN_CAMERA_DISTANCE) dist = RND_XR_MIN_CAMERA_DISTANCE;
+        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : dist / RND_XR_FOCUS_DISTANCE_M, m);
+        glMultMatrixf(m);
+    }
+#endif
+}
+
+/*-----------------------------------------------------------------------------
     Name        : rndBackgroundRender
     Description : Render the background of a mission sphere
     Inputs      : radius - radius of mission sphere
@@ -1379,7 +1425,7 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    rgluPerspective(btgFieldOfView, rndAspectRatio,     //set projection matrix
+    rndPerspective(btgFieldOfView, rndAspectRatio,      //set projection matrix
                     rndNear(camera->clipPlaneNear), camera->clipPlaneFar);
     glMatrixMode(GL_MODELVIEW);
 
@@ -1416,7 +1462,7 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
         //need to reset the projection matrix
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
-        rgluPerspective(btgFieldOfView, rndAspectRatio,
+        rndPerspective(btgFieldOfView, rndAspectRatio,
                         rndNear(camera->clipPlaneNear), camera->clipPlaneFar);
 
         //draw small stars
@@ -1810,7 +1856,7 @@ void rndRenderAHomeworld(void* voidCamera, void *voidWorld)
     worldMesh = (meshdata *)world->staticinfo->common.LOD->level[0].pData;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    rgluPerspective(btgFieldOfView, rndAspectRatio, rndNear(camera->clipPlaneNear), CAMERA_CLIP_FAR_PLANET);
+    rndPerspective(btgFieldOfView, rndAspectRatio, rndNear(camera->clipPlaneNear), CAMERA_CLIP_FAR_PLANET);
 
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
@@ -1846,7 +1892,7 @@ void rndRenderAWorldEffect(Camera *camera, Effect *effect)
 {
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    rgluPerspective(btgFieldOfView, rndAspectRatio, rndNear(camera->clipPlaneNear), CAMERA_CLIP_FAR_PLANET);
+    rndPerspective(btgFieldOfView, rndAspectRatio, rndNear(camera->clipPlaneNear), CAMERA_CLIP_FAR_PLANET);
 
     glMatrixMode(GL_MODELVIEW);
 
@@ -2500,7 +2546,7 @@ void rndMainViewRenderFunction(Camera *camera)
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    rgluPerspective(camera->fieldofview, rndAspectRatio,    //set projection matrix
+    rndPerspective(camera->fieldofview, rndAspectRatio,     //set projection matrix
                     rndNear(camera->clipPlaneNear), camera->clipPlaneFar);
 
     glMatrixMode(GL_MODELVIEW);
@@ -2536,6 +2582,7 @@ void rndMainViewRenderFunction(Camera *camera)
         cameraOffset[2] = (0.5f * cameraOffset[0]) + (0.5f * cameraOffset[1]);
     }
     rndScaleCameraOffsets(scaledOffset, camera, cameraOffset);
+    rndEyeViewApply(camera, FALSE);
     rgluLookAt(camera->eyeposition.x + scaledOffset[2],
                camera->eyeposition.y + scaledOffset[0],
                camera->eyeposition.z + scaledOffset[1],
@@ -2560,6 +2607,16 @@ void rndMainViewRenderFunction(Camera *camera)
 //draw the texture-mapped background
 #if RND_BACKGROUND_STATIC
     glPushMatrix();
+        if (rndEyeIndex >= 0)
+        {   // the background is at infinity: eye rotation only, no head-movement parallax
+            glLoadIdentity();
+            rndEyeViewApply(camera, TRUE);
+            rgluLookAt(camera->eyeposition.x + scaledOffset[2],
+                       camera->eyeposition.y + scaledOffset[0],
+                       camera->eyeposition.z + scaledOffset[1],
+                       camera->lookatpoint.x, camera->lookatpoint.y, camera->lookatpoint.z,
+                       camera->upvector.x, camera->upvector.y, camera->upvector.z);
+        }
         glTranslatef(camera->eyeposition.x, camera->eyeposition.y, camera->eyeposition.z);
 #endif
         primErrorMessagePrint();
@@ -3827,6 +3884,29 @@ void rndDrawScissorBars(bool32 scissorEnabled)
     Outputs     : Clears frame buffer, renders regions, draws mouse, swaps buffers.
     Return      : void
 ----------------------------------------------------------------------------*/
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : rndRenderEyePass
+    Description : Draw one stereo eye: the main view's 3D scene only, into the
+                  bottom-left eye-sized part of the window framebuffer (xrPassEnd
+                  copies it to the eye's swapchain).
+----------------------------------------------------------------------------*/
+static void rndRenderEyePass(void)
+{
+    sdword w, h;
+    xrEyeViewport(&w, &h);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, w, h);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    rndScissorEnabled = FALSE;
+    regFunctionsDrawOnly(mrRegionDraw);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, MAIN_WindowWidth, MAIN_WindowHeight);
+    rndEyeIndex = -1;
+    primModeSet2();                                     //leave 2D mode on, as after a normal pass
+}
+#endif
+
 DEFINE_TASK(rndRenderTask)
 {
     static sdword index;
@@ -3878,16 +3958,33 @@ DEFINE_TASK(rndRenderTask)
         // Multi-pass (phase 4b): the drawing below may run several times per frame, e.g. once
         // per eye. Per-frame side effects only run in pass 0 (or the final pass). XR picks the
         // pass count and copies each pass's framebuffer to its own target.
+        // Stereo: the first passes may be eye passes, which draw only the main view's 3D
+        // scene into the eye's viewport; the remaining "full" passes draw everything.
 #ifdef HW_ENABLE_XR
         rndPassCount = xrFrameBegin();
+        rndFirstFullPass = 0;
+        while (rndFirstFullPass < rndPassCount - 1 && xrPassEye(rndFirstFullPass) >= 0)
+        {
+            rndFirstFullPass++;
+        }
 #else
         rndPassCount = 1;
+        rndFirstFullPass = 0;
 #endif
         for (rndRenderPass = 0; rndRenderPass < rndPassCount; rndRenderPass++)
         {
             const sdword pass = rndRenderPass;
             rndPassIndex = pass;
-            if (pass > 0)
+#ifdef HW_ENABLE_XR
+            rndEyeIndex = xrPassEye(pass);
+            if (rndEyeIndex >= 0)
+            {
+                rndRenderEyePass();
+                xrPassEnd(pass);
+                continue;
+            }
+#endif
+            if (pass > rndFirstFullPass)
             {
                 tutPointersDrawnThisFrame = FALSE;
             }
@@ -3908,7 +4005,7 @@ DEFINE_TASK(rndRenderTask)
             //functions which want it off should set it back on when done
             regFunctionsDraw();                                 //render all regions
             primErrorMessagePrint();
-            if (pass == 0)
+            if (pass == rndFirstFullPass)
             {
                 rndFrameCount++;                                //update frame count
             }
@@ -3921,7 +4018,7 @@ DEFINE_TASK(rndRenderTask)
 
 
             /* need to update audio event layer */
-            if (pass == 0)
+            if (pass == rndFirstFullPass)
             {
                 soundEventUpdate();
             }
@@ -4015,7 +4112,7 @@ DEFINE_TASK(rndRenderTask)
             }
 
             // set the cursor type, reset the variables then draw the mouse cursor
-            if (pass == 0)
+            if (pass == rndFirstFullPass)
             {
                 mouseSelectCursorSetting();
                 mouseSetCursorSetting();
@@ -4132,6 +4229,8 @@ afterTheSwap:
         xrFrameFinish();    // ends the XR frame if the flush above was skipped
 #endif
         rndPassIndex = 0;
+        rndEyeIndex = -1;
+        rndFirstFullPass = 0;
 
 #if RND_GL_STATE_DEBUG
         rndGLStateSaving = FALSE;                           //done saving the file for now

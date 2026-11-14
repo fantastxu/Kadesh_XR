@@ -52,6 +52,13 @@
 #define SCREEN_DISTANCE 2.2f
 #define SCREEN_WIDTH_M  2.4f
 #define SCREEN_HEIGHT_M 1.8f
+// In stereo mode the screen moves down and closer, like a console below the 3D view.
+#define STEREO_SCREEN_DISTANCE 1.3f
+#define STEREO_SCREEN_WIDTH_M  1.0f
+#define STEREO_SCREEN_HEIGHT_M 0.75f
+#define STEREO_SCREEN_Y       -0.55f
+static float screenDistance = SCREEN_DISTANCE, screenWidth = SCREEN_WIDTH_M;
+static float screenHeight = SCREEN_HEIGHT_M, screenY = 0.0f;
 
 /*-----------------------------------------------------------------------------
     OpenXR entry points
@@ -126,7 +133,11 @@ static int scWidth, scHeight;
 static PassTarget eyeTargets[EYE_COUNT];
 static XrView eyeViews[EYE_COUNT];
 static int eyeViewsValid;           // xrLocateViews succeeded for this frame
+static int eyeWidth, eyeHeight;     // eye image size = the part of the window an eye pass draws into
 static int debugStereo;             // 4b-3 test: <data>/xr-debug-stereo -> red/blue eyes + world markers
+static int stereoMode;              // <data>/xr-stereo: the game's 3D view in stereo (4b-4)
+static int stereoFrame;             // this frame draws eye passes (stereoMode and views located)
+static int eyeSceneDrawn;           // an eye pass drew the 3D main view this frame (not a menu etc.)
 static int64_t scFormat;
 static int scIsSrgb, haveSrgbWriteControl;
 
@@ -325,12 +336,17 @@ static int createEyeSwapchains(void)
                                                      EYE_COUNT, &n, views))) return 0;
     if (n != EYE_COUNT) { LOGE("expected %d views, got %u", EYE_COUNT, n); return 0; }
 
+    // Eye passes draw into the window framebuffer before it's copied out, so for now an eye image
+    // is at most the window's size (same aspect as the recommended one). Rendering straight into
+    // the swapchains at full resolution is for later (4b-11).
+    int w = (int)(views[0].recommendedImageRectWidth * EYE_RESOLUTION_SCALE + 0.5f);
+    int h = (int)(views[0].recommendedImageRectHeight * EYE_RESOLUTION_SCALE + 0.5f);
+    if (h > scHeight) { w = w * scHeight / h; h = scHeight; }
+    if (w > scWidth)  { h = h * scWidth / w;  w = scWidth; }
+    eyeWidth = w;
+    eyeHeight = h;
     for (int i = 0; i < EYE_COUNT; i++)
     {
-        int w = (int)(views[i].recommendedImageRectWidth * EYE_RESOLUTION_SCALE + 0.5f);
-        int h = (int)(views[i].recommendedImageRectHeight * EYE_RESOLUTION_SCALE + 0.5f);
-        if (w > (int)views[i].maxImageRectWidth) w = views[i].maxImageRectWidth;
-        if (h > (int)views[i].maxImageRectHeight) h = views[i].maxImageRectHeight;
         LOGI("eye %d: recommended %ux%u (max %ux%u), using %dx%d", i, views[i].recommendedImageRectWidth,
              views[i].recommendedImageRectHeight, views[i].maxImageRectWidth, views[i].maxImageRectHeight, w, h);
         if (!createPassTarget(&eyeTargets[i], w, h)) return 0;
@@ -508,6 +524,10 @@ static int createActions(void)
     snprintf(flag, sizeof(flag), "%s/xr-debug-stereo", data ? data : ".");
     debugStereo = access(flag, F_OK) == 0;
     if (debugStereo) LOGI("debug: stereo projection layer test (red/blue eyes, world markers)");
+
+    snprintf(flag, sizeof(flag), "%s/xr-stereo", data ? data : ".");
+    stereoMode = access(flag, F_OK) == 0;
+    if (stereoMode) LOGI("stereo mode: 3D view per eye, screen below");
     return 1;
 }
 
@@ -587,9 +607,20 @@ static void pollEvents(void)
     }
 }
 
+// The XR target a pass is copied to: the eyes first in a stereo frame, then the screen(s).
+static PassTarget *passTarget(int pass)
+{
+    if (stereoFrame)
+    {
+        return pass < EYE_COUNT ? &eyeTargets[pass] : &passTargets[pass - EYE_COUNT];
+    }
+    return &passTargets[pass];
+}
+
 static void copyFrameToSwapchain(int pass)
 {
-    XrSwapchain swapchain = passTargets[pass].handle;
+    PassTarget *target = passTarget(pass);
+    XrSwapchain swapchain = target->handle;
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (!XR_CHECK(pxrAcquireSwapchainImage(swapchain, &ai, &index))) return;
@@ -605,8 +636,8 @@ static void copyFrameToSwapchain(int pass)
         if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);   // copy bytes, don't re-encode
 
         raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);           // the window surface the game drew
-        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, passTargets[pass].framebuffers[index]);
-        raw_glBlitFramebuffer(0, 0, scWidth, scHeight, 0, 0, scWidth, scHeight,
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->framebuffers[index]);
+        raw_glBlitFramebuffer(0, 0, target->width, target->height, 0, 0, target->width, target->height,
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
         if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
@@ -770,10 +801,10 @@ static int aimAtScreen(int hand, XrTime time, int *px, int *py)
     float dy = -2.0f * (q.y * q.z - q.w * q.x);
     float dz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
     if (dz > -1e-4f) return 0;                       // pointing away from the screen
-    float t = (-SCREEN_DISTANCE - o.z) / dz;
-    float hx = o.x + t * dx, hy = o.y + t * dy;
-    float u = hx / SCREEN_WIDTH_M + 0.5f;            // 0..1 left to right
-    float v = 0.5f - hy / SCREEN_HEIGHT_M;           // 0..1 top to bottom
+    float t = (-screenDistance - o.z) / dz;
+    float hx = o.x + t * dx, hy = o.y + t * dy - screenY;
+    float u = hx / screenWidth + 0.5f;               // 0..1 left to right
+    float v = 0.5f - hy / screenHeight;              // 0..1 top to bottom
     const float margin = 0.25f;
     if (u < -margin || u > 1.0f + margin || v < -margin || v > 1.0f + margin) return 0;
     if (u < 0.0f) u = 0.0f;
@@ -1007,12 +1038,74 @@ static int renderEyes(void)
     return ok;
 }
 
+// Screen placement: in front while it's the whole picture, lower and smaller below a stereo view.
+static void setScreenLayout(int belowStereo)
+{
+    screenDistance = belowStereo ? STEREO_SCREEN_DISTANCE : SCREEN_DISTANCE;
+    screenWidth    = belowStereo ? STEREO_SCREEN_WIDTH_M  : SCREEN_WIDTH_M;
+    screenHeight   = belowStereo ? STEREO_SCREEN_HEIGHT_M : SCREEN_HEIGHT_M;
+    screenY        = belowStereo ? STEREO_SCREEN_Y        : 0.0f;
+}
+
+void xrEyeSceneDrawn(void)
+{
+    eyeSceneDrawn = 1;
+}
+
+int xrPassEye(int pass)
+{
+    return inFrame && stereoFrame && pass >= 0 && pass < EYE_COUNT ? pass : -1;
+}
+
+void xrEyeViewport(int *w, int *h)
+{
+    *w = eyeWidth;
+    *h = eyeHeight;
+}
+
+void xrEyeFrustum(int eye, float tangents[4])
+{
+    const XrFovf *fov = &eyeViews[eye].fov;
+    tangents[0] = tanf(fov->angleLeft);
+    tangents[1] = tanf(fov->angleRight);
+    tangents[2] = tanf(fov->angleDown);
+    tangents[3] = tanf(fov->angleUp);
+}
+
+void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16])
+{
+    // Inverse of the eye pose in LOCAL space: rotation R^T, translation -R^T * (p * scale).
+    XrQuaternionf q = eyeViews[eye].pose.orientation;
+    XrVector3f p = eyeViews[eye].pose.position;
+    float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+    float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+    float r[3][3] = {   // r[row][col] = R
+        {1.0f - 2.0f * (yy + zz), 2.0f * (xy - wz),        2.0f * (xz + wy)},
+        {2.0f * (xy + wz),        1.0f - 2.0f * (xx + zz), 2.0f * (yz - wx)},
+        {2.0f * (xz - wy),        2.0f * (yz + wx),        1.0f - 2.0f * (xx + yy)},
+    };
+    float t[3] = {p.x * unitsPerMetre, p.y * unitsPerMetre, p.z * unitsPerMetre};
+    for (int row = 0; row < 3; row++)
+    {
+        for (int col = 0; col < 3; col++)
+        {
+            m[col * 4 + row] = r[col][row];         // column-major, transposed
+        }
+        m[12 + row] = -(r[0][row] * t[0] + r[1][row] * t[1] + r[2][row] * t[2]);
+        m[row * 4 + 3] = 0.0f;
+    }
+    m[15] = 1.0f;
+}
+
 int xrFrameBegin(void)
 {
     if (!xrActive) return 1;
 
     pollEvents();
     passCount = debugTwoPasses ? 2 : 1;
+    stereoFrame = 0;
+    eyeSceneDrawn = 0;
     if (!sessionRunning)
     {
         SDL_Delay(10);          // headset off / not ready: don't spin
@@ -1030,6 +1123,8 @@ int xrFrameBegin(void)
 
     updateInput(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod);
     locateEyes(frameState.predictedDisplayTime);
+    stereoFrame = stereoMode && eyeViewsValid && frameState.shouldRender;
+    if (stereoFrame) passCount = EYE_COUNT + 1;     // left eye, right eye, screen
     return passCount;
 }
 
@@ -1048,8 +1143,18 @@ static void endFrame(void)
     const XrCompositionLayerBaseHeader *layers[1 + XR_MAX_PASSES];
     uint32_t layerCount = 0;
 
-    // Bottom layer: the per-eye images (for now only the 4b-3 test pattern).
-    if (debugStereo && frameState.shouldRender && renderEyes())
+    // Bottom layer: the per-eye images, drawn by the eye passes (or the 4b-3 test pattern).
+    int haveEyes = 0;
+    if (stereoFrame)
+    {   // nothing 3D drawn (menus, sensors manager, ...): the screen alone, in front
+        haveEyes = (passesDone & 3u) == 3u && eyeSceneDrawn;
+        setScreenLayout(haveEyes);
+    }
+    else if (debugStereo && frameState.shouldRender && eyeViewsValid)
+    {
+        haveEyes = renderEyes();
+    }
+    if (haveEyes)
     {
         for (int eye = 0; eye < EYE_COUNT; eye++)
         {
@@ -1069,7 +1174,7 @@ static void endFrame(void)
     }
 
     // On top: the virtual screen(s).
-    for (int pass = 0; pass < passCount; pass++)
+    for (int pass = stereoFrame ? EYE_COUNT : 0; pass < passCount; pass++)
     {
         if (!(passesDone & (1u << pass))) continue;
         XrCompositionLayerQuad *quad = &quads[layerCount];
@@ -1077,15 +1182,16 @@ static void endFrame(void)
         quad->type = XR_TYPE_COMPOSITION_LAYER_QUAD;
         quad->space = localSpace;
         quad->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-        quad->subImage.swapchain = passTargets[pass].handle;
+        quad->subImage.swapchain = passTarget(pass)->handle;
         quad->subImage.imageRect.extent.width = scWidth;
         quad->subImage.imageRect.extent.height = scHeight;
         quad->pose.orientation.w = 1.0f;
-        quad->pose.position.z = -SCREEN_DISTANCE;
-        if (passCount == 1)
+        quad->pose.position.y = screenY;
+        quad->pose.position.z = -screenDistance;
+        if (!debugTwoPasses)
         {
-            quad->size.width = SCREEN_WIDTH_M;
-            quad->size.height = SCREEN_HEIGHT_M;
+            quad->size.width = screenWidth;
+            quad->size.height = screenHeight;
         }
         else
         {   // debug: passes side by side (input still maps to the single-screen area)
@@ -1125,6 +1231,8 @@ int xrPresentFrame(int taskFrame)
 
     // A flush outside rndRenderTask (rndClear during loading etc.): present it as its own frame.
     xrFrameBegin();
+    stereoFrame = 0;            // a loading screen etc.: just the screen
+    passCount = 1;
     if (inFrame)
     {
         xrPassEnd(0);

@@ -77,6 +77,9 @@
 #include "Universe.h"
 #include "UnivUpdate.h"
 #include "utility.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #ifdef _WIN32
     #include <windows.h>
@@ -5406,8 +5409,11 @@ void mrRegionDraw(regionhandle reg)
     sdword index;
 
     // Multi-pass rendering (render.h): this function runs once per pass. Everything that
-    // changes game state (camera input, formation orders, counters) only runs in pass 0.
+    // changes game state (camera input, formation orders, counters) runs once per frame: the
+    // part before the 3D view in pass 0, the part after it in the first full pass (stereo eye
+    // passes stop after the 3D view).
     const bool32 firstPass = (rndPassIndex == 0);
+    const bool32 firstFullPass = (rndPassIndex == rndFirstFullPass);
 
     if (singlePlayerGame && firstPass)
     {
@@ -5472,8 +5478,8 @@ void mrRegionDraw(regionhandle reg)
         rndPostObjectCallback = piePointSpecDraw;
     }
 
-    if (nisIsRunning && nisFullyScissored && rndScissorEnabled)
-    {
+    if (nisIsRunning && nisFullyScissored && rndScissorEnabled && rndEyeIndex < 0)
+    {   // (letterbox bars are in window coordinates; eye passes draw the full eye view)
         glEnable(GL_SCISSOR_TEST);
         glScissor(0, NIS_LetterHeight, MAIN_WindowWidth, MAIN_WindowHeight - NIS_LetterHeight * 2);
     }
@@ -5494,6 +5500,15 @@ void mrRegionDraw(regionhandle reg)
         mrCamera = &defaultCamera;
     }
     rndMainViewRender(mrCamera);
+
+    if (rndEyeIndex >= 0)
+    {   // stereo eye pass: 3D only, the 2D overlays are on the virtual screen for now
+#ifdef HW_ENABLE_XR
+        xrEyeSceneDrawn();
+#endif
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
 
     if (feStack[feStackIndex].screen == NULL)
         mouseCursorTextDraw();
@@ -5558,7 +5573,7 @@ void mrRegionDraw(regionhandle reg)
         fonthandle oldFont = fontMakeCurrent(mrFormationFont);
         fontPrint(0, 0, colWhite, TypeOfFormationToNiceStr(mrNewFormation));
 
-        if (firstPass && universe.totaltimeelapsed - mrDrawFormationTime >= MR_FormationDelay)
+        if (firstFullPass && universe.totaltimeelapsed - mrDrawFormationTime >= MR_FormationDelay)
             mrDrawFormation = FALSE;
         fontMakeCurrent(oldFont);
     }
@@ -5597,13 +5612,13 @@ void mrRegionDraw(regionhandle reg)
 
             fontMakeCurrent(fhSave);
         }
-        else if (firstPass)
+        else if (firstFullPass)
         {
             numPlayerDropped=0;
         }
     }
 
-    if (firstPass && (mrFormationName != NULL) && (!((tutorial==TUTORIAL_ONLY) && !tutEnable.bFormation)))                            //if changing formations
+    if (firstFullPass && (mrFormationName != NULL) && (!((tutorial==TUTORIAL_ONLY) && !tutEnable.bFormation)))                            //if changing formations
     {
         //fontPrint(0, 0, colWhite, mrFormationName);
         if (universe.totaltimeelapsed - mrFormationTime >= MR_FormationDelay)
@@ -5663,7 +5678,7 @@ void mrRegionDraw(regionhandle reg)
     }
 
     //compute animating stipple pattern every time mainrgn is drawn
-    if (firstPass)
+    if (firstFullPass)
     {
         pieLineStippleCounter += pieLineStippleSpeed;
     }

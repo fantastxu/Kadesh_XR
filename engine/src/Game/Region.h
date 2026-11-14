@@ -274,6 +274,7 @@ void regDrawFunctionAdd(regiondrawfunction function, regionhandle reg);
 //only add a draw function if it hasn't already been added
 void regDrawFunctionAddPossibly(regionhandle region);
 void regFunctionsDraw(void);
+sdword regFunctionsDrawOnly(regiondrawfunction function);
 
 //move regions about
 void regRegionScroll(regionhandle reg, sdword scrollX, sdword scrollY);
