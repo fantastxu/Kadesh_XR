@@ -53,7 +53,7 @@ scripts/build-mac.sh --run  # also launch with HW_Data pointing at ~/Library/App
 - Uses Homebrew SDL2 (`sdl2-compat`) and libx11; OpenGL is Apple's 2.1 legacy profile over Metal.
 - Sanitizers must be off (`-Db_sanitize=none`, the project default is address,undefined): the ASan runtime deadlocks in its own init before `main` on this macOS + Apple clang 17. Symptom: any ASan binary hangs at 100% CPU, first visible as `kas2c` hanging during the build.
 - Do **not** define `_MACOSX` for the meson build. That macro belongs to the Xcode build, which compiles `utility_mac.c`/`File_Mac.c`. In the generic `utility.c` it redirects loose-file lookup into `<data>/Override.big/`, so startup fails with "Unable to open file: HW_Music.wxd". X11-only code in `utility.c` is skipped via `__APPLE__` instead.
-- Logs go to stdout; config is written to `~/.homeworld`.
+- Logs go to stdout. Config (`Homeworld.cfg`), saves (`SavedGames/`, including tutorial lesson autosaves in `SavedGames/Training/`) and debug dumps (`mem.analysis`, `mem.map`, `Randylog.txt`) go to `~/Library/Application Support/Homeworld/`, next to the game data (same place as the Xcode build). Before our fix, `CONFIGDIR` is `""` on Apple, so the generic `utility.c` wrote all of that straight into `$HOME`.
 
 ## Android build (flat, non-VR)
 

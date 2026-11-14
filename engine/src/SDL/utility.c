@@ -869,6 +869,9 @@ void utyOptionsFileRead(void)
 {
 #ifdef _WINDOWS
     char *home_dir = getenv("APPDATA");
+#elif defined(__APPLE__)
+    // CONFIGDIR is empty on Apple; settings live in Application Support like the Xcode build
+    char *home_dir = SDL_GetPrefPath("", "Homeworld");
 #else
     char *home_dir = getenv("HOME");
 #endif
@@ -883,6 +886,9 @@ void utyOptionsFileRead(void)
     {
         ch_buf[0] = '\0';
     }
+#ifdef __APPLE__
+    SDL_free(home_dir);
+#endif
     scriptSetFileSystem(ch_buf, UTY_CONFIG_FILENAME, utyOptionsList);
 
     //call any functions that need to acknowledge a change due to loading
@@ -3593,8 +3599,12 @@ char* utyGameSystemsPreInit(void)
 #else
 		// Use the user's own Homeworld configuration dir if possible or
 		// else use the Homeworld data directory itself.
+#ifdef __APPLE__
+        char *homeDir = SDL_GetPrefPath("", "Homeworld");
+#else
         char *homeDir = getenv("HOME");
-        
+#endif
+
 		if (homeDir != NULL)
 		{
 			snprintf(filePathTempBuffer, PATH_MAX, "%s/" CONFIGDIR, homeDir);
@@ -3604,6 +3614,9 @@ char* utyGameSystemsPreInit(void)
 		{
 			fileUserSettingsPathSet(fileHomeworldDataPath);
 		}
+#ifdef __APPLE__
+        SDL_free(homeDir);
+#endif
 #endif
 	}
 
