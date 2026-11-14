@@ -67,7 +67,7 @@ static PFN_xrGetInstanceProcAddr pxrGetInstanceProcAddr;
     X(xrStringToPath) X(xrCreateActionSet) X(xrCreateAction) \
     X(xrSuggestInteractionProfileBindings) X(xrAttachSessionActionSets) X(xrSyncActions) \
     X(xrGetActionStateFloat) X(xrGetActionStateBoolean) X(xrGetActionStateVector2f) \
-    X(xrCreateActionSpace) X(xrLocateSpace)
+    X(xrCreateActionSpace) X(xrLocateSpace) X(xrEnumerateViewConfigurationViews) X(xrLocateViews)
 
 #define XR_DECLARE(name) static PFN_##name p##name;
 XR_FUNCS(XR_DECLARE)
@@ -85,7 +85,13 @@ XR_FUNCS(XR_DECLARE)
     X(PFNGLISENABLEDPROC, glIsEnabled) \
     X(PFNGLENABLEPROC, glEnable) \
     X(PFNGLDISABLEPROC, glDisable) \
-    X(PFNGLGETSTRINGPROC, glGetString)
+    X(PFNGLGETSTRINGPROC, glGetString) \
+    X(PFNGLGETFLOATVPROC, glGetFloatv) \
+    X(PFNGLGETBOOLEANVPROC, glGetBooleanv) \
+    X(PFNGLCLEARCOLORPROC, glClearColor) \
+    X(PFNGLCLEARPROC, glClear) \
+    X(PFNGLSCISSORPROC, glScissor) \
+    X(PFNGLCOLORMASKPROC, glColorMask)
 
 #define GL_DECLARE(type, name) static type raw_##name;
 GL_FUNCS(GL_DECLARE)
@@ -109,9 +115,18 @@ typedef struct
     XrSwapchain handle;
     uint32_t imageCount;
     GLuint framebuffers[8];
+    int width, height;
 } PassTarget;
 static PassTarget passTargets[XR_MAX_PASSES];
 static int scWidth, scHeight;
+
+// Stereo (phase 4b): one swapchain per eye, submitted as a projection layer under the screen quad.
+#define EYE_COUNT 2
+#define EYE_RESOLUTION_SCALE 0.7f   // of the runtime's recommended size, for now
+static PassTarget eyeTargets[EYE_COUNT];
+static XrView eyeViews[EYE_COUNT];
+static int eyeViewsValid;           // xrLocateViews succeeded for this frame
+static int debugStereo;             // 4b-3 test: <data>/xr-debug-stereo -> red/blue eyes + world markers
 static int64_t scFormat;
 static int scIsSrgb, haveSrgbWriteControl;
 
@@ -295,7 +310,38 @@ static int createSession(void)
     return XR_CHECK(pxrCreateReferenceSpace(session, &rs, &localSpace));
 }
 
-static int createPassTarget(PassTarget *target);
+static int createPassTarget(PassTarget *target, int width, int height);
+
+static int createEyeSwapchains(void)
+{
+    XrViewConfigurationView views[EYE_COUNT];
+    uint32_t n = 0;
+    for (int i = 0; i < EYE_COUNT; i++)
+    {
+        memset(&views[i], 0, sizeof(views[i]));
+        views[i].type = XR_TYPE_VIEW_CONFIGURATION_VIEW;
+    }
+    if (!XR_CHECK(pxrEnumerateViewConfigurationViews(instance, systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                                     EYE_COUNT, &n, views))) return 0;
+    if (n != EYE_COUNT) { LOGE("expected %d views, got %u", EYE_COUNT, n); return 0; }
+
+    for (int i = 0; i < EYE_COUNT; i++)
+    {
+        int w = (int)(views[i].recommendedImageRectWidth * EYE_RESOLUTION_SCALE + 0.5f);
+        int h = (int)(views[i].recommendedImageRectHeight * EYE_RESOLUTION_SCALE + 0.5f);
+        if (w > (int)views[i].maxImageRectWidth) w = views[i].maxImageRectWidth;
+        if (h > (int)views[i].maxImageRectHeight) h = views[i].maxImageRectHeight;
+        LOGI("eye %d: recommended %ux%u (max %ux%u), using %dx%d", i, views[i].recommendedImageRectWidth,
+             views[i].recommendedImageRectHeight, views[i].maxImageRectWidth, views[i].maxImageRectHeight, w, h);
+        if (!createPassTarget(&eyeTargets[i], w, h)) return 0;
+    }
+    for (int i = 0; i < EYE_COUNT; i++)
+    {
+        eyeViews[i].type = XR_TYPE_VIEW;
+        eyeViews[i].next = NULL;
+    }
+    return 1;
+}
 
 static int createSwapchain(void)
 {
@@ -332,19 +378,21 @@ static int createSwapchain(void)
 
     for (int i = 0; i < XR_MAX_PASSES; i++)
     {
-        if (!createPassTarget(&passTargets[i])) return 0;
+        if (!createPassTarget(&passTargets[i], scWidth, scHeight)) return 0;
     }
-    return 1;
+    return createEyeSwapchains();
 }
 
-static int createPassTarget(PassTarget *target)
+static int createPassTarget(PassTarget *target, int width, int height)
 {
+    target->width = width;
+    target->height = height;
     XrSwapchainCreateInfo sci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
     sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     sci.format = scFormat;
     sci.sampleCount = 1;
-    sci.width = scWidth;
-    sci.height = scHeight;
+    sci.width = width;
+    sci.height = height;
     sci.faceCount = 1;
     sci.arraySize = 1;
     sci.mipCount = 1;
@@ -456,6 +504,10 @@ static int createActions(void)
     snprintf(flag, sizeof(flag), "%s/xr-debug-2pass", data ? data : ".");
     debugTwoPasses = access(flag, F_OK) == 0;
     if (debugTwoPasses) LOGI("debug: two render passes, side-by-side screens");
+
+    snprintf(flag, sizeof(flag), "%s/xr-debug-stereo", data ? data : ".");
+    debugStereo = access(flag, F_OK) == 0;
+    if (debugStereo) LOGI("debug: stereo projection layer test (red/blue eyes, world markers)");
     return 1;
 }
 
@@ -827,6 +879,134 @@ static void updateInput(XrTime time, XrDuration period)
     }
 }
 
+/*-----------------------------------------------------------------------------
+    Stereo views
+-----------------------------------------------------------------------------*/
+static void locateEyes(XrTime time)
+{
+    eyeViewsValid = 0;
+    XrViewLocateInfo li = {XR_TYPE_VIEW_LOCATE_INFO};
+    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    li.displayTime = time;
+    li.space = localSpace;
+    XrViewState vs = {XR_TYPE_VIEW_STATE};
+    uint32_t n = 0;
+    if (!XR_SUCCEEDED(pxrLocateViews(session, &li, &vs, EYE_COUNT, &n, eyeViews)) || n != EYE_COUNT) return;
+    const XrViewStateFlags need = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    eyeViewsValid = (vs.viewStateFlags & need) == need;
+}
+
+// v rotated by the inverse of q (q is unit length).
+static XrVector3f rotateInverse(XrQuaternionf q, XrVector3f v)
+{
+    float qx = -q.x, qy = -q.y, qz = -q.z, qw = q.w;
+    // t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
+    float tx = 2.0f * (qy * v.z - qz * v.y);
+    float ty = 2.0f * (qz * v.x - qx * v.z);
+    float tz = 2.0f * (qx * v.y - qy * v.x);
+    XrVector3f r;
+    r.x = v.x + qw * tx + (qy * tz - qz * ty);
+    r.y = v.y + qw * ty + (qz * tx - qx * tz);
+    r.z = v.z + qw * tz + (qx * ty - qy * tx);
+    return r;
+}
+
+// Project a LOCAL-space point into an eye image. Returns 0 if behind the eye; *scale is pixels per
+// metre at that point's depth.
+static int projectToEye(int eye, XrVector3f world, float *px, float *py, float *scale)
+{
+    const XrView *view = &eyeViews[eye];
+    XrVector3f d = {world.x - view->pose.position.x, world.y - view->pose.position.y,
+                    world.z - view->pose.position.z};
+    XrVector3f e = rotateInverse(view->pose.orientation, d);   // eye space: -Z forward, +Y up
+    if (e.z > -0.05f) return 0;
+    float tl = tanf(view->fov.angleLeft), tr = tanf(view->fov.angleRight);
+    float td = tanf(view->fov.angleDown), tu = tanf(view->fov.angleUp);
+    float w = (float)eyeTargets[eye].width, h = (float)eyeTargets[eye].height;
+    *px = (e.x / -e.z - tl) / (tr - tl) * w;       // GL convention: origin bottom-left
+    *py = (e.y / -e.z - td) / (tu - td) * h;
+    *scale = w / ((tr - tl) * -e.z);
+    return 1;
+}
+
+// 4b-3 test pattern: left eye red, right eye blue, plus markers fixed in LOCAL space on a 4 m sphere
+// (every 20 degrees of azimuth at -20/0/+20 degrees elevation; the one straight ahead is bigger).
+// If the poses and fields of view are right, the markers stay put when the head turns, and the
+// two eyes fuse them at a single depth.
+static void drawEyeTestPattern(int eye, GLuint framebuffer)
+{
+    raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+    raw_glDisable(GL_SCISSOR_TEST);
+    if (eye == 0) raw_glClearColor(0.45f, 0.05f, 0.05f, 1.0f);
+    else          raw_glClearColor(0.05f, 0.08f, 0.45f, 1.0f);
+    raw_glClear(GL_COLOR_BUFFER_BIT);
+
+    raw_glEnable(GL_SCISSOR_TEST);
+    for (int el = -1; el <= 1; el++)
+    {
+        float elev = el * 20.0f * (float)M_PI / 180.0f;
+        if (el > 0)      raw_glClearColor(1.0f, 0.9f, 0.2f, 1.0f);  // above: yellow
+        else if (el < 0) raw_glClearColor(0.2f, 1.0f, 0.3f, 1.0f);  // below: green
+        else             raw_glClearColor(1.0f, 1.0f, 1.0f, 1.0f);  // horizon: white
+        for (int az = 0; az < 18; az++)
+        {
+            float azim = az * 20.0f * (float)M_PI / 180.0f;
+            XrVector3f p = {4.0f * cosf(elev) * sinf(azim), 4.0f * sinf(elev), -4.0f * cosf(elev) * cosf(azim)};
+            float x, y, s;
+            if (!projectToEye(eye, p, &x, &y, &s)) continue;
+            float half = (az == 0 && el == 0 ? 0.12f : 0.05f) * s;  // metres
+            int x0 = (int)(x - half), y0 = (int)(y - half), size = (int)(2.0f * half) + 1;
+            if (x0 + size < 0 || y0 + size < 0 || x0 >= eyeTargets[eye].width || y0 >= eyeTargets[eye].height)
+                continue;
+            raw_glScissor(x0, y0, size, size);
+            raw_glClear(GL_COLOR_BUFFER_BIT);
+        }
+    }
+}
+
+// Fill both eye swapchains. Returns 1 if the projection layer can be submitted.
+static int renderEyes(void)
+{
+    if (!eyeViewsValid) return 0;
+
+    GLint oldDraw = 0, oldScissor[4];
+    GLfloat oldClear[4];
+    GLboolean oldMask[4];
+    GLboolean scissor = raw_glIsEnabled(GL_SCISSOR_TEST);
+    raw_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
+    raw_glGetIntegerv(GL_SCISSOR_BOX, oldScissor);
+    raw_glGetFloatv(GL_COLOR_CLEAR_VALUE, oldClear);
+    raw_glGetBooleanv(GL_COLOR_WRITEMASK, oldMask);
+    raw_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);   // colours are already gamma-encoded
+
+    int ok = 1;
+    for (int eye = 0; eye < EYE_COUNT && ok; eye++)
+    {
+        XrSwapchain swapchain = eyeTargets[eye].handle;
+        uint32_t index = 0;
+        XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        if (!XR_CHECK(pxrAcquireSwapchainImage(swapchain, &ai, &index))) { ok = 0; break; }
+        XrSwapchainImageWaitInfo wi = {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+        wi.timeout = XR_INFINITE_DURATION;
+        if (XR_CHECK(pxrWaitSwapchainImage(swapchain, &wi)))
+            drawEyeTestPattern(eye, eyeTargets[eye].framebuffers[index]);
+        else
+            ok = 0;
+        XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+        XR_CHECK(pxrReleaseSwapchainImage(swapchain, &ri));
+    }
+
+    if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+    raw_glColorMask(oldMask[0], oldMask[1], oldMask[2], oldMask[3]);
+    raw_glClearColor(oldClear[0], oldClear[1], oldClear[2], oldClear[3]);
+    raw_glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
+    if (scissor) raw_glEnable(GL_SCISSOR_TEST);
+    else raw_glDisable(GL_SCISSOR_TEST);
+    raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
+    return ok;
+}
+
 int xrFrameBegin(void)
 {
     if (!xrActive) return 1;
@@ -849,6 +1029,7 @@ int xrFrameBegin(void)
     passesDone = 0;
 
     updateInput(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod);
+    locateEyes(frameState.predictedDisplayTime);
     return passCount;
 }
 
@@ -861,10 +1042,33 @@ void xrPassEnd(int pass)
 
 static void endFrame(void)
 {
+    XrCompositionLayerProjection projection = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    XrCompositionLayerProjectionView projViews[EYE_COUNT];
     XrCompositionLayerQuad quads[XR_MAX_PASSES];
-    const XrCompositionLayerBaseHeader *layers[XR_MAX_PASSES];
+    const XrCompositionLayerBaseHeader *layers[1 + XR_MAX_PASSES];
     uint32_t layerCount = 0;
 
+    // Bottom layer: the per-eye images (for now only the 4b-3 test pattern).
+    if (debugStereo && frameState.shouldRender && renderEyes())
+    {
+        for (int eye = 0; eye < EYE_COUNT; eye++)
+        {
+            XrCompositionLayerProjectionView *pv = &projViews[eye];
+            memset(pv, 0, sizeof(*pv));
+            pv->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+            pv->pose = eyeViews[eye].pose;
+            pv->fov = eyeViews[eye].fov;
+            pv->subImage.swapchain = eyeTargets[eye].handle;
+            pv->subImage.imageRect.extent.width = eyeTargets[eye].width;
+            pv->subImage.imageRect.extent.height = eyeTargets[eye].height;
+        }
+        projection.space = localSpace;
+        projection.viewCount = EYE_COUNT;
+        projection.views = projViews;
+        layers[layerCount++] = (const XrCompositionLayerBaseHeader *)&projection;
+    }
+
+    // On top: the virtual screen(s).
     for (int pass = 0; pass < passCount; pass++)
     {
         if (!(passesDone & (1u << pass))) continue;
