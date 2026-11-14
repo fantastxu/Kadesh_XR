@@ -27,6 +27,12 @@ public class HomeworldActivity extends SDLActivity {
         Log.i(TAG, "Java key " + action + " " + KeyEvent.keyCodeToString(e.getKeyCode())
                 + " scan=" + e.getScanCode() + " repeat=" + e.getRepeatCount() + " meta=0x" + Integer.toHexString(e.getMetaState())
                 + " source=0x" + Integer.toHexString(e.getSource()) + " " + device(e.getDevice()));
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            // Quest's B/Y buttons arrive as BACK, which SDL doesn't pass to the game.
+            // Make them Escape (game menu / cancel) until OpenXR input replaces this.
+            e = new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), KeyEvent.KEYCODE_ESCAPE,
+                    e.getRepeatCount(), e.getMetaState(), e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource());
+        }
         return super.dispatchKeyEvent(e);
     }
 
