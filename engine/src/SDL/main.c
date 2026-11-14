@@ -16,6 +16,7 @@
 #include <SDL2/SDL.h>
 
 #include "AIPlayer.h"
+#include "android_glue.h"
 #include "AutoLOD.h"
 #include "avi.h"
 // #include "bink.h"
@@ -2144,6 +2145,10 @@ int main (int argc, char* argv[])
     static HANDLE hMapping;
 #endif
     static bool32 preInit;
+
+#ifdef __ANDROID__
+    androidPlatformInit();
+#endif
 
 #ifdef _WIN32
     //check to see if a copy of the program already running and just exit if so.

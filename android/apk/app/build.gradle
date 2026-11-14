@@ -13,6 +13,9 @@ android {
     }
     compileSdkVersion 34
     defaultConfig {
+        // Java classes stay in org.libsdl.app (SDL's JNI binds to that name); only the app ID changes.
+        // Keep in sync with APP_ID in scripts/env.sh.
+        applicationId "org.homeworldxr.homeworld"
         minSdkVersion 29
         targetSdkVersion 32
         versionCode 1

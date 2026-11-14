@@ -23,6 +23,10 @@ src_sdl = files(
     'utility.c',
 )
 
+if host_machine.system() == 'android'
+    src_sdl += files('android_glue.c')
+endif
+
 src_sdl += files(
     'dct.c',
     'fqcodec.c',

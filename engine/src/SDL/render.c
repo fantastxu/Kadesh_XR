@@ -1118,7 +1118,7 @@ sdword rndSmallInit(rndinitdata* initData, bool32 GL)
     {
         /* Kill the window we created. */
         flags = SDL_WasInit(SDL_INIT_EVERYTHING);
-#ifdef HW_ENABLE_GLES
+#if defined(HW_ENABLE_GLES) && !defined(__ANDROID__)
         eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroyContext(egl_display, egl_context);
         egl_config = EGL_NO_CONTEXT;
@@ -1236,7 +1236,7 @@ void rndClose(void)
         else
             memFree(stararray);
     }
-#ifdef HW_ENABLE_GLES
+#if defined(HW_ENABLE_GLES) && !defined(__ANDROID__)
     eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(egl_display, egl_context);
     egl_config = EGL_NO_CONTEXT;
@@ -4648,7 +4648,7 @@ void rndFlush(void)
 {
     glFlush();
     primErrorMessagePrint();
-#ifdef HW_ENABLE_GLES
+#if defined(HW_ENABLE_GLES) && !defined(__ANDROID__)  // on Android SDL owns the EGL context
     eglSwapBuffers(egl_display, egl_surface);
 #else
     SDL_GL_SwapWindow(sdlwindow);

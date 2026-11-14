@@ -8,6 +8,12 @@ NDK="${ANDROID_NDK_HOME:-$ANDROID_SDK/ndk/$NDK_VERSION}"
 NDK_TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64"
 ANDROID_API=32
 ANDROID_ABI=arm64-v8a
+ADB="$ANDROID_SDK/platform-tools/adb"
+
+# Must match applicationId in android/apk/app/build.gradle.
+APP_ID="org.homeworldxr.homeworld"
+# Where the game looks for data on the device (SDL_AndroidGetExternalStoragePath).
+DEVICE_DATA_DIR="/sdcard/Android/data/$APP_ID/files"
 
 SDL2_VERSION="2.30.9"
 SDL2_SHA256="24b574f71c87a763f50704bbb630cbe38298d544a1f890f099a4696b1d6beba4"

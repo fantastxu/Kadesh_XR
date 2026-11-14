@@ -38,9 +38,8 @@ OUT="$APK/app/build/outputs/apk/debug/app-debug.apk"
 echo "APK: $OUT"
 
 if [ "${1:-}" = "--install" ]; then
-    ADB="$ANDROID_SDK/platform-tools/adb"
     "$ADB" install -r "$OUT"
     "$ADB" logcat -c
-    "$ADB" shell am start -n org.libsdl.app/.SDLActivity
-    "$ADB" logcat -s SDL SDL/APP
+    "$ADB" shell am start -n "$APP_ID/org.libsdl.app.SDLActivity"
+    "$ADB" logcat -s SDL SDL/APP Homeworld
 fi
