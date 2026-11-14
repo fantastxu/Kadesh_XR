@@ -71,7 +71,7 @@
         <!-- SDL otherwise derives orientation from the window size and picked portrait. -->
         <meta-data android:name="SDL_ENV.SDL_IOS_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight"/>
      
-        <activity android:name="SDLActivity"
+        <activity android:name="org.homeworldxr.homeworld.HomeworldActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"

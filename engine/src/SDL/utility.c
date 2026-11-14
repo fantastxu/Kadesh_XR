@@ -16,6 +16,7 @@
 #include <SDL2/SDL_syswm.h>
 
 #include "AIPlayer.h"
+#include "android_glue.h"
 #include "Animatic.h"
 #include "AutoDownloadMap.h"
 #include "AutoLOD.h"
@@ -3917,6 +3918,10 @@ char *utyGameSystemsInit(void)
     }
 #endif
     
+#ifdef __ANDROID__
+    androidInputProbeStart();
+#endif
+
     utyTimerDivisor = 1000 / UTY_TimerResolutionMax;
     utySet(SSA_Timer);
                                                             //start the task manager

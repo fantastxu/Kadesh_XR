@@ -127,4 +127,125 @@ void androidPlatformInit(void)
     setupPaths();
 }
 
+/*-----------------------------------------------------------------------------
+    Input probe: log every input event SDL delivers (tag "HWInput"), to find out
+    which Quest controller / hand inputs reach a 2D panel app and in what form.
+    The Java side (HomeworldActivity) logs the raw Android events before SDL.
+-----------------------------------------------------------------------------*/
+#define INPUT_TAG "HWInput"
+
+static Uint32 lastMotionLog = 0;
+
+static void openGameDevice(int index)
+{
+    if (SDL_IsGameController(index))
+    {
+        SDL_GameController *c = SDL_GameControllerOpen(index);
+        __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "open controller %d '%s' -> %p (%s)",
+                            index, SDL_GameControllerNameForIndex(index), (void *)c, c ? "ok" : SDL_GetError());
+    }
+    else
+    {
+        SDL_Joystick *j = SDL_JoystickOpen(index);
+        __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "open joystick %d '%s' axes=%d buttons=%d hats=%d",
+                            index, SDL_JoystickNameForIndex(index),
+                            j ? SDL_JoystickNumAxes(j) : -1, j ? SDL_JoystickNumButtons(j) : -1,
+                            j ? SDL_JoystickNumHats(j) : -1);
+    }
+}
+
+static int inputProbeWatch(void *userdata, SDL_Event *e)
+{
+    (void)userdata;
+    switch (e->type)
+    {
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL key %s scancode=%d (%s) sym=0x%x repeat=%d",
+                                e->type == SDL_KEYDOWN ? "down" : "up", e->key.keysym.scancode,
+                                SDL_GetScancodeName(e->key.keysym.scancode), e->key.keysym.sym, e->key.repeat);
+            break;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL mouse %s button=%d clicks=%d at %d,%d which=%u",
+                                e->type == SDL_MOUSEBUTTONDOWN ? "down" : "up", e->button.button,
+                                e->button.clicks, e->button.x, e->button.y, e->button.which);
+            break;
+        case SDL_MOUSEMOTION:
+            // Throttled: one line per 250 ms, or every event while a button is held.
+            if (e->motion.state || SDL_GetTicks() - lastMotionLog > 250)
+            {
+                lastMotionLog = SDL_GetTicks();
+                __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL motion %d,%d rel %d,%d state=0x%x which=%u",
+                                    e->motion.x, e->motion.y, e->motion.xrel, e->motion.yrel,
+                                    e->motion.state, e->motion.which);
+            }
+            break;
+        case SDL_MOUSEWHEEL:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL wheel x=%d y=%d which=%u",
+                                e->wheel.x, e->wheel.y, e->wheel.which);
+            break;
+        case SDL_FINGERDOWN:
+        case SDL_FINGERUP:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL finger %s id=%lld %.3f,%.3f",
+                                e->type == SDL_FINGERDOWN ? "down" : "up", (long long)e->tfinger.fingerId,
+                                e->tfinger.x, e->tfinger.y);
+            break;
+        case SDL_JOYAXISMOTION:
+            if (e->jaxis.value > 8000 || e->jaxis.value < -8000)
+            {
+                __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL joy %d axis %d = %d",
+                                    e->jaxis.which, e->jaxis.axis, e->jaxis.value);
+            }
+            break;
+        case SDL_JOYBUTTONDOWN:
+        case SDL_JOYBUTTONUP:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL joy %d button %d %s",
+                                e->jbutton.which, e->jbutton.button, e->type == SDL_JOYBUTTONDOWN ? "down" : "up");
+            break;
+        case SDL_JOYHATMOTION:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL joy %d hat %d = %d",
+                                e->jhat.which, e->jhat.hat, e->jhat.value);
+            break;
+        case SDL_JOYDEVICEADDED:
+            openGameDevice(e->jdevice.which);
+            break;
+        case SDL_JOYDEVICEREMOVED:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL joystick removed %d", e->jdevice.which);
+            break;
+        case SDL_CONTROLLERAXISMOTION:
+            if (e->caxis.value > 8000 || e->caxis.value < -8000)
+            {
+                __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL controller %d axis %s = %d", e->caxis.which,
+                                    SDL_GameControllerGetStringForAxis(e->caxis.axis), e->caxis.value);
+            }
+            break;
+        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_CONTROLLERBUTTONUP:
+            __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "SDL controller %d button %s %s", e->cbutton.which,
+                                SDL_GameControllerGetStringForButton(e->cbutton.button),
+                                e->type == SDL_CONTROLLERBUTTONDOWN ? "down" : "up");
+            break;
+        default:
+            break;
+    }
+    return 0;
+}
+
+void androidInputProbeStart(void)
+{
+    int i;
+
+    if (SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0)
+    {
+        __android_log_print(ANDROID_LOG_WARN, INPUT_TAG, "joystick/controller init failed: %s", SDL_GetError());
+    }
+    __android_log_print(ANDROID_LOG_INFO, INPUT_TAG, "%d joystick device(s) at startup", SDL_NumJoysticks());
+    for (i = 0; i < SDL_NumJoysticks(); i++)
+    {
+        openGameDevice(i);
+    }
+    SDL_AddEventWatch(inputProbeWatch, NULL);
+}
+
 #endif

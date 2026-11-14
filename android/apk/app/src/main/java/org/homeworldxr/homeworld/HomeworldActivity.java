@@ -1,0 +1,72 @@
+package org.homeworldxr.homeworld;
+
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+
+import org.libsdl.app.SDLActivity;
+
+/**
+ * Our activity. For now it only logs the raw Android input events (tag "HWInput")
+ * before SDL sees them, to find out which Quest controller / hand inputs reach a
+ * 2D panel app. Everything is passed on to SDL unchanged.
+ */
+public class HomeworldActivity extends SDLActivity {
+    private static final String TAG = "HWInput";
+    private long lastMoveLog = 0;
+
+    private static String device(InputDevice d) {
+        if (d == null) return "dev=null";
+        return "dev='" + d.getName() + "' id=" + d.getId() + " sources=0x" + Integer.toHexString(d.getSources());
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        String action = e.getAction() == KeyEvent.ACTION_DOWN ? "DOWN" : e.getAction() == KeyEvent.ACTION_UP ? "UP" : "action" + e.getAction();
+        Log.i(TAG, "Java key " + action + " " + KeyEvent.keyCodeToString(e.getKeyCode())
+                + " scan=" + e.getScanCode() + " repeat=" + e.getRepeatCount() + " meta=0x" + Integer.toHexString(e.getMetaState())
+                + " source=0x" + Integer.toHexString(e.getSource()) + " " + device(e.getDevice()));
+        return super.dispatchKeyEvent(e);
+    }
+
+    private void logMotion(String kind, MotionEvent e) {
+        int action = e.getActionMasked();
+        boolean move = action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE;
+        long now = System.currentTimeMillis();
+        // Throttle moves to 4 lines/s unless a button is held.
+        if (move && e.getButtonState() == 0 && now - lastMoveLog < 250) return;
+        if (move) lastMoveLog = now;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Java ").append(kind).append(' ').append(MotionEvent.actionToString(e.getAction()))
+          .append(" source=0x").append(Integer.toHexString(e.getSource()))
+          .append(" tool=").append(e.getToolType(0))  // 1 finger, 2 stylus, 3 mouse
+          .append(" buttons=0x").append(Integer.toHexString(e.getButtonState()))
+          .append(" pointers=").append(e.getPointerCount())
+          .append(String.format(" xy=%.0f,%.0f", e.getX(), e.getY()));
+        // Any non-zero axes (thumbsticks, triggers, scroll) beyond plain x/y.
+        int[] axes = {MotionEvent.AXIS_HSCROLL, MotionEvent.AXIS_VSCROLL, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ,
+                MotionEvent.AXIS_RX, MotionEvent.AXIS_RY, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
+                MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS, MotionEvent.AXIS_BRAKE,
+                MotionEvent.AXIS_PRESSURE};
+        for (int a : axes) {
+            float v = e.getAxisValue(a);
+            if (Math.abs(v) > 0.05f) sb.append(' ').append(MotionEvent.axisToString(a)).append('=').append(String.format("%.2f", v));
+        }
+        sb.append(' ').append(device(e.getDevice()));
+        Log.i(TAG, sb.toString());
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        logMotion("touch", e);
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        logMotion("generic", e);
+        return super.dispatchGenericMotionEvent(e);
+    }
+}

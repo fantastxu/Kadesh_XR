@@ -40,6 +40,6 @@ echo "APK: $OUT"
 if [ "${1:-}" = "--install" ]; then
     "$ADB" install -r "$OUT"
     "$ADB" logcat -c
-    "$ADB" shell am start -n "$APP_ID/org.libsdl.app.SDLActivity"
-    "$ADB" logcat -s SDL SDL/APP Homeworld
+    "$ADB" shell am start -n "$APP_ID/$APP_ACTIVITY"
+    "$ADB" logcat -s SDL SDL/APP Homeworld HWInput
 fi
