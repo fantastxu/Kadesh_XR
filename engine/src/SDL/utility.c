@@ -3441,7 +3441,8 @@ void *utyGrowthHeapAlloc(sdword size)
 #ifdef _WIN32
     return((void *)VirtualAlloc(NULL, size, MEM_COMMIT, PAGE_READWRITE));
 #else
-    return mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    // calloc rather than mmap: the free callback only gets the pointer, and munmap needs the length.
+    return calloc(1, size);
 #endif
 }
 
@@ -3459,9 +3460,7 @@ void utyGrowthHeapFree(void *heap)
     result = VirtualFree(heap, 0, MEM_RELEASE);
     dbgAssertOrIgnore(result);
 #else
-    int result;
-    result = munmap(heap, 0);
-    dbgAssertOrIgnore(result != -1);
+    free(heap);
 #endif
 }
 
@@ -4282,7 +4281,7 @@ char* utyGameSystemsPreShutdown(void)
         bool32 result = VirtualFree(utyMemoryHeap, 0, MEM_RELEASE);
         dbgAssertOrIgnore(result);
 #else
-        dbgAssertAlwaysDo(munmap(utyMemoryHeap, 0) != -1);
+        dbgAssertAlwaysDo(munmap(utyMemoryHeap, MemoryHeapSize + sizeof(memcookie) * 4) != -1);
 #endif
         utyClear(SSA_MemoryHeap);
     }
@@ -4631,7 +4630,7 @@ char *utyGameSystemsShutdown(void)
         dbgAssertOrIgnore(result);
 #else
         int result;
-        result = munmap(utyMemoryHeap, 0);
+        result = munmap(utyMemoryHeap, MemoryHeapSize + sizeof(memcookie) * 4);
         dbgAssertOrIgnore(result != -1);
 #endif
         utyClear(SSA_MemoryHeap);

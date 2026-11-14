@@ -278,9 +278,17 @@ void soundrestore(void)
 
 	soundinited = FALSE;
 #ifndef _WIN32
-	while (!((streamer.status == SOUND_FREE) && (mixer.status == SOUND_FREE)))
 	{
-		SDL_Delay(0);
+		// The mixer ends in SOUND_STOPPED and nothing ever resets it to SOUND_FREE.
+		int timeout = SOUND_PAUSE_BREAKOUT;
+		while (!((streamer.status == SOUND_FREE) && (mixer.status <= SOUND_STOPPED)) && (--timeout))
+		{
+			SDL_Delay(SOUND_PAUSE_DELAY);
+		}
+		if (!timeout)
+		{
+			dbgMessagef("WARNING: Sound refused to shut down in %d*%d ms, forcing exit", SOUND_PAUSE_BREAKOUT, SOUND_PAUSE_DELAY);
+		}
 	}
 #endif
 
