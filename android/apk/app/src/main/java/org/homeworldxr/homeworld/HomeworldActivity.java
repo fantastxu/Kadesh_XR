@@ -5,7 +5,10 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
+import android.content.Context;
+
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 /**
  * Our activity. For now it only logs the raw Android input events (tag "HWInput")
@@ -15,6 +18,17 @@ import org.libsdl.app.SDLActivity;
 public class HomeworldActivity extends SDLActivity {
     private static final String TAG = "HWInput";
     private long lastMoveLog = 0;
+
+    // The game renders into SDL's window surface, which xr.c copies onto a virtual screen.
+    // An immersive app has no panel to size the surface, so fix it at the game's 4:3 shape.
+    static final int SURFACE_WIDTH = 1280, SURFACE_HEIGHT = 960;
+
+    @Override
+    protected SDLSurface createSDLSurface(Context context) {
+        SDLSurface surface = super.createSDLSurface(context);
+        surface.getHolder().setFixedSize(SURFACE_WIDTH, SURFACE_HEIGHT);
+        return surface;
+    }
 
     private static String device(InputDevice d) {
         if (d == null) return "dev=null";

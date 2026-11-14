@@ -25,6 +25,13 @@ SDL2_URL="https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VER
 GL4ES_REPO="https://github.com/ptitSeb/gl4es.git"
 GL4ES_COMMIT="34cd5a0b0cc2f40e2e099700162b98ab2393bda2"  # 2026-09-28
 
+# OpenXR (Apache-2.0). Headers from the Khronos SDK tag; the Android loader .so comes from
+# Maven (org.khronos.openxr:openxr_loader_for_android) via Gradle and is dlopen()ed at runtime.
+# Keep the version in android/apk/app/build.gradle in sync.
+OPENXR_VERSION="1.1.63"
+OPENXR_SDK_REPO="https://github.com/KhronosGroup/OpenXR-SDK.git"
+OPENXR_SDK_COMMIT="f2448a8797c85814aa892efc1ab8707900fbcc78"  # tag release-1.1.63, 2026-09-02
+
 DEPS="$ROOT/deps"
 SYSROOT="$DEPS/sysroot"
 

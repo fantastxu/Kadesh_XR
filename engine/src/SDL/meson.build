@@ -24,7 +24,7 @@ src_sdl = files(
 )
 
 if host_machine.system() == 'android'
-    src_sdl += files('android_glue.c', 'gles_shim.c')
+    src_sdl += files('android_glue.c', 'gles_shim.c', 'xr.c')
 endif
 
 src_sdl += files(

@@ -80,6 +80,9 @@
 #ifdef HW_USE_GL4ES
 #include <gl4esinit.h>
 #endif
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
@@ -1013,6 +1016,9 @@ bool32 setupPixelFormat()
 
     if(!(glcontext = SDL_GL_CreateContext(sdlwindow)))
         return FALSE;
+#ifdef HW_ENABLE_XR
+    xrStartup();    // on failure the game just keeps presenting to its window
+#endif
 #else
 	if (enableMSAA) {
         MSAA = 8;
@@ -4677,6 +4683,12 @@ void rndFlush(void)
 {
     glFlush();
     primErrorMessagePrint();
+#ifdef HW_ENABLE_XR
+    if (xrPresentFrame())
+    {
+        return;     // the frame went to the headset; the window surface is never shown
+    }
+#endif
 #if defined(HW_ENABLE_GLES) && !defined(__ANDROID__)  // on Android SDL owns the EGL context
     eglSwapBuffers(egl_display, egl_surface);
 #else

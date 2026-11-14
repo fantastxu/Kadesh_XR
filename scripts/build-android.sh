@@ -10,6 +10,9 @@ fi
 if [ ! -f "$SYSROOT/lib/libgl4es.a" ]; then
     "$ROOT/scripts/build-gl4es-android.sh"
 fi
+if [ ! -f "$SYSROOT/include/openxr/openxr.h" ]; then
+    "$ROOT/scripts/fetch-openxr-headers.sh"
+fi
 
 CROSS="$ROOT/android/cross"
 cat > "$CROSS/local-paths.ini" <<EOF

@@ -48,4 +48,7 @@ android {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    // Khronos OpenXR loader; packages libopenxr_loader.so, which xr.c dlopen()s.
+    // Keep in sync with OPENXR_VERSION in scripts/env.sh.
+    implementation 'org.khronos.openxr:openxr_loader_for_android:1.1.63'
 }

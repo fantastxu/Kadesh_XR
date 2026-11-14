@@ -241,7 +241,8 @@ elif host_machine.system() == 'windows'
 elif host_machine.system() == 'android'
 	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE']
 	if get_option('android_renderer') == 'gl4es'
-		c_base_args += ['-DHW_USE_GL4ES']
+		# gl4es gives an ES 3 context, which is what OpenXR needs (src/SDL/xr.c).
+		c_base_args += ['-DHW_USE_GL4ES', '-DHW_ENABLE_XR']
 	else
 		c_base_args += ['-DHW_ENABLE_GLES']
 	endif
