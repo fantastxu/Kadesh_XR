@@ -7,6 +7,9 @@ source "$(dirname "$0")/env.sh"
 if [ ! -f "$SYSROOT/lib/libSDL2.so" ]; then
     "$ROOT/scripts/build-sdl2-android.sh"
 fi
+if [ ! -f "$SYSROOT/lib/libgl4es.a" ]; then
+    "$ROOT/scripts/build-gl4es-android.sh"
+fi
 
 CROSS="$ROOT/android/cross"
 cat > "$CROSS/local-paths.ini" <<EOF

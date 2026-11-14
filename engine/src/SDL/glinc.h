@@ -279,7 +279,15 @@ static inline void glGenerateMipmap(GLenum target) {
 
 #else
 
-#ifdef __EMSCRIPTEN__
+#if defined(HW_USE_GL4ES)
+
+// Android: the desktop GL path, implemented by gl4es (linked statically) on a GLES 2/3 context.
+// gl4es exports the buffer/mipmap entry points directly, so no function pointers are loaded.
+#define GL_GLEXT_PROTOTYPES 1
+#include <GL/gl.h>
+#include <GL/glext.h>
+
+#elif defined(__EMSCRIPTEN__)
 
 #include <GL/glew.h>
 #include <SDL2/SDL_opengl.h>

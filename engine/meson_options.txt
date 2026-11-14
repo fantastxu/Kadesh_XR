@@ -25,3 +25,11 @@ option(
 	type: 'boolean',
 	value: true,
 )
+
+option(
+	'android_renderer',
+	description: 'Android only. gl4es: the game\'s desktop GL 1.x path translated to GLES 2 by gl4es (needed for OpenXR, which requires an ES 3 context). gles1: the old glinc.h shim on a GLES 1.1 context.',
+	type: 'combo',
+	choices: ['gl4es', 'gles1'],
+	value: 'gl4es',
+)

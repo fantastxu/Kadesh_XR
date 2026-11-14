@@ -77,6 +77,9 @@
 #ifdef HW_ENABLE_GLES
 #include "SDL_syswm.h"
 #endif
+#ifdef HW_USE_GL4ES
+#include <gl4esinit.h>
+#endif
 
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
@@ -150,7 +153,7 @@ static EGLContext egl_context = EGL_NO_CONTEXT;
 static EGLConfig egl_config;
 #else
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(HW_USE_GL4ES)
 PFNGLBINDBUFFERPROC glBindBuffer = 0;
 PFNGLDELETEBUFFERSPROC glDeleteBuffers = 0;
 PFNGLGENBUFFERSPROC glGenBuffers = 0;
@@ -984,6 +987,32 @@ bool32 setupPixelFormat()
     }
     egl_context = new_context;
     egl_surface = new_surface;
+#elif defined(HW_USE_GL4ES)
+    // gl4es translates to GLES 2 calls; ask for ES 3.0 (a superset), which is what OpenXR will need.
+    SDL_GL_SetAttribute(SDL_GL_BUFFER_SIZE, 0);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    {
+        // Built with NO_INIT_CONSTRUCTOR. Initialize before SDL creates its context: gl4es probes
+        // the hardware with its own pbuffer context and leaves *no* context current afterwards,
+        // so initializing later unbinds SDL's context and every shader it compiles fails.
+        static bool32 gl4esReady = FALSE;
+        if (!gl4esReady)
+        {
+            initialize_gl4es();
+            gl4esReady = TRUE;
+        }
+    }
+    if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+        MAIN_WindowWidth, MAIN_WindowHeight, flags)))
+        return FALSE;
+
+    if(!(glcontext = SDL_GL_CreateContext(sdlwindow)))
+        return FALSE;
 #else
 	if (enableMSAA) {
         MSAA = 8;
@@ -1036,7 +1065,7 @@ bool32 setupPixelFormat()
 	lastDepth  = MAIN_WindowDepth;
 	lastFull   = fullScreen;
 
-#if !defined(__EMSCRIPTEN__) && !defined(HW_ENABLE_GLES)
+#if !defined(__EMSCRIPTEN__) && !defined(HW_ENABLE_GLES) && !defined(HW_USE_GL4ES)
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"

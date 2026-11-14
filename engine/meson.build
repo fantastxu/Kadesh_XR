@@ -45,12 +45,21 @@ base_deps = []
 if host_machine.system() == 'android'
 	cc = meson.get_compiler('c')
 	base_deps += [
-		cc.find_library('GLESv1_CM'),
 		cc.find_library('EGL'),
 		cc.find_library('log'),
 		dep_sdl,
 		cc.find_library('m', required: false),
 	]
+	if get_option('android_renderer') == 'gl4es'
+		# Static gl4es built by scripts/build-gl4es-android.sh; it dlopens libGLESv2/libEGL itself.
+		gl4es_dir = meson.get_external_property('deps_dir')
+		base_deps += declare_dependency(
+			dependencies: [cc.find_library('gl4es', dirs: gl4es_dir / 'lib', static: true), cc.find_library('dl')],
+			include_directories: include_directories(gl4es_dir / 'include/gl4es'),
+		)
+	else
+		base_deps += [cc.find_library('GLESv1_CM')]
+	endif
 elif host_machine.system() != 'emscripten'
 	base_deps += [
 		dependency(
@@ -230,7 +239,12 @@ elif host_machine.system() == 'darwin'
 elif host_machine.system() == 'windows'
 	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE', '-D_WIN32', '-DWIN32', '-DWINDOWS']
 elif host_machine.system() == 'android'
-	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE', '-DHW_ENABLE_GLES']
+	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE']
+	if get_option('android_renderer') == 'gl4es'
+		c_base_args += ['-DHW_USE_GL4ES']
+	else
+		c_base_args += ['-DHW_ENABLE_GLES']
+	endif
 elif host_machine.system() == 'emscripten'
 	base_deps += [subproject('demo-assets').get_variable('demo_assets_dep')]
 	c_base_args += ['-D_LINUX_FIX_ME', '-D_GNU_SOURCE']

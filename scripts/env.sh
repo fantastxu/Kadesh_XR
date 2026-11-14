@@ -20,6 +20,11 @@ SDL2_VERSION="2.30.9"
 SDL2_SHA256="24b574f71c87a763f50704bbb630cbe38298d544a1f890f099a4696b1d6beba4"
 SDL2_URL="https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-${SDL2_VERSION}.tar.gz"
 
+# gl4es: translates the game's fixed-function GL 1.x into GLES 2 (runs on an ES 3 context too).
+# MIT. Pinned to a master commit (latest tag v1.1.6 is from 2024).
+GL4ES_REPO="https://github.com/ptitSeb/gl4es.git"
+GL4ES_COMMIT="34cd5a0b0cc2f40e2e099700162b98ab2393bda2"  # 2026-09-28
+
 DEPS="$ROOT/deps"
 SYSROOT="$DEPS/sysroot"
 
