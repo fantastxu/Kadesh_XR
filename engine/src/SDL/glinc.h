@@ -9,18 +9,23 @@
 #define GL_QUADS                0x0007
 #define GL_POLYGON              0x0009
 
-static unsigned int gles_immediate = 0;
-static GLenum gles_mode;
-static GLfloat gles_vertex[16384];
-static GLfloat gles_texcoord[16384];
-static GLfloat gles_colors[16384];
-static GLfloat gles_normals[16384];
-static unsigned int gles_vertex_count = 0;
-static unsigned int gles_texcoord_count = 0;
-static unsigned int gles_color_count = 0;
-static unsigned int gles_normal_count = 0;
-static unsigned char gles_vertex_dimensions = 2;
-static GLushort gles_quad_indices[4] = { 1, 2, 0, 3 };
+// Immediate-mode emulation state. It must be one shared copy (defined in gles_shim.c), like
+// real GL state: the game calls glBegin in one file and glColor in another (Mesh.c draws,
+// Shader.c sets the CPU-lit vertex colour), and per-file copies made lit ships render black.
+#define GLES_MAX_VERTICES 4096
+// +2 vertices of headroom: GL_POLYGON appends a closing vertex and a centre vertex.
+extern unsigned int gles_immediate;
+extern GLenum gles_mode;
+extern GLfloat gles_vertex[(GLES_MAX_VERTICES + 2) * 3];
+extern GLfloat gles_texcoord[(GLES_MAX_VERTICES + 2) * 2];
+extern GLfloat gles_colors[(GLES_MAX_VERTICES + 2) * 4];
+extern GLfloat gles_normals[(GLES_MAX_VERTICES + 2) * 3];
+extern unsigned int gles_vertex_count;
+extern unsigned int gles_texcoord_count;
+extern unsigned int gles_color_count;
+extern unsigned int gles_normal_count;
+extern unsigned char gles_vertex_dimensions;
+static const GLushort gles_quad_indices[4] = { 1, 2, 0, 3 };
 
 static inline void gles_vertex_data(void) {
     if (!gles_normal_count) gles_normal_count = 3;
@@ -114,6 +119,33 @@ static inline void gles_render_current(void) {
         gles_normals[2] = gles_normals[gles_normal_count - 1];
     }
     gles_normal_count = 0;
+    // GL leaves the current colour/normal undefined after drawing with those arrays enabled;
+    // restore them so later non-immediate draws see what immediate mode left behind, as in desktop GL.
+    glColor4f(gles_colors[0], gles_colors[1], gles_colors[2], gles_colors[3]);
+    glNormal3f(gles_normals[0], gles_normals[1], gles_normals[2]);
+}
+
+// Vertices per independent primitive, or 0 when the batch can't be split (strips, fans, quads, polygons).
+static inline unsigned int gles_split_size(GLenum mode) {
+    switch (mode) {
+        case GL_POINTS: return 1;
+        case GL_LINES: return 2;
+        case GL_TRIANGLES: return 3;
+        default: return 0;
+    }
+}
+
+// Called after each vertex: flush full batches of independent primitives so long
+// glBegin runs (whole ship meshes) don't overrun the fixed buffers.
+static inline void gles_vertex_added(void) {
+    unsigned int n = gles_vertex_count / gles_vertex_dimensions;
+    unsigned int split = gles_split_size(gles_mode);
+    if (split && n % split == 0 && n + split > GLES_MAX_VERTICES) {
+        gles_render_current();
+    } else if (n >= GLES_MAX_VERTICES) {
+        printf("gles: immediate-mode batch over %d vertices (mode 0x%x), dropped\n", GLES_MAX_VERTICES, gles_mode);
+        gles_vertex_count = gles_texcoord_count = gles_color_count = gles_normal_count = 0;
+    }
 }
 
 static inline void glBegin(GLenum mode) {
@@ -194,6 +226,7 @@ static inline void glVertex2f(GLfloat x, GLfloat y) {
     gles_vertex[gles_vertex_count++] = x;
     gles_vertex[gles_vertex_count++] = y;
     gles_vertex_data();
+    gles_vertex_added();
 }
 
 static inline void glVertex3f(GLfloat x, GLfloat y, GLfloat z) {
@@ -203,15 +236,16 @@ static inline void glVertex3f(GLfloat x, GLfloat y, GLfloat z) {
     gles_vertex[gles_vertex_count++] = y;
     gles_vertex[gles_vertex_count++] = z;
     gles_vertex_data();
+    gles_vertex_added();
 }
 
 static inline void glVertex3fv(const GLfloat *v) {
     glVertex3f(v[0], v[1], v[2]);
 }
 
-static const GLvoid *gles_array_pointer = NULL;
-static GLint gles_array_size = 3;
-static GLsizei gles_array_stride = 0;
+extern const GLvoid *gles_array_pointer;
+extern GLint gles_array_size;
+extern GLsizei gles_array_stride;
 
 static inline void glesVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
     gles_array_pointer = pointer;

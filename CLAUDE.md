@@ -40,7 +40,8 @@ Game data is installed at `~/Library/Application Support/Homeworld/` (where the 
 ## Renderer facts
 
 - Legacy immediate-mode, fixed-function OpenGL (`glBegin/glEnd`, `glVertexPointer`, GL lighting/matrix stack). No shaders anywhere.
-- `engine/src/SDL/glinc.h` has an `HW_ENABLE_GLES` shim that turns immediate mode into GLES **1.x** client arrays. Shim state is per translation unit (static) and buffers are fixed at 16K floats.
+- `engine/src/SDL/glinc.h` has an `HW_ENABLE_GLES` shim that turns immediate mode into GLES **1.x** client arrays. Its state is one shared global copy defined in `src/SDL/gles_shim.c` (it used to be `static` per file, which broke cross-file calls: `Mesh.c` does `glBegin` while `Shader.c` sets the CPU-computed lit colour, and ships rendered black). Batches hold `GLES_MAX_VERTICES` (4096); `GL_TRIANGLES/LINES/POINTS` runs auto-flush when full, other modes drop and log `gles: ... dropped`.
+- Lighting is done on the CPU (`Game/Shader.c`, `usingShader` in `Mesh.c`), passed to GL as per-vertex `glColor`. GL lighting is mostly unused for ships.
 - GLES 1.1 is fine for a flat Android app. OpenXR on Quest (`XR_KHR_opengl_es_enable`) requires ES 3.x, so stereo VR needs the fixed-function path replaced (custom shader layer or gl4es).
 - macOS: desktop GL (4.1, legacy profile works) is the fast iteration target for game logic. For testing GLES paths on the Mac, use ANGLE.
 
@@ -82,5 +83,6 @@ scripts/build-android.sh --install  # also adb install, launch, and follow logca
 ## Status
 
 - Done: Mac playable (phase 0); on Quest 3 the main menu renders in a 2D panel with logs in logcat (phase 1, M1).
-- Not yet: input on the Quest (controller ray to mouse), in-mission rendering through the GLES 1.1 shim, blue instead of black menu background, UI drawn 1024x768 in the middle of the 1280x960 surface, debug-assert build under GLES.
+- On Quest: controller trigger and hand pinch already act as left click on the panel; the tutorial mothership renders lit and textured.
+- Not yet: right click / camera controls on the Quest, broader in-mission rendering checks, blue instead of black menu background, UI drawn 1024x768 in the middle of the 1280x960 surface, debug-assert build under GLES.
 - Later: GLES3 renderer, then OpenXR stereo, then RTS interaction design for VR.
