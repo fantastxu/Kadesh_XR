@@ -32,6 +32,10 @@ Upstream: remote `upstream-tenhausergate` → gitlab.com/homeworldsdl/TenhauserG
 
 Homeworld source is under Relic's REULA (not GPL/open source). TenhauserGate is MIT on top of REULA. Game data (`Homeworld.big`, `HW_Comp.vce`, `HW_Music.wxd`) must come from a legally owned copy — never download it, never commit it. Remastered's `homeworld.big` must be renamed `Homeworld.big` (Android is case-sensitive). Checksums: `engine/documentation/community/installation-manual.md`.
 
+Game data is installed at `~/Library/Application Support/Homeworld/` (where the Mac build looks). It came from the user's Steam copy of Homeworld Remastered Collection (app 244160, depot 255550, Windows) via DepotDownloader 3.4.0 in `deps/tools/` (the user ran it themselves; QR login). To re-fetch, use absolute paths:
+`deps/tools/DepotDownloader/DepotDownloader -app 244160 -depot 255550 -os windows -qr -filelist <abs>/deps/gamedata-filelist.txt -dir <abs>/deps/gamedata`
+`HW_Comp.vce` and `HW_Music.wxd` match the documented hashes. `Homeworld.big` does **not** (`7d502a07…e360` vs documented `e38c0528…b172a8`): the depot was updated 2023-11-08, after GoK recorded its hash. The engine doesn't verify the whole-file hash; whether it runs is unconfirmed until phase 0.
+
 ## Renderer facts
 
 - Legacy immediate-mode, fixed-function OpenGL (`glBegin/glEnd`, `glVertexPointer`, GL lighting/matrix stack). No shaders anywhere.
