@@ -54,11 +54,11 @@
 #define SCREEN_DISTANCE 2.2f
 #define SCREEN_WIDTH_M  2.4f
 #define SCREEN_HEIGHT_M 1.8f
-// In stereo mode the screen moves down and closer, like a console below the 3D view.
-#define STEREO_SCREEN_DISTANCE 1.3f
-#define STEREO_SCREEN_WIDTH_M  1.0f
-#define STEREO_SCREEN_HEIGHT_M 0.75f
-#define STEREO_SCREEN_Y       -0.55f
+// Over a stereo 3D view the screen becomes a transparent HUD laid out on the main view's
+// frustum (UI_FIELD_OF_VIEW vertically), at the camera's focus distance: selection boxes,
+// health bars and ray picking line up with the 3D scene.
+#define UI_FIELD_OF_VIEW       60.0f    // degrees, vertical
+#define UI_DEFAULT_DISTANCE    5.0f     // for the fixed-scale presets, which have no focus distance
 static float screenDistance = SCREEN_DISTANCE, screenWidth = SCREEN_WIDTH_M;
 static float screenHeight = SCREEN_HEIGHT_M, screenY = 0.0f;
 
@@ -1218,12 +1218,32 @@ static int renderEyes(void)
 }
 
 // Screen placement: in front while it's the whole picture, lower and smaller below a stereo view.
-static void setScreenLayout(int belowStereo)
+static void setScreenLayout(int hud)
 {
-    screenDistance = belowStereo ? STEREO_SCREEN_DISTANCE : SCREEN_DISTANCE;
-    screenWidth    = belowStereo ? STEREO_SCREEN_WIDTH_M  : SCREEN_WIDTH_M;
-    screenHeight   = belowStereo ? STEREO_SCREEN_HEIGHT_M : SCREEN_HEIGHT_M;
-    screenY        = belowStereo ? STEREO_SCREEN_Y        : 0.0f;
+    if (hud)
+    {
+        float focus = scalePresets[scalePreset].focusMetres;
+        screenDistance = focus > 0.0f ? focus : UI_DEFAULT_DISTANCE;
+        screenHeight = 2.0f * screenDistance * tanf(UI_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+        screenWidth = screenHeight * (float)scWidth / (float)scHeight;
+    }
+    else
+    {
+        screenDistance = SCREEN_DISTANCE;
+        screenWidth = SCREEN_WIDTH_M;
+        screenHeight = SCREEN_HEIGHT_M;
+    }
+    screenY = 0.0f;
+}
+
+float xrUiFieldOfView(void)
+{
+    return UI_FIELD_OF_VIEW;
+}
+
+int xrUiLayerPass(void)
+{
+    return inFrame && stereoFrame && eyeSceneDrawn;
 }
 
 void xrEyeSceneDrawn(void)
@@ -1361,6 +1381,11 @@ static void endFrame(void)
         quad->type = XR_TYPE_COMPOSITION_LAYER_QUAD;
         quad->space = localSpace;
         quad->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        if (haveEyes)
+        {   // the UI layer: transparent where the game drew nothing
+            quad->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                               XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+        }
         quad->subImage.swapchain = passTarget(pass)->handle;
         quad->subImage.imageRect.extent.width = scWidth;
         quad->subImage.imageRect.extent.height = scHeight;

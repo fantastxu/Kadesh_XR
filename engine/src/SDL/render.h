@@ -100,6 +100,7 @@ extern udword rndFrameCount;
 extern sdword rndPassIndex;     // pass being drawn, 0-based
 extern sdword rndPassCount;     // passes this frame
 extern sdword rndEyeIndex;      // stereo eye drawn by this pass (0 left, 1 right), -1 = a normal pass
+extern bool32 rndUiLayerPass;   // stereo: this full pass is the transparent UI layer (3D not drawn)
 extern sdword rndFirstFullPass; // first normal pass: per-frame work that follows the 3D view runs there
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context
 extern bool8  rndFogOn;

@@ -26,6 +26,11 @@ void xrFrameFinish(void);
 // origin, with translations converted to game units.
 int xrPassEye(int pass);
 void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
+// Stereo UI layer: the full pass after eye passes that drew the 3D scene is drawn transparent
+// (3D colour masked) and shown as a HUD on the main view's frustum, xrUiFieldOfView() degrees
+// vertically, instead of the game camera's own field of view.
+int xrUiLayerPass(void);
+float xrUiFieldOfView(void);
 void xrEyeViewport(int *w, int *h);
 void xrEyeFrustum(int eye, float tangents[4]);
 void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16]);

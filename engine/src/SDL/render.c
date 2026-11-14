@@ -147,6 +147,7 @@ sdword rndPassIndex = 0;
 sdword rndPassCount = 1;
 sdword rndEyeIndex = -1;
 sdword rndFirstFullPass = 0;
+bool32 rndUiLayerPass = FALSE;
 static bool32 rndFlushingFrame = FALSE;  // rndFlush called by rndRenderTask at the end of a frame
 
 #if USE_RND_HINT
@@ -1002,6 +1003,7 @@ bool32 setupPixelFormat()
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);  // the stereo UI layer is transparent where nothing is drawn
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -1386,6 +1388,20 @@ static void rndPerspective(GLfloat fovy, GLfloat aspect, GLfloat zNear, GLfloat 
 
 // Multiply the eye's view transform onto the modelview matrix (before the game camera's
 // look-at). Does nothing outside eye passes.
+// The UI layer is laid out to match the main view's frustum, so overlays and picking line up
+// with the stereo scene. It uses a narrower field of view than the game's default 90 degrees,
+// which would spread the interface over the whole headset view.
+static real32 rndMainViewFieldOfView(Camera *camera)
+{
+#ifdef HW_ENABLE_XR
+    if (rndUiLayerPass)
+    {
+        return xrUiFieldOfView();
+    }
+#endif
+    return camera->fieldofview;
+}
+
 // rotationOnly: for things at infinity (background, stars), which must not get parallax.
 static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
 {
@@ -2546,7 +2562,7 @@ void rndMainViewRenderFunction(Camera *camera)
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    rndPerspective(camera->fieldofview, rndAspectRatio,     //set projection matrix
+    rndPerspective(rndMainViewFieldOfView(camera), rndAspectRatio,  //set projection matrix
                     rndNear(camera->clipPlaneNear), camera->clipPlaneFar);
 
     glMatrixMode(GL_MODELVIEW);
@@ -3988,8 +4004,21 @@ DEFINE_TASK(rndRenderTask)
             {
                 tutPointersDrawnThisFrame = FALSE;
             }
+#ifdef HW_ENABLE_XR
+            // After stereo eye passes that drew the 3D scene, this pass is the transparent UI
+            // layer: everything but the 3D scene's pixels, on alpha 0.
+            rndUiLayerPass = xrUiLayerPass();
+#endif
             glColor3ub(colRed(RND_StarColor), colGreen(RND_StarColor), colBlue(RND_StarColor));
-            if (lmActive)
+            if (rndUiLayerPass)
+            {
+                real32 bgcolor[4];
+                glGetFloatv(GL_COLOR_CLEAR_VALUE, (GLfloat*)bgcolor);
+                glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                glClearColor(bgcolor[0], bgcolor[1], bgcolor[2], bgcolor[3]);
+            }
+            else if (lmActive)
             {
                 rndClearToBlack();
                 glClear(GL_DEPTH_BUFFER_BIT);
@@ -4236,6 +4265,7 @@ afterTheSwap:
 #endif
         rndPassIndex = 0;
         rndEyeIndex = -1;
+        rndUiLayerPass = FALSE;
         rndFirstFullPass = 0;
 
 #if RND_GL_STATE_DEBUG

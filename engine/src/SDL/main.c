@@ -1978,6 +1978,13 @@ static bool32 InitWindow ()
         }
     }
 
+#ifdef __ANDROID__
+    // The surface size is fixed; a different game resolution would only use part of it (the UI
+    // ended up as 1024x768 in the middle, and the stereo HUD's overlays didn't line up).
+    mainWindowWidth  = MAIN_WindowWidth  = ANDROID_SURFACE_WIDTH;
+    mainWindowHeight = MAIN_WindowHeight = ANDROID_SURFACE_HEIGHT;
+#endif
+
     mainWindowTotalWidth  = MAIN_WindowWidth  + mainWidthAdd;
     mainWindowTotalHeight = MAIN_WindowHeight + mainHeightAdd;
 

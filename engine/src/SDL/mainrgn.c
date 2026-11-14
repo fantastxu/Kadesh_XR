@@ -5499,7 +5499,17 @@ void mrRegionDraw(regionhandle reg)
     {
         mrCamera = &defaultCamera;
     }
-    rndMainViewRender(mrCamera);
+    if (rndUiLayerPass)
+    {   // UI layer: run the 3D pass for its side effects (selection circles, matrices for
+        // overlays and picking), but leave its pixels to the eye passes
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        rndMainViewRender(mrCamera);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+    else
+    {
+        rndMainViewRender(mrCamera);
+    }
 
     if (rndEyeIndex >= 0)
     {   // stereo eye pass: 3D only, the 2D overlays are on the virtual screen for now
