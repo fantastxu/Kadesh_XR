@@ -3834,7 +3834,7 @@ char *etgParseVariable(char *params, bool32 *bSetInitial)
 //create a new integer
 sdword etgNewInteger(struct etgeffectstatic *stat, ubyte *dest, char *opcode, char *params, char *ret)
 {
-    memsize initial;
+    memsize initial = 0;
     sdword nScanned;
     bool32 bSetInitial;
     char *start;
@@ -3893,7 +3893,7 @@ sdword etgNewInteger(struct etgeffectstatic *stat, ubyte *dest, char *opcode, ch
 //create a new RGB variable
 sdword etgNewRGB(struct etgeffectstatic *stat, ubyte *dest, char *opcode, char *params, char *ret)
 {
-    udword initial;
+    udword initial = 0;
     bool32 bSetInitial;
     char *start;
 
@@ -3916,7 +3916,7 @@ sdword etgNewRGB(struct etgeffectstatic *stat, ubyte *dest, char *opcode, char *
 //create a new RGBA variable
 sdword etgNewRGBA(struct etgeffectstatic *stat, ubyte *dest, char *opcode, char *params, char *ret)
 {
-    udword initial;
+    udword initial = 0;
     bool32 bSetInitial;
     char *start;
 
@@ -4252,7 +4252,7 @@ sdword etgSetMeshParse(struct etgeffectstatic *stat, ubyte *dest, char *opcode, 
 //create a new float
 sdword etgNewFloat(struct etgeffectstatic *stat, ubyte *dest, char *opcode, char *params, char *ret)
 {
-    udword initial;
+    udword initial = 0;
     sdword nScanned;
     bool32 bSetInitial;
     char *start;
