@@ -44,6 +44,10 @@ Game data is installed at `~/Library/Application Support/Homeworld/` (where the 
 - GLES 1.1 is fine for a flat Android app. OpenXR on Quest (`XR_KHR_opengl_es_enable`) requires ES 3.x, so stereo VR needs the fixed-function path replaced (custom shader layer or gl4es).
 - macOS: desktop GL (4.1, legacy profile works) is the fast iteration target for game logic. For testing GLES paths on the Mac, use ANGLE.
 
+## Compiler flags
+
+`engine/meson.build` adds `-ftrivial-auto-var-init=zero` for all platforms. The 1999 code passes uninitialized locals around, and modern clang treats that as UB and deletes nearby code (the training-mission crash: the NULL check after `strchr` in `etgNewInteger` was optimized away). Keep this flag. Still fix such bugs in source when found. Heap/struct fields are not covered.
+
 ## Mac desktop build (reference baseline)
 
 ```sh

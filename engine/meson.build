@@ -204,6 +204,11 @@ elif host_machine.cpu_family() in ['aarch64']
 	c_base_args += ['-DARM', '-DHW_PTR_64', '-DHW_PTR_64_FIX_ME']
 endif
 
+# 1999 code often reads or passes locals before initializing them. Modern clang
+# treats that as UB and the optimizer deletes the surrounding code (e.g. the
+# NULL check in etgParseVariable). Zero-filling locals makes it deterministic.
+c_base_args += meson.get_compiler('c').get_supported_arguments('-ftrivial-auto-var-init=zero')
+
 if host_machine.system() == 'linux'
 	base_deps += [dependency(
 		'x11',
