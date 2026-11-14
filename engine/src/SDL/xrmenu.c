@@ -1,10 +1,13 @@
 /*=============================================================================
     XRMENU.C: XR settings menu, drawn on the virtual screen with the game's own
     2D primitives and font (English only: the game font has no CJK glyphs).
-    Opened and driven from xr.c (long-press the menu button, aim + trigger).
+    Opened and driven from xr.c (long-press the menu button, aim + trigger);
+    the items come from xr.c (xrMenuItemGet).
 =============================================================================*/
 
 #ifdef HW_ENABLE_XR
+
+#include <stdio.h>
 
 #include "xrmenu.h"
 
@@ -18,11 +21,13 @@ extern fonthandle ghDefaultFont;
 
 #define PANEL_WIDTH   760
 #define PANEL_PAD     20
-#define ROW_GAP       8
+#define ROW_GAP       6
+#define MAX_ITEMS     16
 
 #define COL_PANEL     colRGBA(0, 0, 0, 225)
 #define COL_BORDER    colRGB(255, 170, 0)
 #define COL_TITLE     colRGB(255, 200, 60)
+#define COL_HEADER    colRGB(255, 170, 0)
 #define COL_NAME      colRGB(255, 255, 255)
 #define COL_DESC      colRGB(150, 170, 200)
 #define COL_SELECTED  colRGBA(40, 80, 170, 230)
@@ -33,7 +38,8 @@ typedef struct
 {
     rectangle panel;
     sdword titleY;
-    rectangle rows[8];
+    sdword count;
+    rectangle rows[MAX_ITEMS];
     rectangle closeButton;
     sdword hintY;
     sdword lineHeight;
@@ -41,18 +47,25 @@ typedef struct
 
 static void layoutMenu(MenuLayout *l)
 {
-    sdword count = xrScalePresetCount();
     sdword lh = fontHeight(" ");
-    sdword rowHeight = lh * 2 + 12;
-    sdword height = PANEL_PAD + lh + 16                      // title
-                  + count * (rowHeight + ROW_GAP)
-                  + 8 + lh + 16                              // close button
-                  + 8 + lh + PANEL_PAD;                      // hint
-    sdword x0 = (MAIN_WindowWidth - PANEL_WIDTH) / 2;
-    sdword y = (MAIN_WindowHeight - height) / 2;
-    sdword i;
+    sdword itemHeight = lh * 2 + 12, headerHeight = lh + 14;
+    sdword i, height, x0, y;
+    XrMenuItem item;
 
+    l->count = xrMenuItemCount();
+    if (l->count > MAX_ITEMS) l->count = MAX_ITEMS;
     l->lineHeight = lh;
+
+    height = PANEL_PAD + lh + 10;                                // title
+    for (i = 0; i < l->count; i++)
+    {
+        xrMenuItemGet(i, &item);
+        height += (item.header ? headerHeight : itemHeight) + ROW_GAP;
+    }
+    height += 8 + lh + 16 + 8 + lh + PANEL_PAD;                  // close button, hint
+
+    x0 = (MAIN_WindowWidth - PANEL_WIDTH) / 2;
+    y = (MAIN_WindowHeight - height) / 2;
     l->panel.x0 = x0;
     l->panel.y0 = y;
     l->panel.x1 = x0 + PANEL_WIDTH;
@@ -60,14 +73,16 @@ static void layoutMenu(MenuLayout *l)
 
     y += PANEL_PAD;
     l->titleY = y;
-    y += lh + 16;
-    for (i = 0; i < count && i < 8; i++)
+    y += lh + 10;
+    for (i = 0; i < l->count; i++)
     {
+        xrMenuItemGet(i, &item);
         l->rows[i].x0 = x0 + PANEL_PAD;
         l->rows[i].x1 = x0 + PANEL_WIDTH - PANEL_PAD;
         l->rows[i].y0 = y;
-        l->rows[i].y1 = y + rowHeight;
-        y += rowHeight + ROW_GAP;
+        y += item.header ? headerHeight : itemHeight;
+        l->rows[i].y1 = y;
+        y += ROW_GAP;
     }
     y += 8;
     l->closeButton.x0 = x0 + PANEL_WIDTH / 2 - 90;
@@ -91,14 +106,19 @@ static bool32 inRect(const rectangle *r, sdword x, sdword y)
 int xrMenuHitTest(int x, int y)
 {
     const MenuLayout *l = &drawnLayout;
-    sdword i, count = xrScalePresetCount();
+    sdword i;
+    XrMenuItem item;
     if (!drawnLayoutValid) return XRMENU_HIT_NONE;
     x = mouseCursorX();
     y = mouseCursorY();
 
-    for (i = 0; i < count && i < 8; i++)
+    for (i = 0; i < l->count; i++)
     {
-        if (inRect(&l->rows[i], x, y)) return i;
+        if (inRect(&l->rows[i], x, y))
+        {
+            xrMenuItemGet(i, &item);
+            return item.header ? XRMENU_HIT_NONE : i;
+        }
     }
     if (inRect(&l->closeButton, x, y)) return XRMENU_HIT_CLOSE;
     return XRMENU_HIT_NONE;
@@ -108,23 +128,35 @@ void xrMenuDraw(void)
 {
     MenuLayout l;
     fonthandle old = fontMakeCurrent(ghDefaultFont);
-    sdword i, count = xrScalePresetCount(), current = xrScalePresetCurrent();
-    sdword mx = mouseCursorX(), my = mouseCursorY();
+    sdword i, mx = mouseCursorX(), my = mouseCursorY();
+    XrMenuItem item;
+    char fps[32];
 
     layoutMenu(&l);
     drawnLayout = l;
     drawnLayoutValid = TRUE;
     primRectTranslucent2(&l.panel, COL_PANEL);
     primRectOutline2(&l.panel, 2, COL_BORDER);
-    fontPrint(l.panel.x0 + PANEL_PAD, l.titleY, COL_TITLE, "XR SETTINGS - WORLD SCALE");
+    fontPrint(l.panel.x0 + PANEL_PAD, l.titleY, COL_TITLE, "XR SETTINGS");
+    snprintf(fps, sizeof(fps), "%.0f FPS", xrFramesPerSecond());
+    fontPrint(l.panel.x1 - PANEL_PAD - fontWidth(fps), l.titleY, COL_TITLE, fps);
 
-    for (i = 0; i < count && i < 8; i++)
+    for (i = 0; i < l.count; i++)
     {
         rectangle *r = &l.rows[i];
-        if (i == current) primRectTranslucent2(r, COL_SELECTED);
+        xrMenuItemGet(i, &item);
+        if (item.header)
+        {
+            fontPrint(r->x0, r->y0 + 8, COL_HEADER, (char *)item.name);
+            continue;
+        }
+        if (item.selected) primRectTranslucent2(r, COL_SELECTED);
         if (inRect(r, mx, my)) primRectOutline2(r, 1, COL_HOVER);
-        fontPrint(r->x0 + 10, r->y0 + 4, COL_NAME, (char *)xrScalePresetName(i));
-        fontPrint(r->x0 + 10, r->y0 + 8 + l.lineHeight, COL_DESC, (char *)xrScalePresetDescription(i));
+        fontPrint(r->x0 + 10, r->y0 + 4, COL_NAME, (char *)item.name);
+        if (item.description)
+        {
+            fontPrint(r->x0 + 10, r->y0 + 8 + l.lineHeight, COL_DESC, (char *)item.description);
+        }
     }
 
     primRectOutline2(&l.closeButton, inRect(&l.closeButton, mx, my) ? 2 : 1,

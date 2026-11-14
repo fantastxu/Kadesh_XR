@@ -32,6 +32,7 @@ void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 int xrUiLayerPass(void);
 float xrUiFieldOfView(void);
 void xrEyeViewport(int *w, int *h);
+void xrEyeMaxSize(int *w, int *h);     // largest eye viewport: size the eye framebuffer for this
 void xrEyeFrustum(int eye, float tangents[4]);
 void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16]);
 // World scale (XR menu preset): game units per metre of head movement, for a camera this far

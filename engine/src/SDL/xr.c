@@ -109,6 +109,7 @@ GL_FUNCS(GL_DECLARE)
     State
 -----------------------------------------------------------------------------*/
 static int xrActive;                // xrStartup succeeded
+static int haveLayerSettings;       // XR_FB_composition_layer_settings enabled
 static XrInstance instance;
 static XrSystemId systemId;
 static XrSession session;
@@ -131,11 +132,12 @@ static int scWidth, scHeight;
 
 // Stereo (phase 4b): one swapchain per eye, submitted as a projection layer under the screen quad.
 #define EYE_COUNT 2
-#define EYE_RESOLUTION_SCALE 0.7f   // of the runtime's recommended size, for now
 static PassTarget eyeTargets[EYE_COUNT];
 static XrView eyeViews[EYE_COUNT];
 static int eyeViewsValid;           // xrLocateViews succeeded for this frame
-static int eyeWidth, eyeHeight;     // eye image size = the part of the window an eye pass draws into
+// Eye swapchains have the runtime's recommended size; eye passes render (and submit) a
+// bottom-left part of it, scaled by the XR menu's resolution setting.
+static int eyeMaxWidth, eyeMaxHeight;
 static int debugStereo;             // 4b-3 test: <data>/xr-debug-stereo -> red/blue eyes + world markers
 static int stereoMode;              // <data>/xr-stereo: the game's 3D view in stereo (4b-4)
 static int stereoFrame;             // this frame draws eye passes (stereoMode and views located)
@@ -247,6 +249,21 @@ static const ScalePreset scalePresets[] = {
 #define SCALE_DEFAULT 2      // TABLE 5 M: the user's pick (2026-11-14)
 #define SCALE_BLEND_MS 500
 
+static const struct { float scale; const char *description; } eyeResolutions[] = {
+    {0.55f, "Lightest load."},
+    {0.70f, "Balanced."},
+    {0.85f, "Sharper."},
+    {1.00f, "The headset's recommended size, sharpest (default)."},
+};
+#define EYE_RES_COUNT ((int)(sizeof(eyeResolutions) / sizeof(eyeResolutions[0])))
+#define EYE_RES_DEFAULT 3    // 100%: holds 72 fps in the tutorial (2026-11-14)
+static int eyeResolution = EYE_RES_DEFAULT;
+
+// Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
+static Uint64 fpsWindowStart;
+static int fpsFrames;
+static float fpsLast;
+
 static int scalePreset = SCALE_DEFAULT, scalePresetFrom = SCALE_DEFAULT;
 static Uint32 scaleChangeTicks;
 static char settingsPath[1024];
@@ -288,16 +305,21 @@ static void loadSettings(void)
         {
             scalePreset = scalePresetFrom = v;
         }
+        if (sscanf(line, "eyeres=%d", &v) == 1 && v >= 0 && v < EYE_RES_COUNT)
+        {
+            eyeResolution = v;
+        }
     }
     fclose(f);
-    LOGI("settings: scale preset %d (%s)", scalePreset, scalePresets[scalePreset].name);
+    LOGI("settings: scale preset %d (%s), eye resolution %d%%", scalePreset, scalePresets[scalePreset].name,
+         (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f));
 }
 
 static void saveSettings(void)
 {
     FILE *f = fopen(settingsPath, "w");
     if (!f) { LOGE("can't write %s", settingsPath); return; }
-    fprintf(f, "scale=%d\n", scalePreset);
+    fprintf(f, "scale=%d\neyeres=%d\n", scalePreset, eyeResolution);
     fclose(f);
 }
 
@@ -311,11 +333,71 @@ static void setScalePreset(int preset)
     LOGI("scale preset %d (%s)", preset, scalePresets[preset].name);
 }
 
+static void eyeRenderSize(int *w, int *h)
+{
+    float s = eyeResolutions[eyeResolution].scale;
+    *w = ((int)(eyeMaxWidth * s) + 1) & ~1;
+    *h = ((int)(eyeMaxHeight * s) + 1) & ~1;
+    if (*w > eyeMaxWidth) *w = eyeMaxWidth;
+    if (*h > eyeMaxHeight) *h = eyeMaxHeight;
+}
+
+static void setEyeResolution(int r)
+{
+    if (r == eyeResolution) return;
+    eyeResolution = r;
+    saveSettings();
+    int w, h;
+    eyeRenderSize(&w, &h);
+    LOGI("eye resolution %d%% (%dx%d)", (int)(eyeResolutions[r].scale * 100.0f + 0.5f), w, h);
+}
+
+/*-----------------------------------------------------------------------------
+    XR menu items (drawn by xrmenu.c): a header and the scale presets, then a
+    header and the eye resolutions.
+-----------------------------------------------------------------------------*/
+#define MENU_SCALE_FIRST 1
+#define MENU_RES_HEADER  (MENU_SCALE_FIRST + SCALE_PRESET_COUNT)
+#define MENU_RES_FIRST   (MENU_RES_HEADER + 1)
+#define MENU_ITEM_COUNT  (MENU_RES_FIRST + EYE_RES_COUNT)
+
 int xrMenuIsOpen(void) { return menuOpen; }
-int xrScalePresetCount(void) { return SCALE_PRESET_COUNT; }
-int xrScalePresetCurrent(void) { return scalePreset; }
-const char *xrScalePresetName(int i) { return scalePresets[i].name; }
-const char *xrScalePresetDescription(int i) { return scalePresets[i].description; }
+int xrMenuItemCount(void) { return MENU_ITEM_COUNT; }
+float xrFramesPerSecond(void) { return fpsLast; }
+
+void xrMenuItemGet(int i, XrMenuItem *item)
+{
+    static char resNames[EYE_RES_COUNT][32];
+    memset(item, 0, sizeof(*item));
+    if (i == 0 || i == MENU_RES_HEADER)
+    {
+        item->header = 1;
+        item->name = i == 0 ? "WORLD SCALE" : "EYE RESOLUTION";
+    }
+    else if (i < MENU_RES_HEADER)
+    {
+        int p = i - MENU_SCALE_FIRST;
+        item->name = scalePresets[p].name;
+        item->description = scalePresets[p].description;
+        item->selected = p == scalePreset;
+    }
+    else
+    {
+        int r = i - MENU_RES_FIRST;
+        float s = eyeResolutions[r].scale;
+        snprintf(resNames[r], sizeof(resNames[r]), "%d%%   %d x %d", (int)(s * 100.0f + 0.5f),
+                 ((int)(eyeMaxWidth * s) + 1) & ~1, ((int)(eyeMaxHeight * s) + 1) & ~1);
+        item->name = resNames[r];
+        item->description = eyeResolutions[r].description;
+        item->selected = r == eyeResolution;
+    }
+}
+
+static void menuItemActivate(int i)
+{
+    if (i >= MENU_SCALE_FIRST && i < MENU_RES_HEADER) setScalePreset(i - MENU_SCALE_FIRST);
+    else if (i >= MENU_RES_FIRST && i < MENU_ITEM_COUNT) setEyeResolution(i - MENU_RES_FIRST);
+}
 
 /*-----------------------------------------------------------------------------
     Startup
@@ -355,9 +437,33 @@ static int createInstance(JavaVM *vm, jobject activity)
     pxrGetInstanceProcAddr(XR_NULL_HANDLE, "xrCreateInstance", (PFN_xrVoidFunction *)&createInstanceFn);
     if (!createInstanceFn) { LOGE("missing xrCreateInstance"); return 0; }
 
-    const char *extensions[] = {
+    // Optional: layer super-sampling / sharpening (sharper UI text on the screen quad).
+    PFN_xrEnumerateInstanceExtensionProperties enumExt = NULL;
+    pxrGetInstanceProcAddr(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties", (PFN_xrVoidFunction *)&enumExt);
+    if (enumExt)
+    {
+        uint32_t n = 0;
+        if (XR_SUCCEEDED(enumExt(NULL, 0, &n, NULL)) && n > 0)
+        {
+            XrExtensionProperties *props = SDL_calloc(n, sizeof(*props));
+            for (uint32_t i = 0; i < n; i++) props[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+            if (XR_SUCCEEDED(enumExt(NULL, n, &n, props)))
+            {
+                for (uint32_t i = 0; i < n; i++)
+                {
+                    if (!strcmp(props[i].extensionName, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME))
+                        haveLayerSettings = 1;
+                }
+            }
+            SDL_free(props);
+        }
+    }
+    LOGI("%s: %s", XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME, haveLayerSettings ? "yes" : "no");
+
+    const char *extensions[3] = {
         XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
         XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
+        XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME,
     };
     XrInstanceCreateInfoAndroidKHR android = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     android.applicationVM = vm;
@@ -369,7 +475,7 @@ static int createInstance(JavaVM *vm, jobject activity)
     ci.applicationInfo.applicationVersion = 1;
     strncpy(ci.applicationInfo.engineName, "HomeworldSDL", XR_MAX_ENGINE_NAME_SIZE - 1);
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ci.enabledExtensionCount = sizeof(extensions) / sizeof(extensions[0]);
+    ci.enabledExtensionCount = haveLayerSettings ? 3 : 2;
     ci.enabledExtensionNames = extensions;
     if (!XR_CHECK(createInstanceFn(&ci, &instance))) return 0;
 
@@ -435,18 +541,16 @@ static int createEyeSwapchains(void)
                                                      EYE_COUNT, &n, views))) return 0;
     if (n != EYE_COUNT) { LOGE("expected %d views, got %u", EYE_COUNT, n); return 0; }
 
-    // Eye passes draw into the window framebuffer before it's copied out, so for now an eye image
-    // is at most the window's size (same aspect as the recommended one). Rendering straight into
-    // the swapchains at full resolution is for later (4b-11).
-    int w = (int)(views[0].recommendedImageRectWidth * EYE_RESOLUTION_SCALE + 0.5f);
-    int h = (int)(views[0].recommendedImageRectHeight * EYE_RESOLUTION_SCALE + 0.5f);
-    if (h > scHeight) { w = w * scHeight / h; h = scHeight; }
-    if (w > scWidth)  { h = h * scWidth / w;  w = scWidth; }
-    eyeWidth = w;
-    eyeHeight = h;
+    // Eye passes render into an offscreen framebuffer of this size (render.c); the resolution
+    // setting picks how much of it is used, so it can change without new swapchains.
+    int w = (int)views[0].recommendedImageRectWidth, h = (int)views[0].recommendedImageRectHeight;
+    if (w > (int)views[0].maxImageRectWidth) w = views[0].maxImageRectWidth;
+    if (h > (int)views[0].maxImageRectHeight) h = views[0].maxImageRectHeight;
+    eyeMaxWidth = w;
+    eyeMaxHeight = h;
     for (int i = 0; i < EYE_COUNT; i++)
     {
-        LOGI("eye %d: recommended %ux%u (max %ux%u), using %dx%d", i, views[i].recommendedImageRectWidth,
+        LOGI("eye %d: recommended %ux%u (max %ux%u), swapchain %dx%d", i, views[i].recommendedImageRectWidth,
              views[i].recommendedImageRectHeight, views[i].maxImageRectWidth, views[i].maxImageRectHeight, w, h);
         if (!createPassTarget(&eyeTargets[i], w, h)) return 0;
     }
@@ -718,9 +822,13 @@ static PassTarget *passTarget(int pass)
     return &passTargets[pass];
 }
 
+// Copy the framebuffer the pass drew into (the window, or render.c's eye framebuffer, whichever
+// is bound) to the pass's swapchain.
 static void copyFrameToSwapchain(int pass)
 {
     PassTarget *target = passTarget(pass);
+    int copyWidth = target->width, copyHeight = target->height;
+    if (stereoFrame && pass < EYE_COUNT) eyeRenderSize(&copyWidth, &copyHeight);
     XrSwapchain swapchain = target->handle;
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -736,9 +844,9 @@ static void copyFrameToSwapchain(int pass)
         if (scissor) raw_glDisable(GL_SCISSOR_TEST);
         if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);   // copy bytes, don't re-encode
 
-        raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);           // the window surface the game drew
+        raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldDraw);     // what the game drew into
         raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->framebuffers[index]);
-        raw_glBlitFramebuffer(0, 0, target->width, target->height, 0, 0, target->width, target->height,
+        raw_glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
         if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
@@ -945,7 +1053,7 @@ static void updateMenuInput(const HandInput *p)
     if (trigger && !menuTriggerDown && cursorX >= 0)
     {
         int hit = xrMenuHitTest(cursorX, cursorY);
-        if (hit >= 0) setScalePreset(hit);
+        if (hit >= 0) menuItemActivate(hit);
         else if (hit == XRMENU_HIT_CLOSE) setMenuOpen(0);
     }
     menuTriggerDown = trigger;
@@ -1258,8 +1366,13 @@ int xrPassEye(int pass)
 
 void xrEyeViewport(int *w, int *h)
 {
-    *w = eyeWidth;
-    *h = eyeHeight;
+    eyeRenderSize(w, h);
+}
+
+void xrEyeMaxSize(int *w, int *h)
+{
+    *w = eyeMaxWidth;
+    *h = eyeMaxHeight;
 }
 
 void xrEyeFrustum(int eye, float tangents[4])
@@ -1304,6 +1417,27 @@ int xrFrameBegin(void)
     pollEvents();
     passCount = debugTwoPasses ? 2 : 1;
     stereoFrame = 0;
+
+    // Frame rate over 2-second windows; logged every 10 seconds.
+    {
+        static int windows;
+        Uint64 now = SDL_GetPerformanceCounter();
+        if (!fpsWindowStart) fpsWindowStart = now;
+        fpsFrames++;
+        double seconds = (double)(now - fpsWindowStart) / (double)SDL_GetPerformanceFrequency();
+        if (seconds >= 2.0)
+        {
+            fpsLast = (float)(fpsFrames / seconds);
+            fpsFrames = 0;
+            fpsWindowStart = now;
+            if (++windows % 5 == 0)
+            {
+                int w, h;
+                eyeRenderSize(&w, &h);
+                LOGI("fps %.1f (%s, eye %dx%d)", fpsLast, stereoMode ? "stereo" : "screen", w, h);
+            }
+        }
+    }
     eyeSceneDrawn = 0;
     if (!sessionRunning)
     {
@@ -1339,6 +1473,9 @@ static void endFrame(void)
     XrCompositionLayerProjection projection = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     XrCompositionLayerProjectionView projViews[EYE_COUNT];
     XrCompositionLayerQuad quads[XR_MAX_PASSES];
+    XrCompositionLayerSettingsFB quadSettings = {XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
+    quadSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB |
+                              XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB;
     const XrCompositionLayerBaseHeader *layers[1 + XR_MAX_PASSES];
     uint32_t layerCount = 0;
 
@@ -1363,8 +1500,10 @@ static void endFrame(void)
             pv->pose = eyeViews[eye].pose;
             pv->fov = eyeViews[eye].fov;
             pv->subImage.swapchain = eyeTargets[eye].handle;
-            pv->subImage.imageRect.extent.width = eyeTargets[eye].width;
-            pv->subImage.imageRect.extent.height = eyeTargets[eye].height;
+            int w = eyeTargets[eye].width, h = eyeTargets[eye].height;
+            if (stereoFrame) eyeRenderSize(&w, &h);     // (the 4b-3 test pattern fills it all)
+            pv->subImage.imageRect.extent.width = w;
+            pv->subImage.imageRect.extent.height = h;
         }
         projection.space = localSpace;
         projection.viewCount = EYE_COUNT;
@@ -1381,6 +1520,7 @@ static void endFrame(void)
         quad->type = XR_TYPE_COMPOSITION_LAYER_QUAD;
         quad->space = localSpace;
         quad->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        if (haveLayerSettings) quad->next = &quadSettings;     // sharper text
         if (haveEyes)
         {   // the UI layer: transparent where the game drew nothing
             quad->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |

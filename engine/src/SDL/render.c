@@ -3902,21 +3902,85 @@ void rndDrawScissorBars(bool32 scissorEnabled)
 ----------------------------------------------------------------------------*/
 #ifdef HW_ENABLE_XR
 /*-----------------------------------------------------------------------------
-    Name        : rndRenderEyePass
-    Description : Draw one stereo eye: the main view's 3D scene only, into the
-                  bottom-left eye-sized part of the window framebuffer (xrPassEnd
-                  copies it to the eye's swapchain).
+    Eye framebuffer: an offscreen colour + depth target (created through gl4es, so
+    its state tracking stays right) as large as the eye swapchains. Eye passes draw
+    into its bottom-left xrEyeViewport() part, independent of the window size.
 ----------------------------------------------------------------------------*/
-static void rndRenderEyePass(void)
+static GLuint rndEyeFramebuffer, rndEyeColour, rndEyeDepth;
+static bool32 rndEyeFramebufferFailed = FALSE;
+
+static bool32 rndEyeFramebufferEnsure(void)
 {
     sdword w, h;
+    GLenum status;
+
+    if (rndEyeFramebuffer) return TRUE;
+    if (rndEyeFramebufferFailed) return FALSE;
+    xrEyeMaxSize(&w, &h);
+
+    glGenTextures(1, &rndEyeColour);
+    glBindTexture(GL_TEXTURE_2D, rndEyeColour);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    trClearCurrent();                                   //the game's texture binding cache
+
+    glGenRenderbuffers(1, &rndEyeDepth);
+    glBindRenderbuffer(GL_RENDERBUFFER, rndEyeDepth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    glGenFramebuffers(1, &rndEyeFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, rndEyeFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rndEyeColour, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rndEyeDepth);
+    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        printf("rndEyeFramebufferEnsure: incomplete framebuffer 0x%x\n", status);
+        rndEyeFramebufferFailed = TRUE;
+        rndEyeFramebuffer = 0;
+        return FALSE;
+    }
+    printf("rndEyeFramebufferEnsure: %dx%d\n", w, h);
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndRenderEyePass
+    Description : Draw one stereo eye: the main view's 3D scene only, into the
+                  eye framebuffer, then hand it to XR (xrPassEnd copies it to the
+                  eye's swapchain).
+----------------------------------------------------------------------------*/
+static void rndRenderEyePass(sdword pass)
+{
+    sdword w, h;
+    bool32 offscreen = rndEyeFramebufferEnsure();
+
     xrEyeViewport(&w, &h);
+    if (offscreen)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, rndEyeFramebuffer);
+    }
+    else
+    {   // fallback: the window framebuffer, so at most the window's size
+        if (w > MAIN_WindowWidth) w = MAIN_WindowWidth;
+        if (h > MAIN_WindowHeight) h = MAIN_WindowHeight;
+    }
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, w, h);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     rndScissorEnabled = FALSE;
     regFunctionsDrawOnly(mrRegionDraw);
     glDisable(GL_SCISSOR_TEST);
+    glFlush();                                          //(gl4es) submit the batched draws before the copy
+    xrPassEnd(pass);
+    if (offscreen)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     glViewport(0, 0, MAIN_WindowWidth, MAIN_WindowHeight);
     rndEyeIndex = -1;
     primModeSet2();                                     //leave 2D mode on, as after a normal pass
@@ -3995,8 +4059,7 @@ DEFINE_TASK(rndRenderTask)
             rndEyeIndex = xrPassEye(pass);
             if (rndEyeIndex >= 0)
             {
-                rndRenderEyePass();
-                xrPassEnd(pass);
+                rndRenderEyePass(pass);
                 continue;
             }
 #endif
