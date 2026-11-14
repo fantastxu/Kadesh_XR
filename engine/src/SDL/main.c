@@ -1713,7 +1713,10 @@ void HandleEvent(SDL_Event const* pEvent) {
                 {
                     ActivateMe();
                 }
-            } else return;
+            }
+            // These events only fire on mobile. Without this break, resuming fell through and
+            // deactivated again: frozen tasks, no sound, black screen after the Quest woke up.
+            break;
         case SDL_APP_WILLENTERBACKGROUND:
             if (systemActive == TRUE)
             {                                               //we're being deactivated
@@ -1725,7 +1728,8 @@ void HandleEvent(SDL_Event const* pEvent) {
                 {
                     DeactivateMe();
                 }
-            } else return; // per documentation
+            }
+            break;
 
         case SDL_KEYUP:                                     //keys up/down
             switch (pEvent->key.keysym.sym)
