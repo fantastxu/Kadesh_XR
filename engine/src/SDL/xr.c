@@ -101,11 +101,26 @@ static XrSpace localSpace;
 static XrSessionState sessionState = XR_SESSION_STATE_UNKNOWN;
 static int sessionRunning;
 
-static XrSwapchain swapchain;
+// One swapchain per render pass (rndPassCount in render.h); each pass's window framebuffer
+// is copied to its own target.
+#define XR_MAX_PASSES 2
+typedef struct
+{
+    XrSwapchain handle;
+    uint32_t imageCount;
+    GLuint framebuffers[8];
+} PassTarget;
+static PassTarget passTargets[XR_MAX_PASSES];
 static int scWidth, scHeight;
-static uint32_t scImageCount;
-static GLuint scFramebuffers[8];
+static int64_t scFormat;
 static int scIsSrgb, haveSrgbWriteControl;
+
+// Frame in progress: xrFrameBegin .. (xrPassEnd per pass) .. end.
+static int inFrame;
+static XrFrameState frameState;
+static int passCount = 1;
+static unsigned passesDone;         // bit per pass copied this frame
+static int debugTwoPasses;          // 4b-2 test: <data>/xr-debug-2pass -> two passes, side-by-side screens
 
 /*-----------------------------------------------------------------------------
     Input state. Controls are assigned by role, not by hand: the pointer hand is
@@ -280,6 +295,8 @@ static int createSession(void)
     return XR_CHECK(pxrCreateReferenceSpace(session, &rs, &localSpace));
 }
 
+static int createPassTarget(PassTarget *target);
+
 static int createSwapchain(void)
 {
     SDL_Window *window = SDL_GL_GetCurrentWindow();
@@ -308,20 +325,30 @@ static int createSwapchain(void)
     }
     if (!chosen) chosen = formats[0];
     SDL_free(formats);
+    scFormat = chosen;
     scIsSrgb = chosen == GL_SRGB8_ALPHA8;
     LOGI("swapchain %dx%d format 0x%llx (sRGB write control %s)", scWidth, scHeight,
          (unsigned long long)chosen, haveSrgbWriteControl ? "yes" : "no");
 
+    for (int i = 0; i < XR_MAX_PASSES; i++)
+    {
+        if (!createPassTarget(&passTargets[i])) return 0;
+    }
+    return 1;
+}
+
+static int createPassTarget(PassTarget *target)
+{
     XrSwapchainCreateInfo sci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
     sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-    sci.format = chosen;
+    sci.format = scFormat;
     sci.sampleCount = 1;
     sci.width = scWidth;
     sci.height = scHeight;
     sci.faceCount = 1;
     sci.arraySize = 1;
     sci.mipCount = 1;
-    if (!XR_CHECK(pxrCreateSwapchain(session, &sci, &swapchain))) return 0;
+    if (!XR_CHECK(pxrCreateSwapchain(session, &sci, &target->handle))) return 0;
 
     XrSwapchainImageOpenGLESKHR images[8];
     for (int i = 0; i < 8; i++)
@@ -329,15 +356,15 @@ static int createSwapchain(void)
         images[i].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
         images[i].next = NULL;
     }
-    if (!XR_CHECK(pxrEnumerateSwapchainImages(swapchain, 8, &scImageCount,
+    if (!XR_CHECK(pxrEnumerateSwapchainImages(target->handle, 8, &target->imageCount,
                                               (XrSwapchainImageBaseHeader *)images))) return 0;
 
     GLint oldDraw = 0;
     raw_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
-    raw_glGenFramebuffers(scImageCount, scFramebuffers);
-    for (uint32_t i = 0; i < scImageCount; i++)
+    raw_glGenFramebuffers(target->imageCount, target->framebuffers);
+    for (uint32_t i = 0; i < target->imageCount; i++)
     {
-        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scFramebuffers[i]);
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->framebuffers[i]);
         raw_glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0);
         GLenum status = raw_glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) LOGE("swapchain FBO %u incomplete: 0x%x", i, status);
@@ -425,6 +452,10 @@ static int createActions(void)
         modifierHand = HAND_RIGHT;
     }
     LOGI("pointer hand: %s", pointerHand == HAND_RIGHT ? "right" : "left");
+
+    snprintf(flag, sizeof(flag), "%s/xr-debug-2pass", data ? data : ".");
+    debugTwoPasses = access(flag, F_OK) == 0;
+    if (debugTwoPasses) LOGI("debug: two render passes, side-by-side screens");
     return 1;
 }
 
@@ -504,8 +535,9 @@ static void pollEvents(void)
     }
 }
 
-static void copyFrameToSwapchain(void)
+static void copyFrameToSwapchain(int pass)
 {
+    XrSwapchain swapchain = passTargets[pass].handle;
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (!XR_CHECK(pxrAcquireSwapchainImage(swapchain, &ai, &index))) return;
@@ -521,7 +553,7 @@ static void copyFrameToSwapchain(void)
         if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);   // copy bytes, don't re-encode
 
         raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);           // the window surface the game drew
-        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scFramebuffers[index]);
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, passTargets[pass].framebuffers[index]);
         raw_glBlitFramebuffer(0, 0, scWidth, scHeight, 0, 0, scWidth, scHeight,
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
@@ -795,11 +827,12 @@ static void updateInput(XrTime time, XrDuration period)
     }
 }
 
-int xrPresentFrame(void)
+int xrFrameBegin(void)
 {
-    if (!xrActive) return 0;
+    if (!xrActive) return 1;
 
     pollEvents();
+    passCount = debugTwoPasses ? 2 : 1;
     if (!sessionRunning)
     {
         SDL_Delay(10);          // headset off / not ready: don't spin
@@ -807,38 +840,98 @@ int xrPresentFrame(void)
     }
 
     XrFrameWaitInfo fwi = {XR_TYPE_FRAME_WAIT_INFO};
-    XrFrameState fs = {XR_TYPE_FRAME_STATE};
-    if (!XR_CHECK(pxrWaitFrame(session, &fwi, &fs))) return 1;
+    frameState.type = XR_TYPE_FRAME_STATE;
+    frameState.next = NULL;
+    if (!XR_CHECK(pxrWaitFrame(session, &fwi, &frameState))) return 1;
     XrFrameBeginInfo fbi = {XR_TYPE_FRAME_BEGIN_INFO};
     if (!XR_CHECK(pxrBeginFrame(session, &fbi))) return 1;
+    inFrame = 1;
+    passesDone = 0;
 
-    updateInput(fs.predictedDisplayTime, fs.predictedDisplayPeriod);
+    updateInput(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod);
+    return passCount;
+}
 
-    XrCompositionLayerQuad quad = {XR_TYPE_COMPOSITION_LAYER_QUAD};
-    const XrCompositionLayerBaseHeader *layers[1];
+void xrPassEnd(int pass)
+{
+    if (!inFrame || !frameState.shouldRender || pass < 0 || pass >= passCount) return;
+    copyFrameToSwapchain(pass);
+    passesDone |= 1u << pass;
+}
+
+static void endFrame(void)
+{
+    XrCompositionLayerQuad quads[XR_MAX_PASSES];
+    const XrCompositionLayerBaseHeader *layers[XR_MAX_PASSES];
     uint32_t layerCount = 0;
-    if (fs.shouldRender)
+
+    for (int pass = 0; pass < passCount; pass++)
     {
-        copyFrameToSwapchain();
-        quad.space = localSpace;
-        quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-        quad.subImage.swapchain = swapchain;
-        quad.subImage.imageRect.extent.width = scWidth;
-        quad.subImage.imageRect.extent.height = scHeight;
-        quad.pose.orientation.w = 1.0f;
-        quad.pose.position.z = -SCREEN_DISTANCE;
-        quad.size.width = SCREEN_WIDTH_M;
-        quad.size.height = SCREEN_HEIGHT_M;
-        layers[layerCount++] = (const XrCompositionLayerBaseHeader *)&quad;
+        if (!(passesDone & (1u << pass))) continue;
+        XrCompositionLayerQuad *quad = &quads[layerCount];
+        memset(quad, 0, sizeof(*quad));
+        quad->type = XR_TYPE_COMPOSITION_LAYER_QUAD;
+        quad->space = localSpace;
+        quad->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        quad->subImage.swapchain = passTargets[pass].handle;
+        quad->subImage.imageRect.extent.width = scWidth;
+        quad->subImage.imageRect.extent.height = scHeight;
+        quad->pose.orientation.w = 1.0f;
+        quad->pose.position.z = -SCREEN_DISTANCE;
+        if (passCount == 1)
+        {
+            quad->size.width = SCREEN_WIDTH_M;
+            quad->size.height = SCREEN_HEIGHT_M;
+        }
+        else
+        {   // debug: passes side by side (input still maps to the single-screen area)
+            quad->size.width = SCREEN_WIDTH_M * 0.65f;
+            quad->size.height = SCREEN_HEIGHT_M * 0.65f;
+            quad->pose.position.x = (pass == 0 ? -0.5f : 0.5f) * SCREEN_WIDTH_M * 0.7f;
+        }
+        layers[layerCount++] = (const XrCompositionLayerBaseHeader *)quad;
     }
 
     XrFrameEndInfo fei = {XR_TYPE_FRAME_END_INFO};
-    fei.displayTime = fs.predictedDisplayTime;
+    fei.displayTime = frameState.predictedDisplayTime;
     fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
     fei.layerCount = layerCount;
     fei.layers = layers;
     XR_CHECK(pxrEndFrame(session, &fei));
+    inFrame = 0;
+}
+
+int xrPresentFrame(int taskFrame)
+{
+    if (!xrActive) return 0;
+
+    if (inFrame)
+    {
+        if (taskFrame)
+        {   // end of rndRenderTask: the final pass is in the window framebuffer
+            xrPassEnd(passCount - 1);
+            endFrame();
+        }
+        return 1;               // a flush in the middle of a frame (e.g. rndClear) shows nothing
+    }
+    if (taskFrame)
+    {
+        return 1;               // the task's frame had no XR frame (session not running)
+    }
+
+    // A flush outside rndRenderTask (rndClear during loading etc.): present it as its own frame.
+    xrFrameBegin();
+    if (inFrame)
+    {
+        xrPassEnd(0);
+        endFrame();
+    }
     return 1;
+}
+
+void xrFrameFinish(void)
+{
+    if (inFrame) endFrame();
 }
 
 #endif

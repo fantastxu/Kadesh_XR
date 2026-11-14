@@ -7,10 +7,17 @@
 // then keeps presenting to its window as before.
 int xrStartup(void);
 
-// Call at the end of each rendered frame, after glFlush. Copies the window framebuffer onto the
-// virtual screen and submits it, and turns controller input into mouse events.
-// Returns non-zero when XR owns presentation (the caller must not swap the window).
-int xrPresentFrame(void);
+// Frame protocol, driven by rndRenderTask (render.c):
+//   n = xrFrameBegin()            wait for / begin the XR frame, update input; n = passes to draw
+//   for each pass < n-1:          draw, then xrPassEnd(pass) copies the window framebuffer
+//   rndFlush -> xrPresentFrame(1) copies the last pass and submits the frame
+//   xrFrameFinish()               submits the frame if the flush was skipped
+// xrPresentFrame(0) is a flush outside the task (rndClear etc.) and presents a frame of its own.
+// Both return non-zero when XR owns presentation (the caller must not swap the window).
+int xrFrameBegin(void);
+void xrPassEnd(int pass);
+int xrPresentFrame(int taskFrame);
+void xrFrameFinish(void);
 
 #endif
 

@@ -94,6 +94,11 @@ typedef void (*renderfunction)(Camera *camera);
 =============================================================================*/
 extern rendercallback rndPreObjectCallback, rndPostObjectCallback;
 extern udword rndFrameCount;
+
+// Multi-pass rendering (phase 4b): the drawing part of rndRenderTask can run several times
+// per frame (e.g. once per eye). Per-frame side effects must only run in pass 0.
+extern sdword rndPassIndex;     // pass being drawn, 0-based
+extern sdword rndPassCount;     // passes this frame
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context
 extern bool8  rndFogOn;
 extern hmatrix rndCameraMatrix;

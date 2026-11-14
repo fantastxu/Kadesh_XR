@@ -5405,7 +5405,11 @@ void mrRegionDraw(regionhandle reg)
     static bool32 mrClearRenderEverything = FALSE;
     sdword index;
 
-    if (singlePlayerGame)
+    // Multi-pass rendering (render.h): this function runs once per pass. Everything that
+    // changes game state (camera input, formation orders, counters) only runs in pass 0.
+    const bool32 firstPass = (rndPassIndex == 0);
+
+    if (singlePlayerGame && firstPass)
     {
         mrFrameCounter++;
     }
@@ -5423,14 +5427,17 @@ void mrRegionDraw(regionhandle reg)
             glEnable(GL_SCISSOR_TEST);
             glScissor(0, NIS_LetterHeight, MAIN_WindowWidth, MAIN_WindowHeight - NIS_LetterHeight * 2);
         }
-        if (mrClearRenderEverything)
+        if (firstPass)
         {
-            mrClearRenderEverything = FALSE;
-            feRenderEverything = FALSE;
-        }
-        if (feRenderEverything)
-        {
-            mrClearRenderEverything = TRUE;
+            if (mrClearRenderEverything)
+            {
+                mrClearRenderEverything = FALSE;
+                feRenderEverything = FALSE;
+            }
+            if (feRenderEverything)
+            {
+                mrClearRenderEverything = TRUE;
+            }
         }
         if (nisTextCardIndex)
         {                                                   //render text cards on a black screen
@@ -5477,7 +5484,10 @@ void mrRegionDraw(regionhandle reg)
     else if (gameIsRunning)
     {
         mrCamera = &(universe.mainCameraCommand.actualcamera);
-        ccControl(&universe.mainCameraCommand);
+        if (firstPass)
+        {
+            ccControl(&universe.mainCameraCommand);
+        }
     }
     else
     {
@@ -5548,7 +5558,7 @@ void mrRegionDraw(regionhandle reg)
         fonthandle oldFont = fontMakeCurrent(mrFormationFont);
         fontPrint(0, 0, colWhite, TypeOfFormationToNiceStr(mrNewFormation));
 
-        if (universe.totaltimeelapsed - mrDrawFormationTime >= MR_FormationDelay)
+        if (firstPass && universe.totaltimeelapsed - mrDrawFormationTime >= MR_FormationDelay)
             mrDrawFormation = FALSE;
         fontMakeCurrent(oldFont);
     }
@@ -5587,13 +5597,13 @@ void mrRegionDraw(regionhandle reg)
 
             fontMakeCurrent(fhSave);
         }
-        else
+        else if (firstPass)
         {
             numPlayerDropped=0;
         }
     }
 
-    if ((mrFormationName != NULL) && (!((tutorial==TUTORIAL_ONLY) && !tutEnable.bFormation)))                            //if changing formations
+    if (firstPass && (mrFormationName != NULL) && (!((tutorial==TUTORIAL_ONLY) && !tutEnable.bFormation)))                            //if changing formations
     {
         //fontPrint(0, 0, colWhite, mrFormationName);
         if (universe.totaltimeelapsed - mrFormationTime >= MR_FormationDelay)
@@ -5653,7 +5663,10 @@ void mrRegionDraw(regionhandle reg)
     }
 
     //compute animating stipple pattern every time mainrgn is drawn
-    pieLineStippleCounter += pieLineStippleSpeed;
+    if (firstPass)
+    {
+        pieLineStippleCounter += pieLineStippleSpeed;
+    }
     shiftBits = ((udword)pieLineStippleCounter) % 16;
     pieStipplePattern = pieLineStipple | ((udword)pieLineStipple << 16);
     if ((sdword)shiftBits < 0)

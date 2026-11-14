@@ -142,6 +142,9 @@ extern bool32 enableMSAA;
 =============================================================================*/
 //this function pointer is what to call to render the main view
 renderfunction rndMainViewRender = rndMainViewRenderFunction;
+sdword rndPassIndex = 0;
+sdword rndPassCount = 1;
+static bool32 rndFlushingFrame = FALSE;  // rndFlush called by rndRenderTask at the end of a frame
 
 #if USE_RND_HINT
 static sdword rndHint = 0;
@@ -2999,11 +3002,14 @@ dontdraw:
                                     lightning* l = (lightning*)ship->lightning[index];
                                     cloudRenderAndUpdateLightning(l, spaceobj->currentLOD);
 
-                                    l->countdown--;
-                                    if (l->countdown == 0)
+                                    if (rndPassIndex == 0)  // lifetime ticks once per frame, not per pass
                                     {
-                                        cloudKillLightning(l);
-                                        ship->lightning[index] = NULL;
+                                        l->countdown--;
+                                        if (l->countdown == 0)
+                                        {
+                                            cloudKillLightning(l);
+                                            ship->lightning[index] = NULL;
+                                        }
                                     }
                                 }
                             }
@@ -3824,6 +3830,7 @@ void rndDrawScissorBars(bool32 scissorEnabled)
 DEFINE_TASK(rndRenderTask)
 {
     static sdword index;
+    static sdword rndRenderPass;
 #ifdef PROFILE_TIMERS
     static sdword y;
 #endif
@@ -3868,175 +3875,214 @@ DEFINE_TASK(rndRenderTask)
             }
         }
 #endif
-        glColor3ub(colRed(RND_StarColor), colGreen(RND_StarColor), colBlue(RND_StarColor));
-        if (lmActive)
+        // Multi-pass (phase 4b): the drawing below may run several times per frame, e.g. once
+        // per eye. Per-frame side effects only run in pass 0 (or the final pass). XR picks the
+        // pass count and copies each pass's framebuffer to its own target.
+#ifdef HW_ENABLE_XR
+        rndPassCount = xrFrameBegin();
+#else
+        rndPassCount = 1;
+#endif
+        for (rndRenderPass = 0; rndRenderPass < rndPassCount; rndRenderPass++)
         {
-            rndClearToBlack();
-            glClear(GL_DEPTH_BUFFER_BIT);
-        }
-        else
-        {
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); //clear the buffers
-        }
-
-        rndScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);   //can we do scissoring?
-        primErrorMessagePrint();
-        //default rendering scheme is primitives on. any
-        //functions which want it off should set it back on when done
-        regFunctionsDraw();                                 //render all regions
-        primErrorMessagePrint();
-        rndFrameCount++;                                    //update frame count
-        //draw partial scissor window, if applicable
-        if (nisScissorFade != 0.0f || (nisFullyScissored && !rndScissorEnabled))
-        {
-            rndDrawScissorBars(rndScissorEnabled);
-        }
-        glDisable(GL_SCISSOR_TEST);                         //in case the scene was rendered with scissoring, turn it off properly.
-
-
-        /* need to update audio event layer */
-        soundEventUpdate();
-
-        //draw the subtitle text.  It's done here because it has to draw over everything
-        for (index = 0; index < SUB_NumberRegions; index++)
-        {
-            if ((!tutPointersDrawnThisFrame) && index == STR_LetterboxBar)
-            {                                           //if this is the subtitle region
-                tutDrawTextPointers(&subRegion[STR_LetterboxBar].rect);//draw any active pointers there may be
-            }
-            if (subRegion[index].bEnabled && subRegion[index].cardIndex > 0)
+            const sdword pass = rndRenderPass;
+            rndPassIndex = pass;
+            if (pass > 0)
             {
-                if (index == STR_NIS)
+                tutPointersDrawnThisFrame = FALSE;
+            }
+            glColor3ub(colRed(RND_StarColor), colGreen(RND_StarColor), colBlue(RND_StarColor));
+            if (lmActive)
+            {
+                rndClearToBlack();
+                glClear(GL_DEPTH_BUFFER_BIT);
+            }
+            else
+            {
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); //clear the buffers
+            }
+
+            rndScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);   //can we do scissoring?
+            primErrorMessagePrint();
+            //default rendering scheme is primitives on. any
+            //functions which want it off should set it back on when done
+            regFunctionsDraw();                                 //render all regions
+            primErrorMessagePrint();
+            if (pass == 0)
+            {
+                rndFrameCount++;                                //update frame count
+            }
+            //draw partial scissor window, if applicable
+            if (nisScissorFade != 0.0f || (nisFullyScissored && !rndScissorEnabled))
+            {
+                rndDrawScissorBars(rndScissorEnabled);
+            }
+            glDisable(GL_SCISSOR_TEST);                         //in case the scene was rendered with scissoring, turn it off properly.
+
+
+            /* need to update audio event layer */
+            if (pass == 0)
+            {
+                soundEventUpdate();
+            }
+
+            //draw the subtitle text.  It's done here because it has to draw over everything
+            for (index = 0; index < SUB_NumberRegions; index++)
+            {
+                if ((!tutPointersDrawnThisFrame) && index == STR_LetterboxBar)
+                {                                           //if this is the subtitle region
+                    tutDrawTextPointers(&subRegion[STR_LetterboxBar].rect);//draw any active pointers there may be
+                }
+                if (subRegion[index].bEnabled && subRegion[index].cardIndex > 0)
                 {
-                    subTimeElapsed = &thisNisPlaying->timeElapsed;
+                    if (index == STR_NIS)
+                    {
+                        subTimeElapsed = &thisNisPlaying->timeElapsed;
+                    }
+                    else
+                    {
+                        subTimeElapsed = &universe.totaltimeelapsed;
+                    }
+                    subTitlesDraw(&subRegion[index]);
                 }
-                else
-                {
-                    subTimeElapsed = &universe.totaltimeelapsed;
-                }
-                subTitlesDraw(&subRegion[index]);
             }
-        }
 
-        rndDrawOnScreenSyncStatus();        // always print sync status, even in HW_BUILD_FOR_DISTRIBUTION mode
+            rndDrawOnScreenSyncStatus();        // always print sync status, even in HW_BUILD_FOR_DISTRIBUTION mode
 
-#if RND_VERBOSE_LEVEL >= 1
-        rndDrawOnScreenDebugInfo();                         //draw a bunch of debugging crapola
-#endif
-#ifdef PROFILE_TIMERS
-        y = 300;
-        if (rndDisplayCollStats) profTimerStatsPrint(&y);        // compiled out automatically if PROFILE_TIMERS not defined
-#endif
+    #if RND_VERBOSE_LEVEL >= 1
+            rndDrawOnScreenDebugInfo();                         //draw a bunch of debugging crapola
+    #endif
+    #ifdef PROFILE_TIMERS
+            y = 300;
+            if (rndDisplayCollStats) profTimerStatsPrint(&y);        // compiled out automatically if PROFILE_TIMERS not defined
+    #endif
 
-        // Automatic screenshot generation for render debugging
-        if (debugScreenshots) {
-            mouseCursorHide();
+            // Automatic screenshot generation for render debugging
+            if (debugScreenshots && pass == rndPassCount - 1) {
+                mouseCursorHide();
             
-            char screenshotName[64];
-            static MissionEnum screenshotMission = 0;
-            static sdword screenshotTimer = 0;
+                char screenshotName[64];
+                static MissionEnum screenshotMission = 0;
+                static sdword screenshotTimer = 0;
 
-            // Reset the screenshot timer if we've changed missions
-            if (screenshotMission != spGetCurrentMission()) {
-                screenshotTimer = 128 * UNIVERSE_UPDATE_RATE_FACTOR;
-                screenshotMission = spGetCurrentMission();
-            }
-
-            // Take a screenshot every 112 universe ticks
-            if (universe.univUpdateCounter >= screenshotTimer) {
-                printf("debugScreenshots univUpdateCounter: %d\n", universe.univUpdateCounter);
-                screenshotTimer += 112 * UNIVERSE_UPDATE_RATE_FACTOR;
-                sprintf(screenshotName, "golden-%02d-%05d.jpg", spGetCurrentMission(),
-                        universe.univUpdateCounter / UNIVERSE_UPDATE_RATE_FACTOR);
-                ssTakeScreenshot(screenshotName);
-            }
-
-            // We can't hyperspace early while a NIS is playing - abort any playing NIS
-            if (universe.univUpdateCounter > 800 * UNIVERSE_UPDATE_RATE_FACTOR) {
-                if (thisNisPlaying) {
-                    printf("debugScreenshots nisGoToEnd()\n");
-                    nisGoToEnd(thisNisPlaying);
+                // Reset the screenshot timer if we've changed missions
+                if (screenshotMission != spGetCurrentMission()) {
+                    screenshotTimer = 128 * UNIVERSE_UPDATE_RATE_FACTOR;
+                    screenshotMission = spGetCurrentMission();
                 }
-            }
+
+                // Take a screenshot every 112 universe ticks
+                if (universe.univUpdateCounter >= screenshotTimer) {
+                    printf("debugScreenshots univUpdateCounter: %d\n", universe.univUpdateCounter);
+                    screenshotTimer += 112 * UNIVERSE_UPDATE_RATE_FACTOR;
+                    sprintf(screenshotName, "golden-%02d-%05d.jpg", spGetCurrentMission(),
+                            universe.univUpdateCounter / UNIVERSE_UPDATE_RATE_FACTOR);
+                    ssTakeScreenshot(screenshotName);
+                }
+
+                // We can't hyperspace early while a NIS is playing - abort any playing NIS
+                if (universe.univUpdateCounter > 800 * UNIVERSE_UPDATE_RATE_FACTOR) {
+                    if (thisNisPlaying) {
+                        printf("debugScreenshots nisGoToEnd()\n");
+                        nisGoToEnd(thisNisPlaying);
+                    }
+                }
             
-            // Enough screenshots taken for current mission
-            if (universe.univUpdateCounter > 816 * UNIVERSE_UPDATE_RATE_FACTOR) {
-                // Exit game if this is last mission
-                if (spGetCurrentMission() == MISSION_16_HIIGARA) {
-                    utyGameQuit(NULL, NULL);    
-                }
+                // Enough screenshots taken for current mission
+                if (universe.univUpdateCounter > 816 * UNIVERSE_UPDATE_RATE_FACTOR) {
+                    // Exit game if this is last mission
+                    if (spGetCurrentMission() == MISSION_16_HIIGARA) {
+                        utyGameQuit(NULL, NULL);    
+                    }
 
-                // Engage docking and hyperspace routine to jump to next mission
-                if (singlePlayerGameInfo.hyperspaceState == NO_HYPERSPACE) {
-                    printf("debugScreenshots singlePlayerNextLevel()\n");
-                    hyperspaceOverride = TRUE;
-                    singlePlayerNextLevel();
+                    // Engage docking and hyperspace routine to jump to next mission
+                    if (singlePlayerGameInfo.hyperspaceState == NO_HYPERSPACE) {
+                        printf("debugScreenshots singlePlayerNextLevel()\n");
+                        hyperspaceOverride = TRUE;
+                        singlePlayerNextLevel();
+                    }
                 }
-            }
             
-            // Keep pressing spacebar to press the quick dock button
-            // Sometimes needs multiple presses to work
-            if (universe.univUpdateCounter > 832 * UNIVERSE_UPDATE_RATE_FACTOR) {
-                if ((universe.univUpdateCounter % (16 * UNIVERSE_UPDATE_RATE_FACTOR) == 0) &&
-                    (singlePlayerGameInfo.hyperspaceState == HYPERSPACE_WAITINGROLLCALL)) {
-                    printf("debugScreenshots keyPressDown()\n");
-                    keyPressDown(SDL_SCANCODE_SPACE);
+                // Keep pressing spacebar to press the quick dock button
+                // Sometimes needs multiple presses to work
+                if (universe.univUpdateCounter > 832 * UNIVERSE_UPDATE_RATE_FACTOR) {
+                    if ((universe.univUpdateCounter % (16 * UNIVERSE_UPDATE_RATE_FACTOR) == 0) &&
+                        (singlePlayerGameInfo.hyperspaceState == HYPERSPACE_WAITINGROLLCALL)) {
+                        printf("debugScreenshots keyPressDown()\n");
+                        keyPressDown(SDL_SCANCODE_SPACE);
+                    }
                 }
             }
-        }
 
-        // set the cursor type, reset the variables then draw the mouse cursor
-        mouseSelectCursorSetting();
-        mouseSetCursorSetting();
+            // set the cursor type, reset the variables then draw the mouse cursor
+            if (pass == 0)
+            {
+                mouseSelectCursorSetting();
+                mouseSetCursorSetting();
+            }
         
-        mouseDraw();                                        //draw mouse atop everything
+            mouseDraw();                                        //draw mouse atop everything
 
-        if (universePause || !gameIsRunning) {
-            fontMakeCurrent(selGroupFont2);
-            char buildVersion[] = HOMEWORLD_BUILD_VERSION;
-            sdword x = MAIN_WindowWidth - fontWidthN(buildVersion, sizeof(buildVersion)) - 2;
-            sdword y = MAIN_WindowHeight - fontHeight(" ") - 2;
-            fontPrint(x, y, colWhite, buildVersion);
-            x -= fontWidthN(networkVersion, MAX_NETWORKVERSION_STRING_LEN) + 6;
-            fontPrint(x, y, colWhite, networkVersion);
-        }
+            if (universePause || !gameIsRunning) {
+                fontMakeCurrent(selGroupFont2);
+                char buildVersion[] = HOMEWORLD_BUILD_VERSION;
+                sdword x = MAIN_WindowWidth - fontWidthN(buildVersion, sizeof(buildVersion)) - 2;
+                sdword y = MAIN_WindowHeight - fontHeight(" ") - 2;
+                fontPrint(x, y, colWhite, buildVersion);
+                x -= fontWidthN(networkVersion, MAX_NETWORKVERSION_STRING_LEN) + 6;
+                fontPrint(x, y, colWhite, networkVersion);
+            }
 
-        //take a screenshot or sequence thereof
-        if (keyIsStuck(SS_SCREENSHOT_KEY)
-#ifdef __APPLE__
-        ||  keyIsStuck(SS_SCREENSHOT_KEY_2)
-        ||  keyIsStuck(SS_SCREENSHOT_KEY_3)
+            //take a screenshot or sequence thereof
+            if (pass != rndPassCount - 1)
+            {
+                ;   // only from the final pass
+            }
+            else if (keyIsStuck(SS_SCREENSHOT_KEY)
+    #ifdef __APPLE__
+            ||  keyIsStuck(SS_SCREENSHOT_KEY_2)
+            ||  keyIsStuck(SS_SCREENSHOT_KEY_3)
+    #endif
+                )
+            {
+                rndTakeScreenshot = TRUE;
+
+                keyClearSticky(SS_SCREENSHOT_KEY);
+    #ifdef __APPLE__
+                keyClearSticky(SS_SCREENSHOT_KEY_2);
+                keyClearSticky(SS_SCREENSHOT_KEY_3);
+    #endif
+            }
+            else if (keyIsStuck(PAUSEKEY))
+            {
+                keyClearSticky(PAUSEKEY);
+            }
+
+            if (rndTakeScreenshot && pass == rndPassCount - 1)
+            {
+                rndTakeScreenshot = FALSE;
+                ssTakeScreenshot(NULL);
+            }
+
+            if (rndFillCounter)
+            {
+                static rectangle r;
+                r.x0 = 0;
+                r.y0 = 0;
+                r.x1 = MAIN_WindowWidth - 1;
+                r.y1 = MAIN_WindowHeight - 1;
+                primRectSolid2(&r, rndFillColour);
+                if (pass == rndPassCount - 1)
+                {
+                    rndFillCounter--;
+                }
+            }
+#ifdef HW_ENABLE_XR
+            if (pass < rndPassCount - 1)
+            {
+                xrPassEnd(pass);
+            }
 #endif
-            )
-        {
-            rndTakeScreenshot = TRUE;
-
-            keyClearSticky(SS_SCREENSHOT_KEY);
-#ifdef __APPLE__
-            keyClearSticky(SS_SCREENSHOT_KEY_2);
-            keyClearSticky(SS_SCREENSHOT_KEY_3);
-#endif
-        }
-        else if (keyIsStuck(PAUSEKEY))
-        {
-            keyClearSticky(PAUSEKEY);
-        }
-
-        if (rndTakeScreenshot)
-        {
-            rndTakeScreenshot = FALSE;
-            ssTakeScreenshot(NULL);
-        }
-
-        if (rndFillCounter)
-        {
-            static rectangle r;
-            r.x0 = 0;
-            r.y0 = 0;
-            r.x1 = MAIN_WindowWidth - 1;
-            r.y1 = MAIN_WindowHeight - 1;
-            primRectSolid2(&r, rndFillColour);
-            rndFillCounter--;
         }
 #if 0
 #if defined (HW_GAME_DEMO)
@@ -4074,12 +4120,18 @@ DEFINE_TASK(rndRenderTask)
             }
             else if (!feDontFlush)
             {
+                rndFlushingFrame = TRUE;
                 rndFlush();
+                rndFlushingFrame = FALSE;
             }
             feDontFlush = FALSE;
         }
         primErrorMessagePrint();
 afterTheSwap:
+#ifdef HW_ENABLE_XR
+        xrFrameFinish();    // ends the XR frame if the flush above was skipped
+#endif
+        rndPassIndex = 0;
 
 #if RND_GL_STATE_DEBUG
         rndGLStateSaving = FALSE;                           //done saving the file for now
@@ -4693,7 +4745,7 @@ void rndFlush(void)
     glFlush();
     primErrorMessagePrint();
 #ifdef HW_ENABLE_XR
-    if (xrPresentFrame())
+    if (xrPresentFrame(rndFlushingFrame))
     {
         return;     // the frame went to the headset; the window surface is never shown
     }
