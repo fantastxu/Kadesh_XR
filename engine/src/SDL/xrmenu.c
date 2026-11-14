@@ -1,0 +1,139 @@
+/*=============================================================================
+    XRMENU.C: XR settings menu, drawn on the virtual screen with the game's own
+    2D primitives and font (English only: the game font has no CJK glyphs).
+    Opened and driven from xr.c (long-press the menu button, aim + trigger).
+=============================================================================*/
+
+#ifdef HW_ENABLE_XR
+
+#include "xrmenu.h"
+
+#include "Color.h"
+#include "font.h"
+#include "main.h"
+#include "mouse.h"
+#include "prim2d.h"
+
+extern fonthandle ghDefaultFont;
+
+#define PANEL_WIDTH   760
+#define PANEL_PAD     20
+#define ROW_GAP       8
+
+#define COL_PANEL     colRGBA(0, 0, 0, 225)
+#define COL_BORDER    colRGB(255, 170, 0)
+#define COL_TITLE     colRGB(255, 200, 60)
+#define COL_NAME      colRGB(255, 255, 255)
+#define COL_DESC      colRGB(150, 170, 200)
+#define COL_SELECTED  colRGBA(40, 80, 170, 230)
+#define COL_HOVER     colRGB(255, 255, 255)
+#define COL_HINT      colRGB(130, 130, 130)
+
+typedef struct
+{
+    rectangle panel;
+    sdword titleY;
+    rectangle rows[8];
+    rectangle closeButton;
+    sdword hintY;
+    sdword lineHeight;
+} MenuLayout;
+
+static void layoutMenu(MenuLayout *l)
+{
+    sdword count = xrScalePresetCount();
+    sdword lh = fontHeight(" ");
+    sdword rowHeight = lh * 2 + 12;
+    sdword height = PANEL_PAD + lh + 16                      // title
+                  + count * (rowHeight + ROW_GAP)
+                  + 8 + lh + 16                              // close button
+                  + 8 + lh + PANEL_PAD;                      // hint
+    sdword x0 = (MAIN_WindowWidth - PANEL_WIDTH) / 2;
+    sdword y = (MAIN_WindowHeight - height) / 2;
+    sdword i;
+
+    l->lineHeight = lh;
+    l->panel.x0 = x0;
+    l->panel.y0 = y;
+    l->panel.x1 = x0 + PANEL_WIDTH;
+    l->panel.y1 = y + height;
+
+    y += PANEL_PAD;
+    l->titleY = y;
+    y += lh + 16;
+    for (i = 0; i < count && i < 8; i++)
+    {
+        l->rows[i].x0 = x0 + PANEL_PAD;
+        l->rows[i].x1 = x0 + PANEL_WIDTH - PANEL_PAD;
+        l->rows[i].y0 = y;
+        l->rows[i].y1 = y + rowHeight;
+        y += rowHeight + ROW_GAP;
+    }
+    y += 8;
+    l->closeButton.x0 = x0 + PANEL_WIDTH / 2 - 90;
+    l->closeButton.x1 = x0 + PANEL_WIDTH / 2 + 90;
+    l->closeButton.y0 = y;
+    l->closeButton.y1 = y + lh + 16;
+    y += lh + 16 + 8;
+    l->hintY = y;
+}
+
+// The layout as last drawn: clicks are tested against exactly what the player sees, at the
+// game's own cursor position (the same one the hover highlight uses).
+static MenuLayout drawnLayout;
+static bool32 drawnLayoutValid = FALSE;
+
+static bool32 inRect(const rectangle *r, sdword x, sdword y)
+{
+    return x >= r->x0 && x < r->x1 && y >= r->y0 && y < r->y1;
+}
+
+int xrMenuHitTest(int x, int y)
+{
+    const MenuLayout *l = &drawnLayout;
+    sdword i, count = xrScalePresetCount();
+    if (!drawnLayoutValid) return XRMENU_HIT_NONE;
+    x = mouseCursorX();
+    y = mouseCursorY();
+
+    for (i = 0; i < count && i < 8; i++)
+    {
+        if (inRect(&l->rows[i], x, y)) return i;
+    }
+    if (inRect(&l->closeButton, x, y)) return XRMENU_HIT_CLOSE;
+    return XRMENU_HIT_NONE;
+}
+
+void xrMenuDraw(void)
+{
+    MenuLayout l;
+    fonthandle old = fontMakeCurrent(ghDefaultFont);
+    sdword i, count = xrScalePresetCount(), current = xrScalePresetCurrent();
+    sdword mx = mouseCursorX(), my = mouseCursorY();
+
+    layoutMenu(&l);
+    drawnLayout = l;
+    drawnLayoutValid = TRUE;
+    primRectTranslucent2(&l.panel, COL_PANEL);
+    primRectOutline2(&l.panel, 2, COL_BORDER);
+    fontPrint(l.panel.x0 + PANEL_PAD, l.titleY, COL_TITLE, "XR SETTINGS - WORLD SCALE");
+
+    for (i = 0; i < count && i < 8; i++)
+    {
+        rectangle *r = &l.rows[i];
+        if (i == current) primRectTranslucent2(r, COL_SELECTED);
+        if (inRect(r, mx, my)) primRectOutline2(r, 1, COL_HOVER);
+        fontPrint(r->x0 + 10, r->y0 + 4, COL_NAME, (char *)xrScalePresetName(i));
+        fontPrint(r->x0 + 10, r->y0 + 8 + l.lineHeight, COL_DESC, (char *)xrScalePresetDescription(i));
+    }
+
+    primRectOutline2(&l.closeButton, inRect(&l.closeButton, mx, my) ? 2 : 1,
+                     inRect(&l.closeButton, mx, my) ? COL_HOVER : COL_BORDER);
+    fontPrintCentreCentreRectangle(&l.closeButton, COL_NAME, "CLOSE");
+    fontPrint(l.panel.x0 + PANEL_PAD, l.hintY, COL_HINT,
+              "Trigger: choose.  B or hold MENU: close.  Game is paused while open.");
+
+    fontMakeCurrent(old);
+}
+
+#endif

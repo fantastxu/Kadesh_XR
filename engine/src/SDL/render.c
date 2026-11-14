@@ -82,6 +82,7 @@
 #endif
 #ifdef HW_ENABLE_XR
 #include "xr.h"
+#include "xrmenu.h"
 #endif
 
 #if defined _MSC_VER
@@ -1365,9 +1366,8 @@ static real64 rndNear(real64 in)
     asymmetric frustum instead of the game's field of view, and the eye's pose (relative to
     where the head was when the session started) in front of the game camera's view.
 ----------------------------------------------------------------------------*/
-// The camera's focus point appears this far ahead of the player: the scene is scaled so
-// that one metre of head movement covers 1/RND_XR_FOCUS_DISTANCE_M of the camera distance.
-#define RND_XR_FOCUS_DISTANCE_M     2.0f
+// World scale comes from the XR menu (xrUnitsPerMetre), by default the camera's focus point
+// 5 m ahead of the player.
 #define RND_XR_MIN_CAMERA_DISTANCE  50.0f
 
 static void rndPerspective(GLfloat fovy, GLfloat aspect, GLfloat zNear, GLfloat zFar)
@@ -1398,7 +1398,7 @@ static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
         vecSub(d, camera->eyeposition, camera->lookatpoint);
         dist = fsqrt(vecMagnitudeSquared(d));
         if (dist < RND_XR_MIN_CAMERA_DISTANCE) dist = RND_XR_MIN_CAMERA_DISTANCE;
-        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : dist / RND_XR_FOCUS_DISTANCE_M, m);
+        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : xrUnitsPerMetre(dist), m);
         glMultMatrixf(m);
     }
 #endif
@@ -4118,6 +4118,12 @@ DEFINE_TASK(rndRenderTask)
                 mouseSetCursorSetting();
             }
         
+#ifdef HW_ENABLE_XR
+            if (xrMenuIsOpen())
+            {
+                xrMenuDraw();                                   //XR settings, under the cursor
+            }
+#endif
             mouseDraw();                                        //draw mouse atop everything
 
             if (universePause || !gameIsRunning) {

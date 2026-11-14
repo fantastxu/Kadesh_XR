@@ -16,11 +16,13 @@
 #ifdef HW_ENABLE_XR
 
 #include "xr.h"
+#include "xrmenu.h"
 
 #include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -189,6 +191,9 @@ static int gameKeyTapFrames[K_COUNT];
 static int leftButtonDown, rightButtonDown;
 static int pointerTrigger, pointerGrip, modifierTrigger, modifierGrip;  // with hysteresis
 static int flickArmed = 1;
+static int menuButtonDown, menuLongPressDone;     // long press = XR menu, short press = P
+static Uint32 menuButtonDownTicks;
+#define MENU_LONG_PRESS_MS 600
 static int cursorX = -1, cursorY = -1;
 static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
@@ -217,6 +222,100 @@ static XrPath path(const char *s)
     XR_CHECK(pxrStringToPath(instance, s, &p));
     return p;
 }
+
+/*-----------------------------------------------------------------------------
+    World scale presets (XR menu). "Focus" presets keep the camera's focus point a
+    fixed distance ahead, so zooming scales the model; "fixed" presets keep game
+    units per metre constant, so zooming moves the player.
+-----------------------------------------------------------------------------*/
+typedef struct
+{
+    const char *name;
+    const char *description;
+    float focusMetres;          // > 0: units per metre = camera distance / focusMetres
+    float unitsPerMetre;        // otherwise this
+} ScalePreset;
+
+static const ScalePreset scalePresets[] = {
+    {"DESK 1 M",     "Focus 1 m ahead. Small model within reach, strongest depth.", 1.0f, 0.0f},
+    {"DESK 2 M",     "Focus 2 m ahead. Tabletop model.",                           2.0f, 0.0f},
+    {"TABLE 5 M",    "Focus 5 m ahead. Large war table (default).",                5.0f, 0.0f},
+    {"FIXED 1:1000", "1 m = 1000 units. Zooming flies you in and out.",            0.0f, 1000.0f},
+    {"REAL SCALE",   "1 m = 1 unit. Ships at true size; little depth when far.",   0.0f, 1.0f},
+};
+#define SCALE_PRESET_COUNT ((int)(sizeof(scalePresets) / sizeof(scalePresets[0])))
+#define SCALE_DEFAULT 2      // TABLE 5 M: the user's pick (2026-11-14)
+#define SCALE_BLEND_MS 500
+
+static int scalePreset = SCALE_DEFAULT, scalePresetFrom = SCALE_DEFAULT;
+static Uint32 scaleChangeTicks;
+static char settingsPath[1024];
+
+// The XR menu pauses the game while open.
+typedef unsigned int bool32_t;      // the game's bool32 (Types.h)
+extern bool32_t universePause, gameIsRunning;
+static int menuOpen, menuPausedGame;
+
+static float presetUnitsPerMetre(int preset, float cameraDistance)
+{
+    const ScalePreset *p = &scalePresets[preset];
+    return p->focusMetres > 0.0f ? cameraDistance / p->focusMetres : p->unitsPerMetre;
+}
+
+float xrUnitsPerMetre(float cameraDistance)
+{
+    float to = presetUnitsPerMetre(scalePreset, cameraDistance);
+    Uint32 elapsed = SDL_GetTicks() - scaleChangeTicks;
+    if (scalePresetFrom == scalePreset || elapsed >= SCALE_BLEND_MS) return to;
+    // blend in log space: the presets differ by orders of magnitude
+    float from = presetUnitsPerMetre(scalePresetFrom, cameraDistance);
+    float t = (float)elapsed / SCALE_BLEND_MS;
+    t = t * t * (3.0f - 2.0f * t);
+    return expf(logf(from) + (logf(to) - logf(from)) * t);
+}
+
+static void loadSettings(void)
+{
+    const char *data = getenv("HW_Data");
+    snprintf(settingsPath, sizeof(settingsPath), "%s/xr-settings.cfg", data ? data : ".");
+    FILE *f = fopen(settingsPath, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof(line), f))
+    {
+        int v;
+        if (sscanf(line, "scale=%d", &v) == 1 && v >= 0 && v < SCALE_PRESET_COUNT)
+        {
+            scalePreset = scalePresetFrom = v;
+        }
+    }
+    fclose(f);
+    LOGI("settings: scale preset %d (%s)", scalePreset, scalePresets[scalePreset].name);
+}
+
+static void saveSettings(void)
+{
+    FILE *f = fopen(settingsPath, "w");
+    if (!f) { LOGE("can't write %s", settingsPath); return; }
+    fprintf(f, "scale=%d\n", scalePreset);
+    fclose(f);
+}
+
+static void setScalePreset(int preset)
+{
+    if (preset == scalePreset) return;
+    scalePresetFrom = scalePreset;
+    scalePreset = preset;
+    scaleChangeTicks = SDL_GetTicks();
+    saveSettings();
+    LOGI("scale preset %d (%s)", preset, scalePresets[preset].name);
+}
+
+int xrMenuIsOpen(void) { return menuOpen; }
+int xrScalePresetCount(void) { return SCALE_PRESET_COUNT; }
+int xrScalePresetCurrent(void) { return scalePreset; }
+const char *xrScalePresetName(int i) { return scalePresets[i].name; }
+const char *xrScalePresetDescription(int i) { return scalePresets[i].description; }
 
 /*-----------------------------------------------------------------------------
     Startup
@@ -528,6 +627,8 @@ static int createActions(void)
     snprintf(flag, sizeof(flag), "%s/xr-stereo", data ? data : ".");
     stereoMode = access(flag, F_OK) == 0;
     if (stereoMode) LOGI("stereo mode: 3D view per eye, screen below");
+
+    loadSettings();
     return 1;
 }
 
@@ -814,6 +915,44 @@ static int aimAtScreen(int hand, XrTime time, int *px, int *py)
     return 1;
 }
 
+// XR menu open/close. Opening releases everything the game holds and pauses it; closing
+// swallows the trigger / B press that closed it, so it doesn't reach the game.
+static int menuTriggerDown, menuBackDown, swallowTrigger, swallowSecondary;
+
+static void setMenuOpen(int open)
+{
+    if (open == menuOpen) return;
+    menuOpen = open;
+    if (open)
+    {
+        releaseAll();
+        menuTriggerDown = menuBackDown = 1;     // a press already held doesn't count
+        menuPausedGame = gameIsRunning && !universePause;
+        if (menuPausedGame) universePause = 1;
+    }
+    else
+    {
+        if (menuPausedGame) universePause = 0;
+        menuPausedGame = 0;
+        swallowTrigger = swallowSecondary = 1;
+    }
+    LOGI("XR menu %s", open ? "open" : "closed");
+}
+
+static void updateMenuInput(const HandInput *p)
+{
+    int trigger = analogPressed(p->trigger, menuTriggerDown);
+    if (trigger && !menuTriggerDown && cursorX >= 0)
+    {
+        int hit = xrMenuHitTest(cursorX, cursorY);
+        if (hit >= 0) setScalePreset(hit);
+        else if (hit == XRMENU_HIT_CLOSE) setMenuOpen(0);
+    }
+    menuTriggerDown = trigger;
+    if (p->secondary && !menuBackDown) setMenuOpen(0);
+    menuBackDown = p->secondary;
+}
+
 static void updateInput(XrTime time, XrDuration period)
 {
     if (sessionState != XR_SESSION_STATE_FOCUSED)
@@ -844,6 +983,47 @@ static void updateInput(XrTime time, XrDuration period)
         cursorY = y;
         SDL_WarpMouseInWindow(NULL, x, y);
     }
+
+    // Menu button (either hand; only the left controller has one): short press = P (pause),
+    // long press = XR menu.
+    int menuPressed = m.menu || p.menu;
+    if (menuPressed && !menuButtonDown)
+    {
+        menuButtonDown = 1;
+        menuLongPressDone = 0;
+        menuButtonDownTicks = SDL_GetTicks();
+    }
+    else if (menuPressed && !menuLongPressDone && SDL_GetTicks() - menuButtonDownTicks >= MENU_LONG_PRESS_MS)
+    {
+        menuLongPressDone = 1;
+        setMenuOpen(!menuOpen);
+    }
+    else if (!menuPressed && menuButtonDown)
+    {
+        menuButtonDown = 0;
+        if (!menuLongPressDone)
+        {
+            if (menuOpen) setMenuOpen(0);
+            else tapGameKey(K_P);
+        }
+    }
+    if (menuOpen)
+    {
+        updateMenuInput(&p);
+        return;
+    }
+    // A trigger / B press that closed the menu stays out of the game until released.
+    if (swallowTrigger)
+    {
+        if (p.trigger < 0.45f) swallowTrigger = 0;
+        else p.trigger = 0.0f;
+    }
+    if (swallowSecondary)
+    {
+        if (!p.secondary) swallowSecondary = 0;
+        else p.secondary = 0;
+    }
+
     pointerTrigger = analogPressed(p.trigger, pointerTrigger);
     pointerGrip = analogPressed(p.grip, pointerGrip);
     if (cursorX >= 0)
@@ -876,7 +1056,6 @@ static void updateInput(XrTime time, XrDuration period)
     holdGameKey(K_ALT, m.primary);
     holdGameKey(K_Z, m.secondary);
     holdGameKey(K_SPACE, m.stickClick);  // sensors manager
-    holdGameKey(K_P, m.menu || p.menu);  // pause (only the left controller has a menu button)
 
     // Zoom: push forward to zoom in. camJoyZoom > 0 zooms out (multiplier 1 + 0.2 * v).
     float mz = deadzone(m.stick.y);

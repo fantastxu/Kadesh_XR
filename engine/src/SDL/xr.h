@@ -29,6 +29,9 @@ void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 void xrEyeViewport(int *w, int *h);
 void xrEyeFrustum(int eye, float tangents[4]);
 void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16]);
+// World scale (XR menu preset): game units per metre of head movement, for a camera this far
+// from its focus point. Blends smoothly for half a second after a change.
+float xrUnitsPerMetre(float cameraDistance);
 
 #endif
 
