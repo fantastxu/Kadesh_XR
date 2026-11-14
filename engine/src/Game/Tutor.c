@@ -530,6 +530,8 @@ void tutInitTutorial(char *dirfile, char *levelfile)
     switch(tutorial)
     {
     case 1:
+        // savegames record the current mission to pick the KAS function table on load
+        spSetCurrentMission(MISSION_TUTORIAL);
         kasMissionStart("tutorial1", Init_Tutorial1, Watch_Tutorial1);
         break;
     }

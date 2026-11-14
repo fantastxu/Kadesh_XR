@@ -360,7 +360,14 @@ void spResetMissionSequenceToBeginning(void)
 void spSetCurrentMission(MissionEnum mission)
 {
     singlePlayerGameInfo.currentMission = mission;
-    
+
+    // the tutorial isn't part of the campaign sequence
+    if (mission == MISSION_TUTORIAL)
+    {
+        singlePlayerCurrentMissionIndex = 0;
+        return;
+    }
+
     singlePlayerCurrentMissionIndex
         = convertMissionToSequenceIndex(mission);
 }
