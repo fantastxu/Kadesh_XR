@@ -1,0 +1,32 @@
+# Reference repos and regenerable deps (see CLAUDE.md)
+/Hiigara/
+/TenhauserGate/
+/android-deps/
+/deps/
+
+# Build outputs
+build-*/
+/engine/build/
+*.apk
+*.aab
+*.so
+
+# Gradle / Android Studio
+.gradle/
+/android/apk/build/
+/android/apk/app/build/
+/android/apk/app/libs/
+/android/apk/local.properties
+/android/apk/.idea/
+*.iml
+
+# Machine-specific paths
+/android/cross/local-paths.ini
+
+# Game data (copyrighted, never commit)
+*.big
+*.vce
+*.wxd
+/data/
+
+.DS_Store
