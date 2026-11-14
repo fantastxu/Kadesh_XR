@@ -91,6 +91,6 @@ scripts/build-android.sh --install  # also adb install, launch, and follow logca
 
 ## Status
 
-- Done: Mac playable (phase 0); Quest 2D panel (phase 1); gl4es on ES 3 (phase 3A); immersive OpenXR virtual screen with aim-ray cursor and trigger click (phase 4a core).
-- Not yet: full controller mapping (proposal in `Docs/controller-mapping.md`, awaiting review), hand tracking, broader in-mission rendering checks, blue instead of black menu background, UI drawn 1024x768 in the middle of the 1280x960 surface, debug-assert build under GLES.
+- Done: Mac playable (phase 0); Quest 2D panel (phase 1); gl4es on ES 3 (phase 3A); immersive OpenXR virtual screen with full controller mapping; the whole tutorial is playable with controllers only (phase 4a, M4a).
+- Not yet: radial menu for rare commands, in-game handedness option, hand tracking, screen placement/recenter, broader in-mission rendering checks, blue instead of black menu background, UI drawn 1024x768 in the middle of the 1280x960 surface, debug-assert build under GLES.
 - Later: GLES3 renderer, then OpenXR stereo, then RTS interaction design for VR.
