@@ -1375,9 +1375,23 @@ static void updatePointer(void)
         }
     }
     else
-    {   // off the HUD: park the cursor in the middle (any pixel on the main view would do)
+    {   // off the HUD: any pixel on the main view will do (a panel over the middle, such as
+        // tutorial text, would get the clicks)
+        static const float spots[][2] = {
+            {0.5f, 0.5f}, {0.25f, 0.5f}, {0.75f, 0.5f}, {0.5f, 0.25f}, {0.5f, 0.75f},
+            {0.25f, 0.25f}, {0.75f, 0.25f}, {0.25f, 0.75f}, {0.75f, 0.75f}};
         x = scWidth / 2;
         y = scHeight / 2;
+        for (unsigned i = 0; i < sizeof(spots) / sizeof(spots[0]); i++)
+        {
+            int sx = (int)(spots[i][0] * scWidth), sy = (int)(spots[i][1] * scHeight);
+            if (mrPointOnMainView(sx, sy))
+            {
+                x = sx;
+                y = sy;
+                break;
+            }
+        }
     }
     // Park the cursor in the middle (it's hidden in 3D): drags can go equally far every way.
     // Unless a panel covers the middle (tutorial text...), where clicks would go to the panel.
