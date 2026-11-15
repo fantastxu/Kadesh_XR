@@ -7,6 +7,9 @@
 =============================================================================*/
 
 #include "mouse.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #include <SDL2/SDL.h>
 
@@ -969,6 +972,12 @@ void mouseDraw(void)
         mouseCursorType = normal_mouse;
     }
 
+#ifdef HW_ENABLE_XR
+    if (xrPickActive())
+    {   // the pointer is in the 3D view: its laser is the cursor (finish still resets hover state)
+        goto finish;
+    }
+#endif
     switch (mouseCursorType)
     {
         case no_mouse:
