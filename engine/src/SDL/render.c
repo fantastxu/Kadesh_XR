@@ -1497,6 +1497,37 @@ static SpaceObj *rndXrPickTargetGet(void)
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : rndXrPointerWorldRay
+    Description : The pointer's aim ray in world coordinates (for the move command's plane and
+                  height, 4b-8b).
+    Outputs     : origin, dir (unit)
+    Return      : FALSE unless 3D picking is active
+----------------------------------------------------------------------------*/
+bool32 rndXrPointerWorldRay(Camera *camera, vector *origin, vector *dir)
+{
+    const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
+    GLfloat o[3], d[3];
+    real32 *wo = (real32 *)origin, *wd = (real32 *)dir;
+    sdword j;
+
+    if (!rndXrPicking || !rndXrLookAtValid || !xrPointerRay(rndXrUnitsPerMetre(camera), o, d))
+    {
+        return FALSE;
+    }
+    // LOCAL (scaled) = look-at * world; the look-at is rigid: world = R^T (local - t)
+    for (j = 0; j < 3; j++)
+    {
+        o[j] -= m[12 + j];
+    }
+    for (j = 0; j < 3; j++)
+    {
+        wo[j] = m[j * 4 + 0] * o[0] + m[j * 4 + 1] * o[1] + m[j * 4 + 2] * o[2];
+        wd[j] = m[j * 4 + 0] * d[0] + m[j * 4 + 1] * d[1] + m[j * 4 + 2] * d[2];
+    }
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : rndXrPickCompute
     Description : Recompute the selection circles of the objects in the render list with the
                   pick camera, and the object under the cursor, after the UI pass. Clicks and
@@ -1738,11 +1769,12 @@ void rndXrPointerDraw(Camera *camera)
     a.x = origin[0];
     a.y = origin[1];
     a.z = origin[2];
-    if (target != NULL)
+    if (target != NULL || piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z)
     {   // straight along the ray (never bent towards the target, or a target flickering in and
-        // out at a ship's edge shows two lines): end where the ray passes the target's centre.
-        // World -> game camera space, which is LOCAL space scaled to game units.
-        vector *w = &target->posinfo.position;
+        // out at a ship's edge shows two lines): end where the ray passes the target's centre,
+        // or the move destination. World -> game camera space = LOCAL space scaled to game units.
+        vector *w = (piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z) ?
+                    &pieHeightPoint : &target->posinfo.position;
         GLfloat c[3], along;
         c[0] = m[0] * w->x + m[4] * w->y + m[8] * w->z + m[12];
         c[1] = m[1] * w->x + m[5] * w->y + m[9] * w->z + m[13];
@@ -1986,6 +2018,40 @@ void rndXrCursorDraw(Camera *camera)
     y = MAIN_WindowHeight / 2;
     mouseDrawAt(x, y);
     mouseCursorTextDrawNear(x + RND_XR_CURSOR_TEXT_X, y + RND_XR_CURSOR_TEXT_Y);
+}
+
+// A card at world point p facing this eye (2D drawing around the window centre lands there).
+bool32 rndXrCardAtWorld(vector *p)
+{
+    GLfloat o[3], mv[16], proj[16];
+    if (rndEyeIndex < 0)
+    {
+        return FALSE;
+    }
+    o[0] = p->x;
+    o[1] = p->y;
+    o[2] = p->z;
+    return rndXrCardAt(o, mv, proj);
+}
+
+// The move command's distance readout, next to the destination on a card facing the eye (in the
+// window it follows the cursor, which in 3D mode is parked and the same pixel in both eyes).
+void rndXrMoveReadoutDraw(Camera *camera)
+{
+    GLfloat p[3], mv[16], proj[16];
+
+    if (rndEyeIndex < 0 || !(piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z))
+    {
+        return;
+    }
+    p[0] = pieHeightPoint.x;
+    p[1] = pieHeightPoint.y;
+    p[2] = pieHeightPoint.z;
+    if (!rndXrCardAt(p, mv, proj))
+    {
+        return;
+    }
+    pieDistanceReadoutTextDraw(MAIN_WindowWidth / 2, MAIN_WindowHeight / 2);
 }
 #endif
 

@@ -111,6 +111,7 @@ extern bool32 pieVisualizeExtents;
 //movement mechanism functions
 void piePointModeOnOff(void);
 void piePointSpecDraw(void);
+void pieDistanceReadoutTextDraw(sdword x, sdword y);
 void piePointModeToggle(sdword bOn);
 void piePointModePause(sdword bPause);
 void pieShipDied(Ship *ship);

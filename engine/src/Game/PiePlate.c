@@ -9,6 +9,7 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "Clipper.h"
 #include "Color.h"
@@ -103,6 +104,13 @@ bool32 pieVisualizeExtents = FALSE;
 
 vector pieScreen0, pieScreen1;
 bool32 pieOnScreen = FALSE;
+
+#ifdef HW_ENABLE_XR
+// XY mode after a height change: the ray's hit is offset by this, so letting go of the height
+// doesn't move the destination to where the ray then points (it slides from there).
+static real32 pieXrOffsetX, pieXrOffsetY;
+static sdword pieXrLastMode = PSM_Idle;
+#endif
 extern real32 smZoomMax;
 
 /*=============================================================================
@@ -204,6 +212,9 @@ void piePointModeOnOff(void)
         piePointSpecMode = PSM_XY;
         piePointSpecMouseReset = FALSE;
         piePointSpecZ = 0.0f;
+#ifdef HW_ENABLE_XR
+        pieXrLastMode = PSM_Idle;                            //no offset from an earlier move
+#endif
         pieLineStippleCounter = 0.0f;
         selCentrePointCompute();
         piePlanePoint.x = pieHeightPoint.x = selCentrePoint.x;
@@ -377,6 +388,10 @@ void pieOriginDraw(vector *centre, real32 size, color c)
 #define PIE_RU_READOUT_X_OFFSET 10
 #define PIE_RU_READOUT_Y_OFFSET 2
 
+// the last readout, for pieDistanceReadoutTextDraw
+static char pieReadoutDistStr[20], pieReadoutRUStr[20];
+static color pieReadoutRUColour;
+
 void pieDistanceReadoutDraw(vector *movepoint, vector *origin, color c)
 {
     real32 dist_x, dist_y, dist_z;
@@ -443,6 +458,16 @@ void pieDistanceReadoutDraw(vector *movepoint, vector *origin, color c)
         sprintf(dist_str, "%i km", distance);
     }
 
+    strcpy(pieReadoutDistStr, dist_str);
+    strcpy(pieReadoutRUStr, MP_HyperSpaceFlag ? ru_str : "");
+    pieReadoutRUColour = ruReadoutColour;
+#ifdef HW_ENABLE_XR
+    if (rndEyeIndex >= 0 || rndUiLayerPass)
+    {   // stereo: drawn next to the destination by rndXrMoveReadoutDraw
+        return;
+    }
+#endif
+
     //find the screen coordinates of the moveto pointer
     glGetFloatv(GL_MODELVIEW_MATRIX, (GLfloat *)(&modelview));
     glGetFloatv(GL_PROJECTION_MATRIX, (GLfloat *)(&projection));
@@ -499,6 +524,31 @@ void pieDistanceReadoutDraw(vector *movepoint, vector *origin, color c)
     glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
 
+    fontMakeCurrent(fhSave);
+}
+/*-----------------------------------------------------------------------------
+    Name        : pieDistanceReadoutTextDraw
+    Description : Print the last distance (and hyperspace cost) readout with its top-left
+                  corner offset from (x, y), in the current 2D projection.
+----------------------------------------------------------------------------*/
+void pieDistanceReadoutTextDraw(sdword x, sdword y)
+{
+    fonthandle fhSave;
+
+    if (pieDistReadFont == 0 || pieReadoutDistStr[0] == 0)
+    {
+        return;
+    }
+    fhSave = fontCurrentGet();
+    fontMakeCurrent(pieDistReadFont);
+    fontPrint(x + PIE_DIST_READOUT_X_OFFSET, y + PIE_DIST_READOUT_Y_OFFSET,
+              TW_DISTANCE_READOUT_COLOR, pieReadoutDistStr);
+    if (pieReadoutRUStr[0] != 0)
+    {
+        fontPrint(x + PIE_RU_READOUT_X_OFFSET,
+                  y + PIE_DIST_READOUT_Y_OFFSET + PIE_RU_READOUT_Y_OFFSET + fontHeight("K"),
+                  pieReadoutRUColour, pieReadoutRUStr);
+    }
     fontMakeCurrent(fhSave);
 }
 #undef PIE_DIST_READOUT_X_OFFSET
@@ -987,6 +1037,102 @@ bool32 pieMovePointClipToLimits(real32 sizeX, real32 sizeY, real32 sizeZ, vector
 }
 #undef SGN
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : pieXrPointSpec
+    Description : 3D mode: set the destination from the pointer's world ray.
+                  XY mode: where the ray meets the selection's horizontal plane (pointing at
+                  or above the horizon gives a point far out that way; the move-length limits
+                  clip it). Z mode: the ray's hit on a vertical plane through the
+                  destination, facing the hand.
+    Inputs      : origin, dir - the ray (dir unit length)
+----------------------------------------------------------------------------*/
+static void pieXrPointSpec(vector *origin, vector *dir)
+{
+    if (piePointSpecMode == PSM_XY)
+    {   // the plane at the destination's height: the laser points at the destination itself
+        real32 dz = selCentrePoint.z + piePointSpecZ - origin->z;
+        real32 t;
+        vector flat;
+
+        if ((dz < 0.0f && dir->z < -1e-4f) || (dz > 0.0f && dir->z > 1e-4f))
+        {                                                   //the ray reaches the plane
+            t = dz / dir->z;
+            piePlanePoint.x = origin->x + dir->x * t;
+            piePlanePoint.y = origin->y + dir->y * t;
+        }
+        else
+        {                                                   //at/above the horizon: far out that way
+            flat.x = dir->x;
+            flat.y = dir->y;
+            flat.z = 0.0f;
+            t = fsqrt(vecMagnitudeSquared(flat));
+            if (t < 1e-4f)
+            {
+                return;                                     //straight up/down: keep the old point
+            }
+            t = smUniverseSizeX * 4.0f / t;
+            piePlanePoint.x = origin->x + flat.x * t;
+            piePlanePoint.y = origin->y + flat.y * t;
+        }
+        if (pieXrLastMode == PSM_Z)
+        {                                                   //height just set: no jump
+            pieXrOffsetX = pieHeightPoint.x - piePlanePoint.x;
+            pieXrOffsetY = pieHeightPoint.y - piePlanePoint.y;
+        }
+        else if (pieXrLastMode != PSM_XY)
+        {                                                   //move just started
+            pieXrOffsetX = pieXrOffsetY = 0.0f;
+        }
+        piePlanePoint.x += pieXrOffsetX;
+        piePlanePoint.y += pieXrOffsetY;
+        piePlanePoint.z = selCentrePoint.z;
+        pieHeightPoint.x = piePlanePoint.x;
+        pieHeightPoint.y = piePlanePoint.y;
+        pieHeightPoint.z = piePlanePoint.z + piePointSpecZ;  //keep a height already set
+    }
+    else if (piePointSpecMode == PSM_Z)
+    {   // a vertical plane through the destination, facing the hand as height mode starts: the
+        // ray's hit on it is the destination (up/down = height, sideways = along the plane), so
+        // the laser keeps pointing at it
+        static real32 nx, ny;
+        vector w;
+        real32 dn, t;
+
+        if (pieXrLastMode != PSM_Z)
+        {
+            nx = pieHeightPoint.x - origin->x;
+            ny = pieHeightPoint.y - origin->y;
+            t = fsqrt(nx * nx + ny * ny);
+            if (t < 1e-3f)
+            {                                               //right above/below the hand
+                nx = dir->x;
+                ny = dir->y;
+                t = fsqrt(nx * nx + ny * ny);
+                if (t < 1e-4f)
+                {
+                    return;                                 //(try again next frame)
+                }
+            }
+            nx /= t;
+            ny /= t;
+        }
+        dn = dir->x * nx + dir->y * ny;
+        if (dn > 1e-3f)
+        {                                                   //the ray reaches the plane
+            vecSub(w, pieHeightPoint, *origin);
+            t = (w.x * nx + w.y * ny) / dn;
+            piePlanePoint.x = pieHeightPoint.x = origin->x + dir->x * t;
+            piePlanePoint.y = pieHeightPoint.y = origin->y + dir->y * t;
+            pieHeightPoint.z = origin->z + dir->z * t;
+            piePlanePoint.z = selCentrePoint.z;
+            piePointSpecZ = pieHeightPoint.z - piePlanePoint.z;
+        }
+    }
+    pieXrLastMode = piePointSpecMode;
+}
+#endif
+
 /*-----------------------------------------------------------------------------
     Name        : piePointSpecDraw
     Description : Draw the point specification overlays
@@ -1008,6 +1154,10 @@ void piePointSpecDraw(void)
     real32 moveLength, maxMoveLength;
     real32 windowHeightMinusOne;
     real32 eyeMagnitude;
+#ifdef HW_ENABLE_XR
+    vector xrOrigin, xrDir;
+    bool32 xrRay = FALSE;
+#endif
 
     mousePoll();
 
@@ -1026,6 +1176,15 @@ void piePointSpecDraw(void)
     selCentrePointCompute();                                //get new centre of selection
     vecSub(updateDrift, selCentrePoint, preUpdateCentre);   //compute drift of centre point for error correction
 
+#ifdef HW_ENABLE_XR
+    // 3D mode (4b-8b): the hand ray, not the parked cursor, picks the destination. Every pass
+    // runs this; only the first one (eye 0) moves the destination, the others draw it.
+    xrRay = rndXrPointerWorldRay(mrCamera, &xrOrigin, &xrDir);
+    if (xrRay)
+    {
+        piePointSpecMouseReset = FALSE;                     //the cursor isn't the input
+    }
+#endif
     if (piePointSpecMouseReset)
     {                                                       //if we should reset location of mouse
         glGetFloatv(GL_PROJECTION_MATRIX,                   //get the matrices in hmatrix format
@@ -1068,6 +1227,16 @@ void piePointSpecDraw(void)
     rndTextureEnable(FALSE);                                //disable texturing
 
     //compute world coords of mouse location
+#ifdef HW_ENABLE_XR
+    if (xrRay && piePointSpecMode != PSM_Waiting)
+    {
+        if (rndPassIndex == 0)
+        {                                                   //(later passes: same frame, no drift)
+            pieXrPointSpec(&xrOrigin, &xrDir);
+        }
+    }
+    else
+#endif
     if (piePointSpecMode != PSM_Waiting)
     {
         //compute mouse location in world space

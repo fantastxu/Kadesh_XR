@@ -5609,6 +5609,8 @@ void mrRegionDraw(regionhandle reg)
         {
             rndXrSelectionRectDraw(mrCamera, &mrSelectionRect);
         }
+        rndXrMoveReadoutDraw(mrCamera);
+        smTickTextDrawXr();             // the move command's compass numbers
         rndXrCursorDraw(mrCamera);
         glMatrixMode(GL_PROJECTION);    // back to the 2D mode's identity
         glLoadIdentity();
@@ -5790,7 +5792,11 @@ void mrRegionDraw(regionhandle reg)
     mrBigMessageDraw();
 
     //draw the bearing numbers on the horizon line
-    if (smTickTextIndex > 0)
+    if (rndUiLayerPass)
+    {   // stereo: the eye passes drew them in 3D
+        smTickTextIndex = 0;
+    }
+    else if (smTickTextIndex > 0)
     {
         smTickTextDraw();
     }

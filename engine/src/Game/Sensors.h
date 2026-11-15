@@ -257,6 +257,9 @@ void smSensorWeirdnessInit(void);
 void *smStrchr(char *string, char character);
 void smHorizonLineDraw(void *cam, hmatrix *modelView, hmatrix *projection, real32 distance);
 void smTickTextDraw(void);
+#ifdef HW_ENABLE_XR
+void smTickTextDrawXr(void);
+#endif
 void smUpdateHyperspaceStatus(bool32 goForLaunch);
 
 //logic handlers for main region

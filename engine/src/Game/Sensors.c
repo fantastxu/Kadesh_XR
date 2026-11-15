@@ -195,6 +195,10 @@ real32 smCurrentMainViewZoomLength;
 //for horizon tick marks
 smticktext smTickText[SM_MaxTicksOnScreen];
 sdword smTickTextIndex;
+#ifdef HW_ENABLE_XR
+static vector smTickTextWorld[SM_MaxTicksOnScreen];    // where each tick's text goes (stereo)
+static bool32 smTickTextAbove;
+#endif
 
 //for panning the world plane about whilley-nilley
 vector smCameraLookatPoint = {0.0f, 0.0f, 0.0f};
@@ -692,6 +696,14 @@ void smHorizonLineDraw(void *voidCam, hmatrix *modelView, hmatrix *projection, r
 
     startAngle = cam->angle - PI - DEG_TO_RAD(cam->fieldofview) / 2.0f - smHorizTickAngle * 2.0;
     endAngle = cam->angle - PI + DEG_TO_RAD(cam->fieldofview) / 2.0f + smHorizTickAngle * 2.0;
+#ifdef HW_ENABLE_XR
+    if (rndEyeIndex >= 0)
+    {   // stereo: the head looks around, so the whole ring (one text per tick, fits the array)
+        startAngle = 0.0f;
+        endAngle = 2.0f * PI - smHorizTickAngle * 0.5f;
+    }
+    smTickTextAbove = cam->eyeposition.z > cam->lookatpoint.z;
+#endif
 
     angle = (real32)floor((double)(startAngle / smHorizTickAngle)) * smHorizTickAngle;
     startPoint.x = cam->lookatpoint.x + (real32)cos((double)angle) * distance;   //position of starting point
@@ -725,6 +737,9 @@ void smHorizonLineDraw(void *voidCam, hmatrix *modelView, hmatrix *projection, r
         //figure out where to draw the tick text
         selCircleComputeGeneral(modelView, projection, &horizPoint, 1.0f, &x, &y, &radius);
         dbgAssertOrIgnore(smTickTextIndex < SM_MaxTicksOnScreen);
+#ifdef HW_ENABLE_XR
+        smTickTextWorld[smTickTextIndex] = horizPoint;
+#endif
         smTickText[smTickTextIndex].x = primGLToScreenX(x);
         smTickText[smTickTextIndex].y = primGLToScreenY(y);
         degAngle = -RAD_TO_DEG(angle - smHorizTickAngle);
@@ -774,6 +789,34 @@ void smHorizonLineDraw(void *voidCam, hmatrix *modelView, hmatrix *projection, r
     fontMakeCurrent(oldFont);
 }
 #undef cam
+
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : smTickTextDrawXr
+    Description : Stereo eye pass: draw the tick text of this pass's smHorizonLineDraw, each on
+                  a card at its tick facing the eye. Leaves the projection changed (the caller
+                  restores it). Keeps smTickTextIndex.
+----------------------------------------------------------------------------*/
+void smTickTextDrawXr(void)
+{
+    fonthandle oldFont = fontCurrentGet();
+    sdword i, x, y;
+
+    fontMakeCurrent(mouseCursorFont);
+    for (i = 0; i < smTickTextIndex; i++)
+    {
+        if (!rndXrCardAtWorld(&smTickTextWorld[i]))
+        {
+            continue;
+        }
+        x = MAIN_WindowWidth / 2 - fontWidth(smTickText[i].text) / 2;
+        y = MAIN_WindowHeight / 2;
+        y += smTickTextAbove ? -(fontHeight(" ") + smTickTextSpacing) : smTickTextSpacing;
+        fontPrint(x, y, smCurrentWorldPlaneColor, smTickText[i].text);
+    }
+    fontMakeCurrent(oldFont);
+}
+#endif
 
 /*-----------------------------------------------------------------------------
     Name        : smTickTextDraw
