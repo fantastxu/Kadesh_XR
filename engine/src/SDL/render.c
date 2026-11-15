@@ -1427,11 +1427,14 @@ static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
 bool32 rndXrPicking = FALSE;            // this frame: selection uses the pick camera
 static SpaceObj *rndXrPickTarget;       // what a click would select now (any kind of object)
 static hmatrix rndXrLookAtMatrix;       // the game camera's look-at (UI pass of the last frame)
+static GLfloat rndXrCardView[16], rndXrCardProjection[16];  // last rndXrOverlayObject camera
 static bool32 rndXrLookAtValid = FALSE;
 
 #define RND_XR_LASER_METRES     3.0f    // laser length when it points at nothing
 #define RND_XR_LASER_COLOR      colRGB(80, 200, 255)
 #define RND_XR_TARGET_COLOR     colRGB(80, 200, 255)
+#define RND_XR_TARGET_SCALE     1.25f   // models reach a little past their collision boxes
+#define RND_XR_TARGET_MARGIN    3       // pixels
 
 static real32 rndXrUnitsPerMetre(Camera *camera)
 {
@@ -1441,6 +1444,16 @@ static real32 rndXrUnitsPerMetre(Camera *camera)
     dist = fsqrt(vecMagnitudeSquared(d));
     if (dist < RND_XR_MIN_CAMERA_DISTANCE) dist = RND_XR_MIN_CAMERA_DISTANCE;
     return xrUnitsPerMetre(dist);
+}
+
+// column-major 4x4 times vector
+static void rndXrMatVec(const GLfloat *m, const GLfloat *v, GLfloat *out)
+{
+    sdword row;
+    for (row = 0; row < 4; row++)
+    {
+        out[row] = m[row] * v[0] + m[4 + row] * v[1] + m[8 + row] * v[2] + m[12 + row] * v[3];
+    }
 }
 
 // column-major 4x4: out = a * b
@@ -1531,6 +1544,8 @@ static void rndXrPickCompute(Camera *camera)
                      proximityCanPlayerSeeShip(universe.curPlayerPtr, ship)))
                 {
                     selCircleCompute(&modelView, &projection, &ship->targetable);
+                    // N-LIPS scale from the UI pass, as rndMainViewRenderFunction applies it
+                    ship->impactable.collInfo.selCircleRadius *= ship->magnitudeSquared;
                 }
                 break;
             }
@@ -1645,6 +1660,12 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
     selUnderMouseOff = TRUE;
     selCircleCompute((hmatrix *)mv, (hmatrix *)proj, target);
     selUnderMouseOff = underMouseOff;
+    if (target->header.objtype == OBJ_ShipType)
+    {   // N-LIPS: distant ships are drawn enlarged, and their circle with them (this pass's factor)
+        target->impactable.collInfo.selCircleRadius *= ((Ship *)target)->magnitudeSquared;
+    }
+    memcpy(rndXrCardView, mv, sizeof(mv));
+    memcpy(rndXrCardProjection, proj, sizeof(proj));
 
     // its image plane, at the object: NDC (x, y) -> o + x * d * hx * right + y * d * hy * up
     memset(card, 0, sizeof(card));
@@ -1733,13 +1754,34 @@ void rndXrPointerDraw(Camera *camera)
         CollInfo *coll = &((SpaceObjRotImpTarg *)target)->impactable.collInfo;
         if (coll->selCircleRadius > 0.0f)
         {
-            rndXrOverlayObject((SpaceObjRotImpTarg *)target);
+            // A square on the object's card, around the sphere that holds its bounding box: the
+            // selection circle is the collision sphere, smaller than long ships (the game uses
+            // precise boxes only for close LODs).
+            SpaceObjRotImp *obj = (SpaceObjRotImp *)target;
             rectangle rect;
-            real32 r = max(coll->selCircleRadius, selMinSelectionRadius);
-            rect.x0 = primGLToScreenX(coll->selCircleX - r);
-            rect.x1 = primGLToScreenX(coll->selCircleX + r);
-            rect.y0 = primGLToScreenY(coll->selCircleY + r);
-            rect.y1 = primGLToScreenY(coll->selCircleY - r);
+            real32 r, worldRadius, d2, maxd2 = 0.0f;
+            vector corner;
+            sdword k;
+            rndXrOverlayObject((SpaceObjRotImpTarg *)target);
+            for (k = 0; k < 8; k++)
+            {
+                vecAdd(corner, obj->collInfo.rectpos[k], target->posinfo.position);
+                vecSubFrom(corner, coll->collPosition);
+                d2 = vecMagnitudeSquared(corner);
+                maxd2 = max(maxd2, d2);
+            }
+            worldRadius = max(fsqrt(maxd2), target->staticinfo->staticCollInfo.collspheresize) * RND_XR_TARGET_SCALE;
+            // selCircleRadius is collspheresize in this card's NDC
+            r = coll->selCircleRadius;
+            if (target->staticinfo->staticCollInfo.collspheresize > 0.0f)
+            {
+                r *= worldRadius / target->staticinfo->staticCollInfo.collspheresize;
+            }
+            r = max(r, selMinSelectionRadius);
+            rect.x0 = primGLToScreenX(coll->selCircleX - r) - RND_XR_TARGET_MARGIN;
+            rect.x1 = primGLToScreenX(coll->selCircleX + r) + RND_XR_TARGET_MARGIN;
+            rect.y0 = primGLToScreenY(coll->selCircleY + r) - RND_XR_TARGET_MARGIN;
+            rect.y1 = primGLToScreenY(coll->selCircleY - r) + RND_XR_TARGET_MARGIN;
             primRectOutline2(&rect, 2, RND_XR_TARGET_COLOR);
         }
     }
