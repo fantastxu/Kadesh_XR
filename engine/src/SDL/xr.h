@@ -35,9 +35,21 @@ void xrEyeViewport(int *w, int *h);
 void xrEyeMaxSize(int *w, int *h);     // largest eye viewport: size the eye framebuffer for this
 void xrEyeFrustum(int eye, float tangents[4]);
 void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16]);
+// LOCAL space up in the eye's camera space.
+void xrEyeUp(int eye, float up[3]);
 // World scale (XR menu preset): game units per metre of head movement, for a camera this far
 // from its focus point. Blends smoothly for half a second after a change.
 float xrUnitsPerMetre(float cameraDistance);
+// 3D ray picking (4b-8): while active, the game computes selection circles with a pick camera
+// at the pointer controller (view: xrPickViewMatrix, LOCAL space scaled to game units, in front
+// of the game camera's look-at; projection: the UI layer's, shifted so the view axis lands on
+// NDC xrPickNdc, where the cursor is).
+int xrPickActive(void);
+void xrPickViewMatrix(float unitsPerMetre, float m[16]);
+void xrPickNdc(float *x, float *y);
+// The pointer's aim ray in LOCAL space scaled to game units (origin) and its unit direction.
+// Returns 0 unless picking is active.
+int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3]);
 
 #endif
 

@@ -5403,6 +5403,52 @@ void toDrawRadialIndicator4(ShipPtr ship, real32 radius, real32 scale,color pass
 ----------------------------------------------------------------------------*/
 sdword mrFrameCounter = 0;
 /*-----------------------------------------------------------------------------
+    Name        : mrPointOnMainView
+    Description : Is the main view the region that gets mouse events at this pixel, i.e. no
+                  interface panel (taskbar, menu, tutorial box...) covers it?
+    Inputs      : x, y - window pixel
+    Outputs     :
+    Return      : non-zero if the main view (or nothing) is there
+    Note        : For XR ray picking (phase 4b-8). Walks the regions in the order
+                  regRegionProcess hands them mouse events (children first).
+----------------------------------------------------------------------------*/
+static regionhandle mrMouseRegionAt(regionhandle reg, sdword x, sdword y)
+{
+    regionhandle child, found;
+
+    if (bitTest(reg->status, RSF_RegionDisabled | RSF_ToBeDeleted))
+    {
+        return NULL;
+    }
+    for (child = reg->child; child != NULL; child = child->next)
+    {
+        found = mrMouseRegionAt(child, x, y);
+        if (found != NULL)
+        {
+            return found;
+        }
+    }
+    if (bitTest(reg->flags, RPM_MouseEvents) &&
+        x >= reg->rect.x0 && x < reg->rect.x1 && y >= reg->rect.y0 && y < reg->rect.y1)
+    {
+        return reg;
+    }
+    return NULL;
+}
+
+int mrPointOnMainView(int x, int y)
+{
+    regionhandle reg;
+
+    if (ghMainRegion == NULL)
+    {
+        return FALSE;
+    }
+    reg = mrMouseRegionAt(&regRootRegion, x, y);
+    return reg == NULL || reg == ghMainRegion;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : mrObjectOverlaysDraw
     Description : Draw the 2D overlays attached to objects in the main view: tactical
                   overlay icons, status (health bars etc.) of selected ships and the
@@ -5553,6 +5599,12 @@ void mrRegionDraw(regionhandle reg)
         MAIN_WindowWidth = viewport[2];
         MAIN_WindowHeight = viewport[3];
         mrObjectOverlaysDraw();
+#ifdef HW_ENABLE_XR
+        rndXrPointerDraw(mrCamera);
+        glMatrixMode(GL_PROJECTION);    // back to the 2D mode's identity
+        glLoadIdentity();
+        glMatrixMode(GL_MODELVIEW);
+#endif
         MAIN_WindowWidth = windowWidth;
         MAIN_WindowHeight = windowHeight;
         return;

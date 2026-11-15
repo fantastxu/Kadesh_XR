@@ -102,6 +102,10 @@ extern sdword rndPassCount;     // passes this frame
 extern sdword rndEyeIndex;      // stereo eye drawn by this pass (0 left, 1 right), -1 = a normal pass
 extern bool32 rndUiLayerPass;   // stereo: this full pass is the transparent UI layer (3D not drawn)
 extern sdword rndFirstFullPass; // first normal pass: per-frame work that follows the 3D view runs there
+#ifdef HW_ENABLE_XR
+extern bool32 rndXrPicking;     // XR ray picking this frame (4b-8)
+void rndXrPointerDraw(Camera *camera);
+#endif
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context
 extern bool8  rndFogOn;
 extern hmatrix rndCameraMatrix;

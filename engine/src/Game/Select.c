@@ -100,6 +100,10 @@ fonthandle selGroupFont3;
 real32 SEL_MinSelectionRadius;
 real32 selMinSelectionRadius;
 
+// XR ray picking (4b-8): the render passes leave the object-under-mouse logic alone; the pick
+// camera pass at the end of the frame does it.
+bool32 selUnderMouseOff = FALSE;
+
 #if PIE_MOVE_NEARTO
 //closest ship this frame, used for the movement mechanism's 'move near to' command
 SpaceObjRotImpTarg *selClosestTarget = NULL;
@@ -643,6 +647,10 @@ extern sdword       mouseCursorEnemyPlayer;
 ----------------------------------------------------------------------------*/
 void selShipUnderMouse(SpaceObjRotImpTarg *target, sdword distance)
 {
+    if (selUnderMouseOff)
+    {
+        return;
+    }
 #if PIE_MOVE_NEARTO
     //process object for move near to command
     if (piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z)
@@ -2067,6 +2075,9 @@ void selSelectedDraw(void)
                     currentLOD--;
                 }
                 glShadeModel(GL_FLAT);
+#ifdef HW_ENABLE_XR
+                rndXrOverlayObject((SpaceObjRotImpTarg *)ship);
+#endif
                 selStatusDraw[currentLOD](ship);
 #if SEL_DRAW_BOXES
 #if RND_VISUALIZATION
@@ -2099,6 +2110,9 @@ void selSelectingDraw(void)
         {
             if (target->impactable.collInfo.selCircleRadius > 0.0f)
             {
+#ifdef HW_ENABLE_XR
+                rndXrOverlayObject(target);
+#endif
                 if (target->impactable.collInfo.precise != NULL &&
                     target->obj.currentLOD <= target->staticinfo->common.staticCollInfo.preciseSelection)
                 {                                           //if we should perform precise collision checking

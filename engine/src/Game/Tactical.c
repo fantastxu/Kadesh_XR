@@ -17,6 +17,7 @@
 #include "main.h"
 #include "Memory.h"
 #include "render.h"
+#include "Select.h"
 #include "Sensors.h"
 #include "Ships.h"
 #include "SpaceObj.h"
@@ -224,6 +225,10 @@ void toAllShipsDraw(void)
         {                                                   //if behind camera
             goto nextnode;                                  //don't draw it
         }
+#ifdef HW_ENABLE_XR
+        rndXrOverlayObject((SpaceObjRotImpTarg *)impactable);   // stereo: a card facing the eye
+        radius = collInfo->selCircleRadius;
+#endif
 
         if(impactable->header.flags & SOF_Slaveable)
         {

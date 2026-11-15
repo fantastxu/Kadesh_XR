@@ -197,8 +197,25 @@ static int menuButtonDown, menuLongPressDone;     // long press = XR menu, short
 static Uint32 menuButtonDownTicks;
 #define MENU_LONG_PRESS_MS 600
 static int cursorX = -1, cursorY = -1;
+
+// 3D ray picking (4b-8). While the UI layer is shown and the ray isn't on an interface panel,
+// the game's selection works through a virtual "pick camera" at the controller, looking down the
+// ray: the game computes selection circles with it (xrPickViewMatrix), and the cursor is put at
+// the pixel where that camera's view axis lands (pickCursorX/Y, the ray's spot on the HUD, or the
+// centre when the ray misses the HUD). Clicks and hovering then use the game's own rules. While
+// the trigger is held the pick camera stays where it was pressed, and the cursor follows the
+// ray through it, so a drag (selection rectangle) is a cone from the controller.
+static int hudShown;                // last frame showed the UI layer over the stereo view
+static int pickActive;              // the game's selection uses the pick camera
+static int pickDragging;            // trigger held: pick camera frozen at pickPose
+static XrPosef pickPose;            // pick camera (aim pose, LOCAL space)
+static XrPosef aimPose;             // pointer hand's aim pose this frame
+static int aimValid;
+static int pickCursorX, pickCursorY;
 static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
+
+int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
 
 // Camera control: the game's joystick hooks (Camera.c), consumed and reset every frame.
 extern short camJoyZoom, camJoyDeclination, camJoyRightAscension;
@@ -932,6 +949,7 @@ static void releaseAll(void)
     if (leftButtonDown) pushMouseButton(SDL_BUTTON_LEFT, 0, cursorX, cursorY);
     if (rightButtonDown) pushMouseButton(SDL_BUTTON_RIGHT, 0, cursorX, cursorY);
     leftButtonDown = rightButtonDown = 0;
+    pickDragging = 0;
     pointerTrigger = pointerGrip = modifierTrigger = modifierGrip = 0;
     camJoyZoom = camJoyDeclination = camJoyRightAscension = 0;
 }
@@ -996,15 +1014,22 @@ static short toCamJoy(float v)
 // Intersect a hand's aim ray with the virtual screen. A ray slightly past an edge is clamped onto
 // that edge, like a mouse stopped by the screen border, so pointing below the screen reaches the
 // bottom row and pops up the taskbar. Returns 1 and window pixel coords on a hit.
-static int aimAtScreen(int hand, XrTime time, int *px, int *py)
+static int locateAim(int hand, XrTime time, XrPosef *pose)
 {
     XrSpaceLocation loc = {XR_TYPE_SPACE_LOCATION};
     if (!XR_SUCCEEDED(pxrLocateSpace(aimSpace[hand], localSpace, time, &loc))) return 0;
     if ((loc.locationFlags & (XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) !=
         (XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) return 0;
+    *pose = loc.pose;
+    return 1;
+}
 
-    XrQuaternionf q = loc.pose.orientation;
-    XrVector3f o = loc.pose.position;
+// Where an aim ray crosses the screen plane, in 0..1 screen units (u left to right, v top to
+// bottom; outside 0..1 = off the screen). Returns 0 when it points away from the screen.
+static int aimScreenUV(const XrPosef *pose, float *pu, float *pv)
+{
+    XrQuaternionf q = pose->orientation;
+    XrVector3f o = pose->position;
     // forward = q * (0,0,-1)
     float dx = -2.0f * (q.x * q.z + q.w * q.y);
     float dy = -2.0f * (q.y * q.z - q.w * q.x);
@@ -1012,8 +1037,17 @@ static int aimAtScreen(int hand, XrTime time, int *px, int *py)
     if (dz > -1e-4f) return 0;                       // pointing away from the screen
     float t = (-screenDistance - o.z) / dz;
     float hx = o.x + t * dx, hy = o.y + t * dy - screenY;
-    float u = hx / screenWidth + 0.5f;               // 0..1 left to right
-    float v = 0.5f - hy / screenHeight;              // 0..1 top to bottom
+    *pu = hx / screenWidth + 0.5f;
+    *pv = 0.5f - hy / screenHeight;
+    return 1;
+}
+
+// The aim ray's spot on the screen in window pixels. A ray slightly past an edge is clamped onto
+// that edge, like a mouse stopped by the screen border.
+static int aimAtScreen(const XrPosef *pose, int *px, int *py)
+{
+    float u, v;
+    if (!aimScreenUV(pose, &u, &v)) return 0;
     const float margin = 0.25f;
     if (u < -margin || u > 1.0f + margin || v < -margin || v > 1.0f + margin) return 0;
     if (u < 0.0f) u = 0.0f;
@@ -1021,6 +1055,91 @@ static int aimAtScreen(int hand, XrTime time, int *px, int *py)
     *px = u >= 1.0f ? scWidth - 1 : (int)(u * scWidth);
     *py = v >= 1.0f ? scHeight - 1 : (int)(v * scHeight);
     return 1;
+}
+
+static void moveCursor(int x, int y)
+{
+    if (x == cursorX && y == cursorY) return;
+    cursorX = x;
+    cursorY = y;
+    SDL_WarpMouseInWindow(NULL, x, y);
+}
+
+static XrVector3f rotateInverse(XrQuaternionf q, XrVector3f v);
+
+// Trigger held after a press in 3D: the cursor pixel where the ray lands in the frozen pick
+// camera's view (the game's selection rectangle is drawn in that view).
+static void pickCursorFromRay(int *px, int *py)
+{
+    XrQuaternionf q = aimPose.orientation;
+    XrVector3f d = {-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
+                    -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
+    XrVector3f e = rotateInverse(pickPose.orientation, d);     // in the pick camera: -Z forward
+    if (e.z > -0.05f) e.z = -0.05f;
+    float tanY = tanf(UI_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+    float aspect = (float)scWidth / (float)scHeight;
+    float nx, ny;
+    xrPickNdc(&nx, &ny);
+    nx += (e.x / -e.z) / (tanY * aspect);
+    ny += (e.y / -e.z) / tanY;
+    int x = scWidth / 2 + (int)(nx * (float)scWidth / 2.0f);
+    int y = scHeight / 2 - (int)(ny * (float)scHeight / 2.0f);
+    *px = x < 0 ? 0 : x >= scWidth ? scWidth - 1 : x;
+    *py = y < 0 ? 0 : y >= scHeight ? scHeight - 1 : y;
+}
+
+// Below the HUD's bottom edge, this much (in screen heights) still counts as the bottom row,
+// so the taskbar pops up when pointing just under the HUD.
+#define TASKBAR_BAND 0.06f
+
+// Pointer hand ray -> cursor, and whether the game's selection uses the pick camera.
+static void updatePointer(void)
+{
+    int x, y;
+    float u, v;
+    if (!hudShown || !aimValid)
+    {   // the screen alone (menus etc.): the 4a mouse
+        pickActive = pickDragging = 0;
+        if (aimValid && aimAtScreen(&aimPose, &x, &y)) moveCursor(x, y);
+        return;
+    }
+    if (pickDragging)
+    {
+        pickCursorFromRay(&x, &y);
+        moveCursor(x, y);
+        return;
+    }
+    if (leftButtonDown)
+    {   // dragging that started on a panel (slider, scroll bar): stay on the screen
+        if (aimAtScreen(&aimPose, &x, &y)) moveCursor(x, y);
+        return;
+    }
+    int onPlane = aimScreenUV(&aimPose, &u, &v);
+    int onScreen = onPlane && u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f;
+    int taskbarBand = onPlane && u >= 0.0f && u < 1.0f && v >= 1.0f && v < 1.0f + TASKBAR_BAND;
+    if (onScreen || taskbarBand)
+    {
+        x = (int)(u * scWidth);
+        y = taskbarBand ? scHeight - 1 : (int)(v * scHeight);
+        if (taskbarBand || !mrPointOnMainView(x, y))
+        {   // on an interface panel: the 4a mouse
+            if (pickActive) LOGI("pointer: panel at %d,%d", x, y);
+            pickActive = 0;
+            moveCursor(x, y);
+            return;
+        }
+    }
+    else
+    {   // off the HUD: park the cursor in the middle (any pixel on the main view would do)
+        x = scWidth / 2;
+        y = scHeight / 2;
+    }
+    if (!pickActive) LOGI("pointer: 3D at %d,%d", x, y);
+    pickActive = 1;
+    pickPose = aimPose;
+    pickCursorX = x;
+    pickCursorY = y;
+    moveCursor(x, y);
 }
 
 // XR menu open/close. Opening releases everything the game holds and pauses it; closing
@@ -1084,12 +1203,10 @@ static void updateInput(XrTime time, XrDuration period)
 
     // --- Pointer hand: the mouse. While the right button is held the game itself steers the
     // cursor (it centres it and measures drags), so the ray must leave it alone then.
-    int x, y;
-    if (!rightButtonDown && aimAtScreen(pointerHand, time, &x, &y) && (x != cursorX || y != cursorY))
+    aimValid = locateAim(pointerHand, time, &aimPose);
+    if (!rightButtonDown)
     {
-        cursorX = x;
-        cursorY = y;
-        SDL_WarpMouseInWindow(NULL, x, y);
+        updatePointer();
     }
 
     // Menu button (either hand; only the left controller has one): short press = P (pause),
@@ -1139,6 +1256,7 @@ static void updateInput(XrTime time, XrDuration period)
         if (pointerTrigger != leftButtonDown)
         {
             leftButtonDown = pointerTrigger;
+            pickDragging = leftButtonDown && pickActive;
             pushMouseButton(SDL_BUTTON_LEFT, leftButtonDown, cursorX, cursorY);
         }
         if (pointerGrip != rightButtonDown)
@@ -1384,11 +1502,11 @@ void xrEyeFrustum(int eye, float tangents[4])
     tangents[3] = tanf(fov->angleUp);
 }
 
-void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16])
+// View matrix of a LOCAL-space pose: rotation R^T, translation -R^T * (p * scale).
+static void poseViewMatrix(const XrPosef *pose, float unitsPerMetre, float m[16])
 {
-    // Inverse of the eye pose in LOCAL space: rotation R^T, translation -R^T * (p * scale).
-    XrQuaternionf q = eyeViews[eye].pose.orientation;
-    XrVector3f p = eyeViews[eye].pose.position;
+    XrQuaternionf q = pose->orientation;
+    XrVector3f p = pose->position;
     float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
     float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
     float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
@@ -1408,6 +1526,49 @@ void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16])
         m[row * 4 + 3] = 0.0f;
     }
     m[15] = 1.0f;
+}
+
+void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16])
+{
+    poseViewMatrix(&eyeViews[eye].pose, unitsPerMetre, m);
+}
+
+void xrEyeUp(int eye, float up[3])
+{
+    XrVector3f y = {0.0f, 1.0f, 0.0f};
+    XrVector3f w = rotateInverse(eyeViews[eye].pose.orientation, y);
+    up[0] = w.x;
+    up[1] = w.y;
+    up[2] = w.z;
+}
+
+int xrPickActive(void)
+{
+    return xrActive && hudShown && pickActive;
+}
+
+void xrPickViewMatrix(float unitsPerMetre, float m[16])
+{
+    poseViewMatrix(&pickPose, unitsPerMetre, m);
+}
+
+void xrPickNdc(float *x, float *y)
+{
+    *x = (float)pickCursorX / (float)scWidth * 2.0f - 1.0f;
+    *y = 1.0f - (float)pickCursorY / (float)scHeight * 2.0f;
+}
+
+int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3])
+{
+    if (!xrPickActive() || !aimValid) return 0;
+    XrQuaternionf q = aimPose.orientation;
+    origin[0] = aimPose.position.x * unitsPerMetre;
+    origin[1] = aimPose.position.y * unitsPerMetre;
+    origin[2] = aimPose.position.z * unitsPerMetre;
+    direction[0] = -2.0f * (q.x * q.z + q.w * q.y);
+    direction[1] = -2.0f * (q.y * q.z - q.w * q.x);
+    direction[2] = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
+    return 1;
 }
 
 int xrFrameBegin(void)
@@ -1485,6 +1646,8 @@ static void endFrame(void)
     {   // nothing 3D drawn (menus, sensors manager, ...): the screen alone, in front
         haveEyes = (passesDone & 3u) == 3u && eyeSceneDrawn;
         setScreenLayout(haveEyes);
+        if (haveEyes != hudShown) LOGI("HUD %s", haveEyes ? "on" : "off");
+        hudShown = haveEyes;
     }
     else if (debugStereo && frameState.shouldRender && eyeViewsValid)
     {
@@ -1575,7 +1738,8 @@ int xrPresentFrame(int taskFrame)
 
     // A flush outside rndRenderTask (rndClear during loading etc.): present it as its own frame.
     xrFrameBegin();
-    stereoFrame = 0;            // a loading screen etc.: just the screen
+    stereoFrame = 0;
+    hudShown = 0;            // a loading screen etc.: just the screen
     passCount = 1;
     if (inFrame)
     {

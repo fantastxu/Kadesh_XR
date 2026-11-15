@@ -165,6 +165,10 @@ void selReset(void);
 //compute screen size/location of selection circle for selected ship or mission sphere
 void selCircleComputeGeneral(hmatrix *modelView, hmatrix *projection, vector *location, real32 radius, real32 *destX, real32 *destY, real32 *destRadius);
 void selCircleCompute(hmatrix *modelView, hmatrix *projection, SpaceObjRotImpTarg *target);
+extern bool32 selUnderMouseOff;
+#ifdef HW_ENABLE_XR
+void rndXrOverlayObject(SpaceObjRotImpTarg *target);   // render.c: stereo eye pass overlay card
+#endif
 
 //explicit selections
 void selSelectionSetSingleShip(Ship *ship);

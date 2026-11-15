@@ -1421,6 +1421,332 @@ static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
 }
 
 /*-----------------------------------------------------------------------------
+    XR ray picking (phase 4b-8). See xrPickActive() in xr.h.
+----------------------------------------------------------------------------*/
+#ifdef HW_ENABLE_XR
+bool32 rndXrPicking = FALSE;            // this frame: selection uses the pick camera
+static SpaceObj *rndXrPickTarget;       // what a click would select now (any kind of object)
+static hmatrix rndXrLookAtMatrix;       // the game camera's look-at (UI pass of the last frame)
+static bool32 rndXrLookAtValid = FALSE;
+
+#define RND_XR_LASER_METRES     3.0f    // laser length when it points at nothing
+#define RND_XR_LASER_COLOR      colRGB(80, 200, 255)
+#define RND_XR_TARGET_COLOR     colRGB(80, 200, 255)
+
+static real32 rndXrUnitsPerMetre(Camera *camera)
+{
+    vector d;
+    real32 dist;
+    vecSub(d, camera->eyeposition, camera->lookatpoint);
+    dist = fsqrt(vecMagnitudeSquared(d));
+    if (dist < RND_XR_MIN_CAMERA_DISTANCE) dist = RND_XR_MIN_CAMERA_DISTANCE;
+    return xrUnitsPerMetre(dist);
+}
+
+// column-major 4x4: out = a * b
+static void rndXrMatMul(const GLfloat *a, const GLfloat *b, GLfloat *out)
+{
+    sdword row, col, k;
+    for (col = 0; col < 4; col++)
+    {
+        for (row = 0; row < 4; row++)
+        {
+            GLfloat sum = 0.0f;
+            for (k = 0; k < 4; k++)
+            {
+                sum += a[k * 4 + row] * b[col * 4 + k];
+            }
+            out[col * 4 + row] = sum;
+        }
+    }
+}
+
+// The pick target can be deleted between frames: only trust it while it's in the render list.
+static SpaceObj *rndXrPickTargetGet(void)
+{
+    Node *node;
+    if (rndXrPickTarget == NULL)
+    {
+        return NULL;
+    }
+    for (node = universe.RenderList.head; node != NULL; node = node->next)
+    {
+        if ((SpaceObj *)listGetStructOfNode(node) == rndXrPickTarget)
+        {
+            return rndXrPickTarget;
+        }
+    }
+    rndXrPickTarget = NULL;
+    return NULL;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrPickCompute
+    Description : Recompute the selection circles of the objects in the render list with the
+                  pick camera, and the object under the cursor, after the UI pass. Clicks and
+                  drags, handled before the next frame, then use the pointer ray.
+    Inputs      : camera - the main view's camera
+----------------------------------------------------------------------------*/
+static void rndXrPickCompute(Camera *camera)
+{
+    hmatrix modelView, projection;
+    GLfloat view[16], nx, ny;
+    GLfloat *p = (GLfloat *)&projection;
+    Node *objnode;
+    SpaceObj *spaceobj;
+    sdword j;
+
+    rndXrLookAtMatrix = rndCameraMatrix;    // the UI pass's: the game camera alone
+    rndXrLookAtValid = TRUE;
+    xrPickViewMatrix(rndXrUnitsPerMetre(camera), view);
+    rndXrMatMul(view, (GLfloat *)&rndCameraMatrix, (GLfloat *)&modelView);
+    projection = rndProjectionMatrix;       // the UI layer's field of view and aspect
+    // The view axis lands where xr.c parks the cursor, not where the game's cursor is now: a
+    // right-button press moves that to the centre (camera drag) and puts it back on release,
+    // when the context menu looks for the ship under it.
+    xrPickNdc(&nx, &ny);
+    for (j = 0; j < 4; j++)
+    {                                       // shift: the view axis lands on the cursor
+        p[j * 4 + 0] += nx * p[j * 4 + 3];
+        p[j * 4 + 1] += ny * p[j * 4 + 3];
+    }
+
+    mouseCursorObjPtr = NULL;
+#if PIE_MOVE_NEARTO
+    selClosestTarget = NULL;
+    selClosestDistance = SDWORD_Max;
+#endif
+    // the same objects, and conditions, as rndMainViewRenderFunction
+    for (objnode = universe.RenderList.head; objnode != NULL; objnode = objnode->next)
+    {
+        spaceobj = (SpaceObj *)listGetStructOfNode(objnode);
+        switch (spaceobj->header.objtype)
+        {
+            case OBJ_ShipType:
+            {
+                Ship *ship = (Ship *)spaceobj;
+                if (ship->staticinfo->common.LOD != NULL &&
+                    (!bitTest(ship->header.flags, SOF_Cloaked) ||
+                     ship->playerowner == universe.curPlayerPtr ||
+                     proximityCanPlayerSeeShip(universe.curPlayerPtr, ship)))
+                {
+                    selCircleCompute(&modelView, &projection, &ship->targetable);
+                }
+                break;
+            }
+            case OBJ_DerelictType:
+            {
+                Derelict *derelict = (Derelict *)spaceobj;
+                if (derelict->staticinfo->worldRender)
+                {
+                    break;
+                }
+                if (derelict->derelicttype == HyperspaceGate)
+                {
+                    selCircleCompute(&modelView, &projection, &derelict->targetable);
+                    break;
+                }
+            }   // else fall through
+            case OBJ_AsteroidType:
+            case OBJ_DustType:
+            case OBJ_GasType:
+            case OBJ_MissileType:
+                if (!bitTest(spaceobj->header.flags, SOF_Cloaked) && spaceobj->staticinfo->LOD != NULL)
+                {
+                    selCircleCompute(&modelView, &projection, (SpaceObjRotImpTarg *)spaceobj);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    rndXrPickTarget = (SpaceObj *)selSelectionClick(universe.RenderList.head, camera,
+                                                    mouseCursorX(), mouseCursorY(), TRUE, TRUE);
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrOverlayObject
+    Description : Eye pass: set up the 2D overlays of one object (health bar, selection and
+                  tactical brackets) as a card that faces this eye: centred on the object,
+                  perpendicular to the line of sight to it, upright (LOCAL space up). Turning
+                  or tilting the head doesn't turn the card, unlike overlays drawn flat on the
+                  eye image.
+                  The object's selection circle is recomputed for a camera at the eye looking
+                  straight at it (same angular size per pixel as the eye's image), and the
+                  projection is set to map that camera's image plane, placed at the object,
+                  into the eye's image.
+    Inputs      : target - the object about to have its overlays drawn
+    Note        : Does nothing outside eye passes. Called in 2D mode; the caller restores the
+                  projection (identity) when done.
+----------------------------------------------------------------------------*/
+void rndXrOverlayObject(SpaceObjRotImpTarg *target)
+{
+    const GLfloat *cm = (const GLfloat *)&rndCameraMatrix;      // world -> eye camera
+    GLfloat t[4], upEye[3], eye[3], up[3], f[3], r[3], o[3];
+    GLfloat mv[16], proj[16], card[16], viewProj[16], m[16];
+    real32 d, hx, hy, dot;
+    bool32 underMouseOff;
+    sdword i, j;
+
+    if (rndEyeIndex < 0)
+    {
+        return;
+    }
+    // eye position and LOCAL up in world coordinates (inverse of the rigid camera matrix)
+    xrEyeUp(rndEyeIndex, upEye);
+    for (j = 0; j < 3; j++)
+    {
+        eye[j] = -(cm[j * 4 + 0] * cm[12] + cm[j * 4 + 1] * cm[13] + cm[j * 4 + 2] * cm[14]);
+        up[j] = cm[j * 4 + 0] * upEye[0] + cm[j * 4 + 1] * upEye[1] + cm[j * 4 + 2] * upEye[2];
+    }
+    o[0] = target->impactable.collInfo.collPosition.x;
+    o[1] = target->impactable.collInfo.collPosition.y;
+    o[2] = target->impactable.collInfo.collPosition.z;
+    for (j = 0; j < 3; j++) f[j] = o[j] - eye[j];
+    d = fsqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (d < 1e-3f)
+    {
+        return;
+    }
+    for (j = 0; j < 3; j++) f[j] /= d;
+    dot = up[0] * f[0] + up[1] * f[1] + up[2] * f[2];
+    for (j = 0; j < 3; j++) up[j] -= dot * f[j];
+    dot = fsqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (dot < 1e-4f)
+    {   // straight above or below: no upright, keep the eye image's
+        return;
+    }
+    for (j = 0; j < 3; j++) up[j] /= dot;
+    r[0] = f[1] * up[2] - f[2] * up[1];             // right = forward x up
+    r[1] = f[2] * up[0] - f[0] * up[2];
+    r[2] = f[0] * up[1] - f[1] * up[0];
+
+    // the facing camera: at the eye, looking at the object; symmetric frustum with the eye's
+    // angular size per pixel
+    xrEyeFrustum(rndEyeIndex, t);
+    hx = (t[1] - t[0]) * 0.5f;
+    hy = (t[3] - t[2]) * 0.5f;
+    memset(mv, 0, sizeof(mv));
+    for (j = 0; j < 3; j++)
+    {
+        mv[j * 4 + 0] = r[j];
+        mv[j * 4 + 1] = up[j];
+        mv[j * 4 + 2] = -f[j];
+    }
+    mv[12] = -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]);
+    mv[13] = -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]);
+    mv[14] = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
+    mv[15] = 1.0f;
+    memcpy(proj, &rndProjectionMatrix, sizeof(proj));
+    proj[0] = 1.0f / hx;
+    proj[5] = 1.0f / hy;
+    proj[8] = proj[9] = 0.0f;
+    underMouseOff = selUnderMouseOff;
+    selUnderMouseOff = TRUE;
+    selCircleCompute((hmatrix *)mv, (hmatrix *)proj, target);
+    selUnderMouseOff = underMouseOff;
+
+    // its image plane, at the object: NDC (x, y) -> o + x * d * hx * right + y * d * hy * up
+    memset(card, 0, sizeof(card));
+    for (j = 0; j < 3; j++)
+    {
+        card[0 + j] = d * hx * r[j];
+        card[4 + j] = d * hy * up[j];
+        card[12 + j] = o[j];
+    }
+    card[15] = 1.0f;
+    rndXrMatMul((const GLfloat *)&rndProjectionMatrix, cm, viewProj);
+    rndXrMatMul(viewProj, card, m);
+    for (i = 0; i < 4; i++)
+    {   // keep NDC depth inside the clip volume (2D overlays draw without depth test)
+        m[i * 4 + 2] = 0.0f;
+    }
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(m);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrPointerDraw
+    Description : Eye pass: draw the pointer's laser (to the pick target, or a few metres) and
+                  a box around the pick target.
+    Inputs      : camera - the main view's camera
+    Note        : Called in 2D mode after the eye's 3D scene, with MAIN_WindowWidth/Height set
+                  to the eye viewport (mrRegionDraw).
+----------------------------------------------------------------------------*/
+void rndXrPointerDraw(Camera *camera)
+{
+    real32 scale;
+    GLfloat origin[3], dir[3], view[16];
+    vector a, b;
+    SpaceObj *target;
+    const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
+
+    if (rndEyeIndex < 0 || !rndXrLookAtValid)
+    {
+        return;
+    }
+    scale = rndXrUnitsPerMetre(camera);
+    if (!xrPointerRay(scale, origin, dir))
+    {
+        return;
+    }
+    target = rndXrPickTargetGet();
+    a.x = origin[0];
+    a.y = origin[1];
+    a.z = origin[2];
+    if (target != NULL)
+    {   // world -> game camera space, which is LOCAL space scaled to game units
+        vector *w = &target->posinfo.position;
+        b.x = m[0] * w->x + m[4] * w->y + m[8] * w->z + m[12];
+        b.y = m[1] * w->x + m[5] * w->y + m[9] * w->z + m[13];
+        b.z = m[2] * w->x + m[6] * w->y + m[10] * w->z + m[14];
+    }
+    else
+    {
+        b.x = origin[0] + dir[0] * RND_XR_LASER_METRES * scale;
+        b.y = origin[1] + dir[1] * RND_XR_LASER_METRES * scale;
+        b.z = origin[2] + dir[2] * RND_XR_LASER_METRES * scale;
+    }
+
+    // laser, in LOCAL space: projection = this eye's frustum, view = the eye alone
+    xrEyeViewMatrix(rndEyeIndex, scale, view);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadMatrixf((GLfloat *)&rndProjectionMatrix);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadMatrixf(view);
+    glEnable(GL_DEPTH_TEST);
+    glLineWidth(2.0f);
+    primLine3(&a, &b, RND_XR_LASER_COLOR);
+    glLineWidth(1.0f);
+    glDisable(GL_DEPTH_TEST);
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+
+    // box around the target, facing this eye
+    if (target != NULL && bitTest(target->header.flags, SOF_Targetable))
+    {
+        CollInfo *coll = &((SpaceObjRotImpTarg *)target)->impactable.collInfo;
+        if (coll->selCircleRadius > 0.0f)
+        {
+            rndXrOverlayObject((SpaceObjRotImpTarg *)target);
+            rectangle rect;
+            real32 r = max(coll->selCircleRadius, selMinSelectionRadius);
+            rect.x0 = primGLToScreenX(coll->selCircleX - r);
+            rect.x1 = primGLToScreenX(coll->selCircleX + r);
+            rect.y0 = primGLToScreenY(coll->selCircleY + r);
+            rect.y1 = primGLToScreenY(coll->selCircleY - r);
+            primRectOutline2(&rect, 2, RND_XR_TARGET_COLOR);
+        }
+    }
+}
+#endif
+
+/*-----------------------------------------------------------------------------
     Name        : rndBackgroundRender
     Description : Render the background of a mission sphere
     Inputs      : radius - radius of mission sphere
@@ -2547,6 +2873,9 @@ void rndMainViewRenderFunction(Camera *camera)
     static real32 cameraOffset[3] = {0.0f, 0.0f, 0.0f};
     static bool32   cameraFloating = FALSE;
 
+#ifdef HW_ENABLE_XR
+    if (!rndXrPicking)      // (picking: the pick camera pass after the UI pass sets it)
+#endif
     mouseCursorObjPtr  = NULL;               //Falko: got an obscure crash where mouseCursorObjPtr was mangled, will this work?
 
     dbgAssertOrIgnore(camera != NULL); //verify parameters
@@ -4042,6 +4371,8 @@ DEFINE_TASK(rndRenderTask)
         // scene into the eye's viewport; the remaining "full" passes draw everything.
 #ifdef HW_ENABLE_XR
         rndPassCount = xrFrameBegin();
+        rndXrPicking = xrPickActive();
+        selUnderMouseOff = rndXrPicking;
         rndFirstFullPass = 0;
         while (rndFirstFullPass < rndPassCount - 1 && xrPassEye(rndFirstFullPass) >= 0)
         {
@@ -4279,6 +4610,13 @@ DEFINE_TASK(rndRenderTask)
             }
 #endif
         }
+#ifdef HW_ENABLE_XR
+        selUnderMouseOff = FALSE;
+        if (rndXrPicking && rndUiLayerPass && gameIsRunning && mrCamera != NULL)
+        {   // the last pass was the UI layer, whose matrices the pick camera builds on
+            rndXrPickCompute(mrCamera);
+        }
+#endif
 #if 0
 #if defined (HW_GAME_DEMO)
         ;
