@@ -219,6 +219,7 @@ static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
 
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
+int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
 
 // Camera control: the game's joystick hooks (Camera.c), consumed and reset every frame.
 extern short camJoyZoom, camJoyDeclination, camJoyRightAscension;
@@ -1139,7 +1140,8 @@ static void updatePointer(void)
     }
     int onPlane = aimScreenUV(&aimPose, &u, &v);
     int onScreen = onPlane && u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f;
-    int taskbarBand = onPlane && u >= 0.0f && u < 1.0f && v >= 1.0f && v < 1.0f + TASKBAR_BAND;
+    int taskbarBand = onPlane && u >= 0.0f && u < 1.0f && v >= 1.0f && v < 1.0f + TASKBAR_BAND &&
+                      !mrTaskbarBlocked();
     if (onScreen || taskbarBand)
     {
         x = (int)(u * scWidth);

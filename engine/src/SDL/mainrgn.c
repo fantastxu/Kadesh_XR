@@ -5440,6 +5440,9 @@ static regionhandle mrMouseRegionAt(regionhandle reg, sdword x, sdword y)
 void rndXrSelectionRectDraw(Camera *camera, rectangle *rect);  // render.c
 #endif
 
+extern regionhandle tbBumperRegion;                         //TaskBar.c
+int mrTaskbarBlocked(void);
+
 int mrPointOnMainView(int x, int y)
 {
     regionhandle reg;
@@ -5449,7 +5452,17 @@ int mrPointOnMainView(int x, int y)
         return FALSE;
     }
     reg = mrMouseRegionAt(&regRootRegion, x, y);
+    if (reg != NULL && reg == tbBumperRegion && mrTaskbarBlocked())
+    {                                                       //the taskbar won't pop up: not a panel
+        return TRUE;
+    }
     return reg == NULL || reg == ghMainRegion;
+}
+
+// The taskbar doesn't pop up now (TaskBar.c ignores its bumper while the move command is up).
+int mrTaskbarBlocked(void)
+{
+    return piePointSpecMode != PSM_Idle;
 }
 
 /*-----------------------------------------------------------------------------
