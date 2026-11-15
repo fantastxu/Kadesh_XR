@@ -1430,7 +1430,10 @@ static hmatrix rndXrLookAtMatrix;       // the game camera's look-at (UI pass of
 static GLfloat rndXrCardView[16], rndXrCardProjection[16];  // last rndXrOverlayObject camera
 static bool32 rndXrLookAtValid = FALSE;
 
-#define RND_XR_LASER_METRES     3.0f    // laser length when it points at nothing
+// The laser reaches as far as anything is drawn (RENDER_MAXVIEWABLE_DISTANCE, from the game
+// camera) unless it hits the pick target. It is a ribbon of real width facing the eye, so it
+// thins with distance, plus a thin line for where the ribbon is under a pixel.
+#define RND_XR_LASER_WIDTH_M    0.003f
 #define RND_XR_LASER_COLOR      colRGB(80, 200, 255)
 #define RND_XR_TARGET_COLOR     colRGB(80, 200, 255)
 #define RND_XR_TARGET_SCALE     1.25f   // models reach a little past their collision boxes
@@ -1698,7 +1701,7 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
 void rndXrPointerDraw(Camera *camera)
 {
     real32 scale;
-    GLfloat origin[3], dir[3], view[16];
+    GLfloat origin[3], dir[3], view[16], eyePos[3];
     vector a, b;
     SpaceObj *target;
     const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
@@ -1725,13 +1728,15 @@ void rndXrPointerDraw(Camera *camera)
     }
     else
     {
-        b.x = origin[0] + dir[0] * RND_XR_LASER_METRES * scale;
-        b.y = origin[1] + dir[1] * RND_XR_LASER_METRES * scale;
-        b.z = origin[2] + dir[2] * RND_XR_LASER_METRES * scale;
+        real32 length = fsqrt(RENDER_MAXVIEWABLE_DISTANCE_SQR);
+        b.x = origin[0] + dir[0] * length;
+        b.y = origin[1] + dir[1] * length;
+        b.z = origin[2] + dir[2] * length;
     }
 
     // laser, in LOCAL space: projection = this eye's frustum, view = the eye alone
     xrEyeViewMatrix(rndEyeIndex, scale, view);
+    xrEyePosition(rndEyeIndex, scale, eyePos);
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
     glLoadMatrixf((GLfloat *)&rndProjectionMatrix);
@@ -1739,9 +1744,35 @@ void rndXrPointerDraw(Camera *camera)
     glPushMatrix();
     glLoadMatrixf(view);
     glEnable(GL_DEPTH_TEST);
-    glLineWidth(2.0f);
+    {
+        vector *ends[2] = {&a, &b};
+        GLfloat side[2][3];
+        sdword e, k;
+        for (e = 0; e < 2; e++)
+        {   // side = dir x (point - eye), half the width long
+            GLfloat v[3], len;
+            v[0] = ends[e]->x - eyePos[0];
+            v[1] = ends[e]->y - eyePos[1];
+            v[2] = ends[e]->z - eyePos[2];
+            side[e][0] = dir[1] * v[2] - dir[2] * v[1];
+            side[e][1] = dir[2] * v[0] - dir[0] * v[2];
+            side[e][2] = dir[0] * v[1] - dir[1] * v[0];
+            len = fsqrt(side[e][0] * side[e][0] + side[e][1] * side[e][1] + side[e][2] * side[e][2]);
+            if (len < 1e-6f) len = 1e-6f;
+            for (k = 0; k < 3; k++) side[e][k] *= RND_XR_LASER_WIDTH_M * 0.5f * scale / len;
+        }
+        GLboolean cull = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_CULL_FACE);                // the ribbon's winding depends on the view
+        glColor3ub(colRed(RND_XR_LASER_COLOR), colGreen(RND_XR_LASER_COLOR), colBlue(RND_XR_LASER_COLOR));
+        glBegin(GL_TRIANGLE_STRIP);
+        glVertex3f(a.x - side[0][0], a.y - side[0][1], a.z - side[0][2]);
+        glVertex3f(a.x + side[0][0], a.y + side[0][1], a.z + side[0][2]);
+        glVertex3f(b.x - side[1][0], b.y - side[1][1], b.z - side[1][2]);
+        glVertex3f(b.x + side[1][0], b.y + side[1][1], b.z + side[1][2]);
+        glEnd();
+        if (cull) glEnable(GL_CULL_FACE);
+    }
     primLine3(&a, &b, RND_XR_LASER_COLOR);
-    glLineWidth(1.0f);
     glDisable(GL_DEPTH_TEST);
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();

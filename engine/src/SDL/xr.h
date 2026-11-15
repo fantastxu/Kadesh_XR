@@ -37,6 +37,8 @@ void xrEyeFrustum(int eye, float tangents[4]);
 void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16]);
 // LOCAL space up in the eye's camera space.
 void xrEyeUp(int eye, float up[3]);
+// The eye's position in LOCAL space, scaled to game units.
+void xrEyePosition(int eye, float unitsPerMetre, float p[3]);
 // World scale (XR menu preset): game units per metre of head movement, for a camera this far
 // from its focus point. Blends smoothly for half a second after a change.
 float xrUnitsPerMetre(float cameraDistance);

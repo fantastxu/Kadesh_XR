@@ -1533,6 +1533,13 @@ void xrEyeViewMatrix(int eye, float unitsPerMetre, float m[16])
     poseViewMatrix(&eyeViews[eye].pose, unitsPerMetre, m);
 }
 
+void xrEyePosition(int eye, float unitsPerMetre, float p[3])
+{
+    p[0] = eyeViews[eye].pose.position.x * unitsPerMetre;
+    p[1] = eyeViews[eye].pose.position.y * unitsPerMetre;
+    p[2] = eyeViews[eye].pose.position.z * unitsPerMetre;
+}
+
 void xrEyeUp(int eye, float up[3])
 {
     XrVector3f y = {0.0f, 1.0f, 0.0f};
