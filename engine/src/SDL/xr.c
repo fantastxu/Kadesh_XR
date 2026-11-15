@@ -212,6 +212,9 @@ static XrPosef pickPose;            // pick camera (aim pose, LOCAL space)
 static XrPosef aimPose;             // pointer hand's aim pose this frame
 static int aimValid;
 static int pickCursorX, pickCursorY;
+// The pick camera's vertical field of view: wider than the HUD's, so a drag can sweep +-45
+// degrees before the cursor hits the edge of the pick camera's image.
+#define PICK_FIELD_OF_VIEW 90.0f
 static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
 
@@ -1067,6 +1070,26 @@ static void moveCursor(int x, int y)
 
 static XrVector3f rotateInverse(XrQuaternionf q, XrVector3f v);
 
+// The same forward direction (-Z) without roll: up as close to LOCAL up as possible. The pick
+// camera uses it, so a wrist twist doesn't tilt the selection rectangle.
+static XrQuaternionf levelOrientation(XrQuaternionf q)
+{
+    float fx = -2.0f * (q.x * q.z + q.w * q.y);
+    float fy = -2.0f * (q.y * q.z - q.w * q.x);
+    float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
+    float yaw = atan2f(-fx, -fz);                   // about +Y, 0 = looking down -Z
+    float pitch = asinf(fy < -1.0f ? -1.0f : fy > 1.0f ? 1.0f : fy);   // about +X
+    XrQuaternionf r;
+    float cy = cosf(yaw * 0.5f), sy = sinf(yaw * 0.5f);
+    float cp = cosf(pitch * 0.5f), sp = sinf(pitch * 0.5f);
+    // r = yaw(Y) * pitch(X)
+    r.w = cy * cp;
+    r.x = cy * sp;
+    r.y = sy * cp;
+    r.z = -sy * sp;
+    return r;
+}
+
 // Trigger held after a press in 3D: the cursor pixel where the ray lands in the frozen pick
 // camera's view (the game's selection rectangle is drawn in that view).
 static void pickCursorFromRay(int *px, int *py)
@@ -1076,7 +1099,7 @@ static void pickCursorFromRay(int *px, int *py)
                     -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
     XrVector3f e = rotateInverse(pickPose.orientation, d);     // in the pick camera: -Z forward
     if (e.z > -0.05f) e.z = -0.05f;
-    float tanY = tanf(UI_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+    float tanY = xrPickTanHalfFov();
     float aspect = (float)scWidth / (float)scHeight;
     float nx, ny;
     xrPickNdc(&nx, &ny);
@@ -1134,9 +1157,17 @@ static void updatePointer(void)
         x = scWidth / 2;
         y = scHeight / 2;
     }
+    // Park the cursor in the middle (it's hidden in 3D): drags can go equally far every way.
+    // Unless a panel covers the middle (tutorial text...), where clicks would go to the panel.
+    if (mrPointOnMainView(scWidth / 2, scHeight / 2))
+    {
+        x = scWidth / 2;
+        y = scHeight / 2;
+    }
     if (!pickActive) LOGI("pointer: 3D at %d,%d", x, y);
     pickActive = 1;
     pickPose = aimPose;
+    pickPose.orientation = levelOrientation(aimPose.orientation);
     pickCursorX = x;
     pickCursorY = y;
     moveCursor(x, y);
@@ -1564,10 +1595,43 @@ void xrPickViewMatrix(float unitsPerMetre, float m[16])
     poseViewMatrix(&pickPose, unitsPerMetre, m);
 }
 
+float xrPickTanHalfFov(void)
+{
+    return tanf(PICK_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+}
+
 void xrPickNdc(float *x, float *y)
 {
     *x = (float)pickCursorX / (float)scWidth * 2.0f - 1.0f;
     *y = 1.0f - (float)pickCursorY / (float)scHeight * 2.0f;
+}
+
+int xrPickPixelRay(int x, int y, float unitsPerMetre, float origin[3], float direction[3])
+{
+    if (!xrPickActive() || !pickDragging) return 0;
+    float tanY = xrPickTanHalfFov();
+    float aspect = (float)scWidth / (float)scHeight;
+    float nx0, ny0;
+    xrPickNdc(&nx0, &ny0);
+    float nx = (float)x / (float)scWidth * 2.0f - 1.0f;
+    float ny = 1.0f - (float)y / (float)scHeight * 2.0f;
+    // pick camera space (-Z forward) -> LOCAL: v' = q v q^-1
+    XrVector3f v = {(nx - nx0) * tanY * aspect, (ny - ny0) * tanY, -1.0f};
+    XrQuaternionf q = pickPose.orientation;
+    float tx = 2.0f * (q.y * v.z - q.z * v.y);
+    float ty = 2.0f * (q.z * v.x - q.x * v.z);
+    float tz = 2.0f * (q.x * v.y - q.y * v.x);
+    float dx = v.x + q.w * tx + (q.y * tz - q.z * ty);
+    float dy = v.y + q.w * ty + (q.z * tx - q.x * tz);
+    float dz = v.z + q.w * tz + (q.x * ty - q.y * tx);
+    float len = sqrtf(dx * dx + dy * dy + dz * dz);
+    direction[0] = dx / len;
+    direction[1] = dy / len;
+    direction[2] = dz / len;
+    origin[0] = pickPose.position.x * unitsPerMetre;
+    origin[1] = pickPose.position.y * unitsPerMetre;
+    origin[2] = pickPose.position.z * unitsPerMetre;
+    return 1;
 }
 
 int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3])

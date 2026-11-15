@@ -51,9 +51,14 @@ int xrPickActive(void);
 float xrHudDistance(void);
 void xrPickViewMatrix(float unitsPerMetre, float m[16]);
 void xrPickNdc(float *x, float *y);
+// tan(half the pick camera's vertical field of view); same aspect as the window.
+float xrPickTanHalfFov(void);
 // The pointer's aim ray in LOCAL space scaled to game units (origin) and its unit direction.
 // Returns 0 unless picking is active.
 int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3]);
+// While a drag holds the pick camera: the ray through cursor pixel (x, y) of the pick camera
+// (LOCAL space, origin scaled to game units). Returns 0 otherwise.
+int xrPickPixelRay(int x, int y, float unitsPerMetre, float origin[3], float direction[3]);
 
 #endif
 

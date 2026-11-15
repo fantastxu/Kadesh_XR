@@ -1516,7 +1516,12 @@ static void rndXrPickCompute(Camera *camera)
     rndXrLookAtValid = TRUE;
     xrPickViewMatrix(rndXrUnitsPerMetre(camera), view);
     rndXrMatMul(view, (GLfloat *)&rndCameraMatrix, (GLfloat *)&modelView);
-    projection = rndProjectionMatrix;       // the UI layer's field of view and aspect
+    projection = rndProjectionMatrix;       // the UI layer's aspect; the pick camera's wider fov
+    {
+        GLfloat k = (GLfloat)(tan(xrUiFieldOfView() * PI / 360.0) / xrPickTanHalfFov());
+        p[0] *= k;
+        p[5] *= k;
+    }
     // The view axis lands where xr.c parks the cursor, not where the game's cursor is now: a
     // right-button press moves that to the centre (camera drag) and puts it back on release,
     // when the context menu looks for the ship under it.
@@ -1839,6 +1844,89 @@ void rndXrPointerDraw(Camera *camera)
         }
     }
 }
+/*-----------------------------------------------------------------------------
+    Name        : rndXrSelectionRectDraw
+    Description : Eye pass: the selection rectangle being dragged, as the cone it selects:
+                  from the controller through the rectangle's corners in the (frozen) pick
+                  camera, with the rectangle drawn at the HUD's distance.
+    Inputs      : camera - the main view's camera
+                  rect - the selection rectangle, in pick camera pixels
+----------------------------------------------------------------------------*/
+void rndXrSelectionRectDraw(Camera *camera, rectangle *rect)
+{
+    const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
+    real32 scale, depth, d;
+    GLfloat origin[3], dir[4][3], axis[3], view[16], c[3];
+    vector o, p[4];
+    sdword corner[4][2], k, index;
+    sdword cx, cy;
+
+    if (rndEyeIndex < 0 || !rndXrLookAtValid || (rect->x0 == rect->x1 && rect->y0 == rect->y1))
+    {
+        return;
+    }
+    scale = rndXrUnitsPerMetre(camera);
+    corner[0][0] = rect->x0; corner[0][1] = rect->y0;
+    corner[1][0] = rect->x1; corner[1][1] = rect->y0;
+    corner[2][0] = rect->x1; corner[2][1] = rect->y1;
+    corner[3][0] = rect->x0; corner[3][1] = rect->y1;
+    for (k = 0; k < 4; k++)
+    {
+        if (!xrPickPixelRay(corner[k][0], corner[k][1], scale, origin, dir[k]))
+        {
+            return;
+        }
+    }
+    cx = (rect->x0 + rect->x1) / 2;
+    cy = (rect->y0 + rect->y1) / 2;
+    xrPickPixelRay(cx, cy, scale, origin, axis);
+
+    // The rectangle goes a little behind the farthest object being selected (depth along the
+    // cone's axis), so what it selects is inside it; the HUD's distance if nothing is.
+    depth = 0.0f;
+    for (index = 0; index < selSelecting.numTargets; index++)
+    {
+        vector *w = &selSelecting.TargetPtr[index]->impactable.collInfo.collPosition;
+        c[0] = m[0] * w->x + m[4] * w->y + m[8] * w->z + m[12] - origin[0];
+        c[1] = m[1] * w->x + m[5] * w->y + m[9] * w->z + m[13] - origin[1];
+        c[2] = m[2] * w->x + m[6] * w->y + m[10] * w->z + m[14] - origin[2];
+        d = c[0] * axis[0] + c[1] * axis[1] + c[2] * axis[2];
+        depth = max(depth, d);
+    }
+    depth = depth > 0.0f ? depth * 1.1f : xrHudDistance() * scale;
+    for (k = 0; k < 4; k++)
+    {   // on the plane square to the axis at that depth
+        d = depth / max(dir[k][0] * axis[0] + dir[k][1] * axis[1] + dir[k][2] * axis[2], 0.05f);
+        p[k].x = origin[0] + dir[k][0] * d;
+        p[k].y = origin[1] + dir[k][1] * d;
+        p[k].z = origin[2] + dir[k][2] * d;
+    }
+    o.x = origin[0];
+    o.y = origin[1];
+    o.z = origin[2];
+
+    xrEyeViewMatrix(rndEyeIndex, scale, view);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadMatrixf((GLfloat *)&rndProjectionMatrix);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadMatrixf(view);
+    glEnable(GL_DEPTH_TEST);                // ships in front of the cone's far end hide it
+    glLineWidth(2.0f);
+    for (k = 0; k < 4; k++)
+    {
+        primLine3(&p[k], &p[(k + 1) & 3], TW_SELECT_BOX_COLOR);
+        primLine3(&o, &p[k], TW_SELECT_BOX_COLOR);
+    }
+    glLineWidth(1.0f);
+    glDisable(GL_DEPTH_TEST);
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+}
+
 /*-----------------------------------------------------------------------------
     Name        : rndXrCursorDraw
     Description : Eye pass: the game's cursor (its type shows add / attack / dock...) and the

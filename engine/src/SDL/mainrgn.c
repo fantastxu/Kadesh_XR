@@ -5436,6 +5436,10 @@ static regionhandle mrMouseRegionAt(regionhandle reg, sdword x, sdword y)
     return NULL;
 }
 
+#ifdef HW_ENABLE_XR
+void rndXrSelectionRectDraw(Camera *camera, rectangle *rect);  // render.c
+#endif
+
 int mrPointOnMainView(int x, int y)
 {
     regionhandle reg;
@@ -5601,6 +5605,10 @@ void mrRegionDraw(regionhandle reg)
         mrObjectOverlaysDraw();
 #ifdef HW_ENABLE_XR
         rndXrPointerDraw(mrCamera);
+        if (mrHoldLeft == mrSelectHold)
+        {
+            rndXrSelectionRectDraw(mrCamera, &mrSelectionRect);
+        }
         rndXrCursorDraw(mrCamera);
         glMatrixMode(GL_PROJECTION);    // back to the 2D mode's identity
         glLoadIdentity();
@@ -5640,6 +5648,9 @@ void mrRegionDraw(regionhandle reg)
     }
     if (mrHoldLeft == mrSelectHold)                         //the selection rectangle being dragged
     {
+#ifdef HW_ENABLE_XR
+        if (!xrPickActive())    // (else it is in pick camera pixels: the eye passes draw it)
+#endif
         primRectOutline2(&mrSelectionRect, 1, TW_SELECT_BOX_COLOR);
     }
 
