@@ -5402,6 +5402,32 @@ void toDrawRadialIndicator4(ShipPtr ship, real32 radius, real32 scale,color pass
     Return      :
 ----------------------------------------------------------------------------*/
 sdword mrFrameCounter = 0;
+/*-----------------------------------------------------------------------------
+    Name        : mrObjectOverlaysDraw
+    Description : Draw the 2D overlays attached to objects in the main view: tactical
+                  overlay icons, status (health bars etc.) of selected ships and the
+                  highlight of ships inside the selection rectangle being dragged.
+    Inputs      :
+    Outputs     :
+    Return      :
+    Note        : Uses the selection circles computed by the 3D pass just drawn, so in
+                  stereo it runs in each eye pass (phase 4b-7).
+----------------------------------------------------------------------------*/
+static void mrObjectOverlaysDraw(void)
+{
+    if (mrDrawTactical)
+    {                                                       //need better key mechanism
+        rndTextureEnable(FALSE);
+        glDisable(GL_TEXTURE_2D);
+        toAllShipsDraw();                                   //draw tactical overlays
+    }
+    selSelectedDraw();                                      //draw overlays for selected ships, if any
+    if (mrHoldLeft == mrSelectHold)                         //and the current selection progress
+    {
+        selSelectingDraw();
+    }
+}
+
 void mrRegionDraw(regionhandle reg)
 {
     udword shiftBits;
@@ -5512,11 +5538,23 @@ void mrRegionDraw(regionhandle reg)
     }
 
     if (rndEyeIndex >= 0)
-    {   // stereo eye pass: 3D only, the 2D overlays are on the virtual screen for now
+    {   // stereo eye pass: the 3D scene plus the overlays attached to objects (health bars,
+        // selection boxes, tactical icons). The rest of the 2D interface is on the UI layer.
+        GLint viewport[4];
+        sdword windowWidth = MAIN_WindowWidth, windowHeight = MAIN_WindowHeight;
 #ifdef HW_ENABLE_XR
         xrEyeSceneDrawn();
 #endif
         glDisable(GL_SCISSOR_TEST);
+        // The overlays work in normalized device coordinates (selCircleX/Y from this eye's
+        // matrices) plus offsets in screen pixels converted with MAIN_WindowWidth/Height.
+        // Pretend the window is the eye viewport so pixels stay square and 1:1.
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        MAIN_WindowWidth = viewport[2];
+        MAIN_WindowHeight = viewport[3];
+        mrObjectOverlaysDraw();
+        MAIN_WindowWidth = windowWidth;
+        MAIN_WindowHeight = windowHeight;
         return;
     }
 
@@ -5530,19 +5568,25 @@ void mrRegionDraw(regionhandle reg)
     {
         mrTacticalOverlayState(utyCapsLockToggleState());   //make sure we have the right TO state
     }
+    if (rndUiLayerPass)
+    {   // stereo: the eye passes drew these. Run them anyway, with colour writes masked, for
+        // their side effects in screen coordinates (tutorial pointers at a health bar).
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        mrObjectOverlaysDraw();
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+    else
+    {
+        mrObjectOverlaysDraw();
+    }
     if (mrDrawTactical)
-    {                                                       //need better key mechanism
+    {
         rndTextureEnable(FALSE);
         glDisable(GL_TEXTURE_2D);
-
-        toAllShipsDraw();                                   //draw tactical overlays
         toLegendDraw();                                     //draw legend for overlays
     }
-
-    selSelectedDraw();                                      //draw overlays for selected ships, if any
-    if (mrHoldLeft == mrSelectHold)                         //and then draw the current selection progress
+    if (mrHoldLeft == mrSelectHold)                         //the selection rectangle being dragged
     {
-        selSelectingDraw();
         primRectOutline2(&mrSelectionRect, 1, TW_SELECT_BOX_COLOR);
     }
 
