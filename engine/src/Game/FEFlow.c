@@ -2655,6 +2655,56 @@ udword feMenuBaseRegionProcess(regionhandle region, sdword ID, udword event, udw
     Note        : This is bound to the FEMan function(Dissapear) which should
                     only ever be used in menus.
 ----------------------------------------------------------------------------*/
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : feMenuBoundsGet
+    Description : The window rectangle covered by the pop-up menus now open (a right-click
+                  menu and its sub-menus), for XR to show them on their own panel (4b-8b).
+    Outputs     : r - x0, y0, x1, y1 in window pixels (y down, x1/y1 exclusive)
+    Return      : 0 if no menu is open
+    Note        : A menu's base region covers the whole window (to catch clicks outside);
+                  only its items count.
+----------------------------------------------------------------------------*/
+int feMenuBoundsGet(int r[4])
+{
+    sdword i;
+    regionhandle child;
+    int any = 0;
+
+    for (i = feStackIndex; i > feStackIndex - feMenuLevel && i > 0; i--)
+    {
+        if (feStack[i].baseRegion == NULL)
+        {
+            continue;
+        }
+        for (child = feStack[i].baseRegion->child; child != NULL; child = child->next)
+        {
+            if (bitTest(child->status, RSF_RegionDisabled | RSF_ToBeDeleted) ||
+                child->rect.x1 <= child->rect.x0 || child->rect.y1 <= child->rect.y0)
+            {
+                continue;
+            }
+            if (!any)
+            {
+                r[0] = child->rect.x0;
+                r[1] = child->rect.y0;
+                r[2] = child->rect.x1;
+                r[3] = child->rect.y1;
+                any = 1;
+            }
+            else
+            {
+                if (child->rect.x0 < r[0]) r[0] = child->rect.x0;
+                if (child->rect.y0 < r[1]) r[1] = child->rect.y0;
+                if (child->rect.x1 > r[2]) r[2] = child->rect.x1;
+                if (child->rect.y1 > r[3]) r[3] = child->rect.y1;
+            }
+        }
+    }
+    return any;
+}
+#endif
+
 void feMenuDisappear(char *string, featom *atom)
 {
     feMenuLevel--;

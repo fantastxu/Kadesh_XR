@@ -218,6 +218,22 @@ static int pickCursorX, pickCursorY;
 static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
 
+// Pop-up menus (right-click menu and its sub-menus) on their own panel (4b-8b): the HUD is a
+// wide flat plane, so a menu opened at the pointer far from its centre was seen at a slant. The
+// UI pass's menu rectangle is copied to a quad facing the head, placed where the menu was on the
+// HUD as it opened, and cleared from the HUD. The pointer's hit on the panel maps back to window
+// pixels.
+#define PANEL_MARGIN 4                  // pixels around the menu items (borders)
+int feMenuBoundsGet(int r[4]);          // FEFlow.c
+static PassTarget panelTarget;
+static int panelActive;                 // the UI pass's menus go on the panel this frame
+static int panelRect[4];                // the menus' window rectangle: x0, y0, x1, y1 (y down)
+static int panelAnchorX, panelAnchorY;  // the window pixel at panelAnchor
+static XrVector3f panelAnchor, panelRight, panelUp, panelNormal;    // LOCAL space
+static XrQuaternionf panelOrientation;
+static float panelMetresPerPixel;
+static int cursorOnPanel, panelDrag;    // the pointer is on the panel; the trigger was pressed there
+
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
 int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
 
@@ -620,6 +636,7 @@ static int createSwapchain(void)
     {
         if (!createPassTarget(&passTargets[i], scWidth, scHeight)) return 0;
     }
+    if (!createPassTarget(&panelTarget, scWidth, scHeight)) return 0;
     return createEyeSwapchains();
 }
 
@@ -843,6 +860,165 @@ static PassTarget *passTarget(int pass)
     return &passTargets[pass];
 }
 
+// The menus' rectangle of the UI pass (the bound framebuffer) to the panel's swapchain, at the
+// same pixels.
+static void copyPanel(void)
+{
+    uint32_t index = 0;
+    XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (!XR_CHECK(pxrAcquireSwapchainImage(panelTarget.handle, &ai, &index))) return;
+    XrSwapchainImageWaitInfo wi = {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    if (XR_CHECK(pxrWaitSwapchainImage(panelTarget.handle, &wi)))
+    {
+        GLint oldRead = 0, oldDraw = 0;
+        GLboolean scissor = raw_glIsEnabled(GL_SCISSOR_TEST);
+        int x0 = panelRect[0], x1 = panelRect[2];
+        int y0 = scHeight - panelRect[3], y1 = scHeight - panelRect[1];    // GL: y up
+        raw_glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldRead);
+        raw_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
+        if (scissor) raw_glDisable(GL_SCISSOR_TEST);
+        if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+        raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldDraw);
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, panelTarget.framebuffers[index]);
+        raw_glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+        if (scissor) raw_glEnable(GL_SCISSOR_TEST);
+        raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
+    }
+    XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    XR_CHECK(pxrReleaseSwapchainImage(panelTarget.handle, &ri));
+}
+
+static XrVector3f v3(float x, float y, float z) { XrVector3f v = {x, y, z}; return v; }
+static XrVector3f v3sub(XrVector3f a, XrVector3f b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
+static XrVector3f v3scaleAdd(XrVector3f a, XrVector3f b, float s) { return v3(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s); }
+static float v3dot(XrVector3f a, XrVector3f b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static XrVector3f v3cross(XrVector3f a, XrVector3f b)
+{
+    return v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+static XrVector3f v3normalize(XrVector3f a)
+{
+    float l = sqrtf(v3dot(a, a));
+    return l > 1e-6f ? v3(a.x / l, a.y / l, a.z / l) : a;
+}
+
+// Rotation with these axes as its columns.
+static XrQuaternionf quatFromBasis(XrVector3f x, XrVector3f y, XrVector3f z)
+{
+    XrQuaternionf q;
+    float trace = x.x + y.y + z.z;
+    if (trace > 0.0f)
+    {
+        float s = 0.5f / sqrtf(trace + 1.0f);
+        q.w = 0.25f / s;
+        q.x = (y.z - z.y) * s;
+        q.y = (z.x - x.z) * s;
+        q.z = (x.y - y.x) * s;
+    }
+    else if (x.x > y.y && x.x > z.z)
+    {
+        float s = 2.0f * sqrtf(1.0f + x.x - y.y - z.z);
+        q.w = (y.z - z.y) / s;
+        q.x = 0.25f * s;
+        q.y = (y.x + x.y) / s;
+        q.z = (z.x + x.z) / s;
+    }
+    else if (y.y > z.z)
+    {
+        float s = 2.0f * sqrtf(1.0f + y.y - x.x - z.z);
+        q.w = (z.x - x.z) / s;
+        q.x = (y.x + x.y) / s;
+        q.y = 0.25f * s;
+        q.z = (z.y + y.z) / s;
+    }
+    else
+    {
+        float s = 2.0f * sqrtf(1.0f + z.z - x.x - y.y);
+        q.w = (x.y - y.x) / s;
+        q.x = (z.x + x.z) / s;
+        q.y = (z.y + y.z) / s;
+        q.z = 0.25f * s;
+    }
+    return q;
+}
+
+// End of the UI pass: are menus open, and where does the panel go (fixed while they're open).
+static void updatePanel(void)
+{
+    int r[4];
+    if (!(stereoFrame && eyeSceneDrawn && eyeViewsValid) || !feMenuBoundsGet(r))
+    {
+        if (panelActive) LOGI("menu panel off");
+        panelActive = 0;
+        return;
+    }
+    r[0] -= PANEL_MARGIN;
+    r[1] -= PANEL_MARGIN;
+    r[2] += PANEL_MARGIN;
+    r[3] += PANEL_MARGIN;
+    if (r[0] < 0) r[0] = 0;
+    if (r[1] < 0) r[1] = 0;
+    if (r[2] > scWidth) r[2] = scWidth;
+    if (r[3] > scHeight) r[3] = scHeight;
+    if (r[2] <= r[0] || r[3] <= r[1])
+    {
+        panelActive = 0;
+        return;
+    }
+    if (!panelActive)
+    {   // opening: the menu's corner where it is on the HUD, the panel turned to face the head
+        XrVector3f head, worldUp = v3(0.0f, 1.0f, 0.0f);
+        panelMetresPerPixel = screenWidth / (float)scWidth;
+        panelAnchorX = r[0];
+        panelAnchorY = r[1];
+        panelAnchor = v3(((float)r[0] - scWidth * 0.5f) * panelMetresPerPixel,
+                         screenY + (scHeight * 0.5f - (float)r[1]) * panelMetresPerPixel,
+                         -screenDistance);
+        head = v3((eyeViews[0].pose.position.x + eyeViews[1].pose.position.x) * 0.5f,
+                  (eyeViews[0].pose.position.y + eyeViews[1].pose.position.y) * 0.5f,
+                  (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
+        panelNormal = v3normalize(v3sub(head, panelAnchor));
+        panelRight = v3cross(worldUp, panelNormal);
+        if (v3dot(panelRight, panelRight) < 1e-6f) panelRight = v3(1.0f, 0.0f, 0.0f);
+        panelRight = v3normalize(panelRight);
+        panelUp = v3cross(panelNormal, panelRight);
+        panelOrientation = quatFromBasis(panelRight, panelUp, panelNormal);
+        LOGI("menu panel on at %d,%d", r[0], r[1]);
+    }
+    memcpy(panelRect, r, sizeof(panelRect));
+    panelActive = 1;
+}
+
+// The pointer's hit on the panel in window pixels. Outside the menus' rectangle: 0, or with
+// clamp the nearest pixel inside.
+static int panelHit(const XrPosef *pose, int clamp, int *px, int *py)
+{
+    XrQuaternionf q = pose->orientation;
+    XrVector3f o = pose->position;
+    XrVector3f d = v3(-2.0f * (q.x * q.z + q.w * q.y),
+                      -2.0f * (q.y * q.z - q.w * q.x),
+                      -(1.0f - 2.0f * (q.x * q.x + q.y * q.y)));
+    float dn = v3dot(d, panelNormal);
+    if (dn > -1e-4f) return 0;                          // parallel or from behind
+    float t = v3dot(v3sub(panelAnchor, o), panelNormal) / dn;
+    if (t <= 0.0f) return 0;
+    XrVector3f rel = v3sub(v3scaleAdd(o, d, t), panelAnchor);
+    float x = panelAnchorX + v3dot(rel, panelRight) / panelMetresPerPixel;
+    float y = panelAnchorY - v3dot(rel, panelUp) / panelMetresPerPixel;
+    int inside = x >= panelRect[0] && x < panelRect[2] && y >= panelRect[1] && y < panelRect[3];
+    if (!inside && !clamp) return 0;
+    if (x < panelRect[0]) x = (float)panelRect[0];
+    if (x > panelRect[2] - 1) x = (float)(panelRect[2] - 1);
+    if (y < panelRect[1]) y = (float)panelRect[1];
+    if (y > panelRect[3] - 1) y = (float)(panelRect[3] - 1);
+    *px = (int)x;
+    *py = (int)y;
+    return 1;
+}
+
 // Copy the framebuffer the pass drew into (the window, or render.c's eye framebuffer, whichever
 // is bound) to the pass's swapchain.
 static void copyFrameToSwapchain(int pass)
@@ -869,6 +1045,22 @@ static void copyFrameToSwapchain(int pass)
         raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->framebuffers[index]);
         raw_glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if (panelActive && stereoFrame && pass == EYE_COUNT)
+        {   // the menus are on the panel: transparent here
+            GLfloat clear[4];
+            GLboolean mask[4];
+            raw_glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+            raw_glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+            raw_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            raw_glEnable(GL_SCISSOR_TEST);
+            raw_glScissor(panelRect[0], scHeight - panelRect[3],
+                          panelRect[2] - panelRect[0], panelRect[3] - panelRect[1]);
+            raw_glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            raw_glClear(GL_COLOR_BUFFER_BIT);
+            raw_glDisable(GL_SCISSOR_TEST);
+            raw_glClearColor(clear[0], clear[1], clear[2], clear[3]);
+            raw_glColorMask(mask[0], mask[1], mask[2], mask[3]);
+        }
 
         if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
         if (scissor) raw_glEnable(GL_SCISSOR_TEST);
@@ -877,6 +1069,10 @@ static void copyFrameToSwapchain(int pass)
     }
     XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     XR_CHECK(pxrReleaseSwapchainImage(swapchain, &ri));
+    if (panelActive && stereoFrame && pass == EYE_COUNT)
+    {
+        copyPanel();
+    }
 }
 
 static Uint32 currentWindowId(void)
@@ -1127,6 +1323,30 @@ static void updatePointer(void)
         if (aimValid && aimAtScreen(&aimPose, &x, &y)) moveCursor(x, y);
         return;
     }
+    if (panelActive)
+    {   // menus open (on their panel)
+        if (panelHit(&aimPose, leftButtonDown && panelDrag, &x, &y))
+        {
+            if (!cursorOnPanel) LOGI("pointer: menu at %d,%d", x, y);
+            cursorOnPanel = 1;
+            pickActive = pickDragging = 0;
+            moveCursor(x, y);
+            return;
+        }
+        // elsewhere a click closes them (their base region covers the window): keep the cursor
+        // off the menus' (now blank) spot on the HUD
+        cursorOnPanel = 0;
+        pickActive = pickDragging = 0;
+        if (!aimAtScreen(&aimPose, &x, &y) ||
+            (x >= panelRect[0] && x < panelRect[2] && y >= panelRect[1] && y < panelRect[3]))
+        {
+            x = panelRect[0] >= 8 ? panelRect[0] - 8 : (panelRect[2] + 8 < scWidth ? panelRect[2] + 8 : scWidth - 1);
+            y = panelRect[1];
+        }
+        moveCursor(x, y);
+        return;
+    }
+    cursorOnPanel = 0;
     if (pickDragging)
     {
         pickCursorFromRay(&x, &y);
@@ -1290,6 +1510,7 @@ static void updateInput(XrTime time, XrDuration period)
         {
             leftButtonDown = pointerTrigger;
             pickDragging = leftButtonDown && pickActive;
+            panelDrag = leftButtonDown && cursorOnPanel;
             pushMouseButton(SDL_BUTTON_LEFT, leftButtonDown, cursorX, cursorY);
         }
         if (pointerGrip != rightButtonDown)
@@ -1592,6 +1813,23 @@ int xrPickActive(void)
     return xrActive && hudShown && pickActive;
 }
 
+int xrPointerHudPixel(int *x, int *y)
+{
+    float u, v;
+    if (!xrPickActive() || !aimValid || !aimScreenUV(&aimPose, &u, &v))
+    {
+        return 0;
+    }
+    // off the HUD: the nearest point of its edge
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    *x = (int)(u * (scWidth - 1));
+    *y = (int)(v * (scHeight - 1));
+    return 1;
+}
+
 void xrPickViewMatrix(float unitsPerMetre, float m[16])
 {
     poseViewMatrix(&pickPose, unitsPerMetre, m);
@@ -1703,6 +1941,7 @@ int xrFrameBegin(void)
 void xrPassEnd(int pass)
 {
     if (!inFrame || !frameState.shouldRender || pass < 0 || pass >= passCount) return;
+    if (pass == passCount - 1) updatePanel();
     copyFrameToSwapchain(pass);
     passesDone |= 1u << pass;
 }
@@ -1715,7 +1954,8 @@ static void endFrame(void)
     XrCompositionLayerSettingsFB quadSettings = {XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
     quadSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB |
                               XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB;
-    const XrCompositionLayerBaseHeader *layers[1 + XR_MAX_PASSES];
+    const XrCompositionLayerBaseHeader *layers[2 + XR_MAX_PASSES];
+    XrCompositionLayerQuad panelQuad;
     uint32_t layerCount = 0;
 
     // Bottom layer: the per-eye images, drawn by the eye passes (or the 4b-3 test pattern).
@@ -1785,6 +2025,32 @@ static void endFrame(void)
             quad->pose.position.x = (pass == 0 ? -0.5f : 0.5f) * SCREEN_WIDTH_M * 0.7f;
         }
         layers[layerCount++] = (const XrCompositionLayerBaseHeader *)quad;
+    }
+
+    // Topmost: the menus' panel.
+    if (haveEyes && panelActive && (passesDone & (1u << EYE_COUNT)))
+    {
+        float cx = (panelRect[0] + panelRect[2]) * 0.5f - panelAnchorX;
+        float cy = (panelRect[1] + panelRect[3]) * 0.5f - panelAnchorY;
+        XrVector3f c = v3scaleAdd(panelAnchor, panelRight, cx * panelMetresPerPixel);
+        c = v3scaleAdd(c, panelUp, -cy * panelMetresPerPixel);
+        memset(&panelQuad, 0, sizeof(panelQuad));
+        panelQuad.type = XR_TYPE_COMPOSITION_LAYER_QUAD;
+        panelQuad.space = localSpace;
+        panelQuad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        if (haveLayerSettings) panelQuad.next = &quadSettings;
+        panelQuad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                               XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+        panelQuad.subImage.swapchain = panelTarget.handle;
+        panelQuad.subImage.imageRect.offset.x = panelRect[0];
+        panelQuad.subImage.imageRect.offset.y = scHeight - panelRect[3];   // GL: rows from the bottom
+        panelQuad.subImage.imageRect.extent.width = panelRect[2] - panelRect[0];
+        panelQuad.subImage.imageRect.extent.height = panelRect[3] - panelRect[1];
+        panelQuad.pose.orientation = panelOrientation;
+        panelQuad.pose.position = c;
+        panelQuad.size.width = (panelRect[2] - panelRect[0]) * panelMetresPerPixel;
+        panelQuad.size.height = (panelRect[3] - panelRect[1]) * panelMetresPerPixel;
+        layers[layerCount++] = (const XrCompositionLayerBaseHeader *)&panelQuad;
     }
 
     XrFrameEndInfo fei = {XR_TYPE_FRAME_END_INFO};

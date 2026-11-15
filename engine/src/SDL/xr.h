@@ -47,6 +47,9 @@ float xrUnitsPerMetre(float cameraDistance);
 // of the game camera's look-at; projection: the UI layer's, shifted so the view axis lands on
 // NDC xrPickNdc, where the cursor is).
 int xrPickActive(void);
+// 3D mode: where the pointer's ray meets the HUD, in window pixels (clamped onto its edges), for
+// menus opened from the 3D view. Returns 0 if not in 3D mode or the ray points away from the HUD.
+int xrPointerHudPixel(int *x, int *y);
 // Distance (metres) of the HUD from the player.
 float xrHudDistance(void);
 void xrPickViewMatrix(float unitsPerMetre, float m[16]);

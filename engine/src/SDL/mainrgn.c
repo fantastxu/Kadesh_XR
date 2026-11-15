@@ -2902,6 +2902,32 @@ sdword mrDeleteAllAtomsWithin(fescreen *screen, sdword atomIndex)
     return(lowest);
 }
 
+// Where right-click menus open: at the cursor; in XR 3D mode (cursor parked, hidden) where the
+// pointer's ray meets the HUD (phase 4b-8b).
+static sdword mrMenuX(void)
+{
+#ifdef HW_ENABLE_XR
+    int x, y;
+    if (xrPointerHudPixel(&x, &y))
+    {
+        return x;
+    }
+#endif
+    return mouseCursorX();
+}
+
+static sdword mrMenuY(void)
+{
+#ifdef HW_ENABLE_XR
+    int x, y;
+    if (xrPointerHudPixel(&x, &y))
+    {
+        return y;
+    }
+#endif
+    return mouseCursorY();
+}
+
 /*-----------------------------------------------------------------------------
     Name        : mrMenuDisplay
     Description : Display a right-click menu for a certain set of ships
@@ -3025,7 +3051,7 @@ void mrMenuDisplay(udword actionMask, TypeOfFormation currentFormation, udword t
         newScreen->atoms[0].height -= gap[index].height;//decrease height of screen
     }
     //start the actual menu
-    feMenuStart(ghMainRegion, newScreen, mouseCursorX(), mouseCursorY());
+    feMenuStart(ghMainRegion, newScreen, mrMenuX(), mrMenuY());
     feTempMenuScreen = newScreen;
 #undef NUMBER_GAPS
 }
@@ -3156,13 +3182,13 @@ void mrRightClickMenu(void)
         {
             screen = feScreenFind("PlayerListRightClickAlly");
 
-            feMenuStart(ghMainRegion, screen, mouseCursorX(), mouseCursorY());
+            feMenuStart(ghMainRegion, screen, mrMenuX(), mrMenuY());
         }
         else
         {
             screen = feScreenFind("PlayerListRightClick");
 
-            feMenuStart(ghMainRegion, screen, mouseCursorX(), mouseCursorY());
+            feMenuStart(ghMainRegion, screen, mrMenuX(), mrMenuY());
         }
     }
 #if MR_VERBOSE_LEVEL >= 1
