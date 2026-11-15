@@ -172,6 +172,10 @@ void mouseCursorClear(udword mode);
 
 //cursor text code
 void mouseCursorTextDraw(void);
+#ifdef HW_ENABLE_XR
+void mouseDrawAt(sdword x, sdword y);
+void mouseCursorTextDrawNear(sdword x, sdword y);
+#endif
 
 //poll current location of mouse and store internally
 void mousePoll(void);

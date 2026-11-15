@@ -909,7 +909,33 @@ lifheader* mouseGetLIF(void)
 extern regionhandle spHyperspaceRollCallScreen;
 #define SX primScreenToGLX
 #define SY primScreenToGLY
+static void mouseDrawGeneral(bool32 frameUpdate);
+
 void mouseDraw(void)
+{
+    mouseDrawGeneral(TRUE);
+}
+
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : mouseDrawAt
+    Description : Draw the cursor (current type) at a given pixel, without the once-per-frame
+                  work of mouseDraw (visibility countdown, hover state reset).
+    Inputs      : x, y - pixel of the cursor's hot spot
+    Note        : XR stereo: the cursor drawn at the pointer's laser in eye passes.
+----------------------------------------------------------------------------*/
+void mouseDrawAt(sdword x, sdword y)
+{
+    sdword oldX = mouseCursorXPosition, oldY = mouseCursorYPosition;
+    mouseCursorXPosition = x;
+    mouseCursorYPosition = y;
+    mouseDrawGeneral(FALSE);
+    mouseCursorXPosition = oldX;
+    mouseCursorYPosition = oldY;
+}
+#endif
+
+static void mouseDrawGeneral(bool32 frameUpdate)
 {
     bool32 primModeOn = TRUE;
     lifheader *texture = NULL;
@@ -918,7 +944,7 @@ void mouseDraw(void)
     static mouseCursor mousehold = normal_mouse;
     static real32 mouseholdexpire = 0.0;
 
-    if (mouseWillBeVisible > 0)
+    if (frameUpdate && mouseWillBeVisible > 0)
     {
         mouseWillBeVisible--;
         if (!mouseWillBeVisible)
@@ -973,9 +999,9 @@ void mouseDraw(void)
     }
 
 #ifdef HW_ENABLE_XR
-    if (xrPickActive())
-    {   // the pointer is in the 3D view: its laser is the cursor (finish still resets hover state)
-        goto finish;
+    if (frameUpdate && xrPickActive())
+    {   // the pointer is in the 3D view: the eye passes draw the cursor at its laser
+        goto finish;    // (still resets the hover state)
     }
 #endif
     switch (mouseCursorType)
@@ -1069,6 +1095,12 @@ void mouseDraw(void)
         default:
             break;
     }
+#ifdef HW_ENABLE_XR
+    if (!frameUpdate && texture == mouseNormalBitmap)
+    {   // at the XR pointer's laser: only the special cursors (add, attack, dock...), no arrow
+        goto finish;
+    }
+#endif
     if (texture != NULL)
     {
         if (textureMouse)
@@ -1115,6 +1147,10 @@ void mouseDraw(void)
     if (!primModeOn)
     {
         primModeClearFunction2();
+    }
+    if (!frameUpdate)
+    {
+        return;
     }
     mouseCursorOverDistance = REALlyBig;
     mouseCursorOverShipType = MC_NO_SHIP;
@@ -1724,7 +1760,28 @@ void mouseSetCursorSetting(void)
     Outputs     : Screen text roughly resembling the name of the ship type
     Return      :
 ----------------------------------------------------------------------------*/
+static void mouseCursorTextDrawAt(sdword textX, sdword textY);
+
 void mouseCursorTextDraw(void)
+{
+#ifdef HW_ENABLE_XR
+    if (xrPickActive())
+    {   // drawn next to the cursor at the pointer's laser instead (eye passes)
+        return;
+    }
+#endif
+    mouseCursorTextDrawAt(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y);
+}
+
+#ifdef HW_ENABLE_XR
+// The ship-type text at a given pixel (top left), for the cursor at the pointer's laser.
+void mouseCursorTextDrawNear(sdword x, sdword y)
+{
+    mouseCursorTextDrawAt(x, y);
+}
+#endif
+
+static void mouseCursorTextDrawAt(sdword textX, sdword textY)
 {
     static sdword cursortexttype = MC_NO_SHIP;
     fonthandle fhSave;
@@ -1758,18 +1815,18 @@ void mouseCursorTextDraw(void)
             {                                               //if it's been seen closely
                 if (!singlePlayerGame)
                 {
-                    fontPrintf(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y, TW_CURSORTEXT_COLOR, "%s's %s",
+                    fontPrintf(textX, textY, TW_CURSORTEXT_COLOR, "%s's %s",
                               playerNames[mouseCursorEnemyPlayer], ShipTypeToNiceStr(mouseCursorEnemyType));
                 }
                 else
                 {
-                    fontPrintf(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y, TW_CURSORTEXT_COLOR,
+                    fontPrintf(textX, textY, TW_CURSORTEXT_COLOR,
                                ShipTypeToNiceStr(mouseCursorEnemyType));
                 }
             }
             else
             {
-                fontPrint(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y, TW_CURSORTEXT_COLOR,
+                fontPrint(textX, textY, TW_CURSORTEXT_COLOR,
                           strGetString(strEnemyShip));
             }
         }
@@ -1777,20 +1834,20 @@ void mouseCursorTextDraw(void)
         {
             if (!singlePlayerGame)
             {
-                fontPrintf(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y, TW_CURSORTEXT_COLOR, "%s's %s",
+                fontPrintf(textX, textY, TW_CURSORTEXT_COLOR, "%s's %s",
                           playerNames[mouseCursorEnemyPlayer], ShipTypeToNiceStr(mouseCursorEnemyType));
             }
             else
             {
                 // allied ships in the single player game (defector and traders) only
                 // display their shiptypes and not the player name
-                fontPrint(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y, TW_CURSORTEXT_COLOR,
+                fontPrint(textX, textY, TW_CURSORTEXT_COLOR,
                            ShipTypeToNiceStr(mouseCursorEnemyType));
             }
         }
         else
         {
-            fontPrint(TW_CURSORTEXT_X, MAIN_WindowHeight - TW_CURSORTEXT_Y, TW_CURSORTEXT_COLOR,
+            fontPrint(textX, textY, TW_CURSORTEXT_COLOR,
                        ShipTypeToNiceStr(cursortexttype));
         }
 

@@ -47,6 +47,8 @@ float xrUnitsPerMetre(float cameraDistance);
 // of the game camera's look-at; projection: the UI layer's, shifted so the view axis lands on
 // NDC xrPickNdc, where the cursor is).
 int xrPickActive(void);
+// Distance (metres) of the HUD from the player.
+float xrHudDistance(void);
 void xrPickViewMatrix(float unitsPerMetre, float m[16]);
 void xrPickNdc(float *x, float *y);
 // The pointer's aim ray in LOCAL space scaled to game units (origin) and its unit direction.

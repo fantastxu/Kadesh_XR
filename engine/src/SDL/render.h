@@ -105,6 +105,7 @@ extern sdword rndFirstFullPass; // first normal pass: per-frame work that follow
 #ifdef HW_ENABLE_XR
 extern bool32 rndXrPicking;     // XR ray picking this frame (4b-8)
 void rndXrPointerDraw(Camera *camera);
+void rndXrCursorDraw(Camera *camera);
 #endif
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context
 extern bool8  rndFogOn;

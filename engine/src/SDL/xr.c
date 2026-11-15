@@ -1549,6 +1549,11 @@ void xrEyeUp(int eye, float up[3])
     up[2] = w.z;
 }
 
+float xrHudDistance(void)
+{
+    return screenDistance;
+}
+
 int xrPickActive(void)
 {
     return xrActive && hudShown && pickActive;

@@ -1597,19 +1597,17 @@ static void rndXrPickCompute(Camera *camera)
     Note        : Does nothing outside eye passes. Called in 2D mode; the caller restores the
                   projection (identity) when done.
 ----------------------------------------------------------------------------*/
-void rndXrOverlayObject(SpaceObjRotImpTarg *target)
+// A card at world point o facing this eye (see rndXrOverlayObject): loads the projection that
+// maps the card's NDC into the eye's image, and gives the facing camera's view and projection.
+// Returns FALSE (projection untouched) if there is no upright for it.
+static bool32 rndXrCardAt(const GLfloat o[3], GLfloat mv[16], GLfloat proj[16])
 {
     const GLfloat *cm = (const GLfloat *)&rndCameraMatrix;      // world -> eye camera
-    GLfloat t[4], upEye[3], eye[3], up[3], f[3], r[3], o[3];
-    GLfloat mv[16], proj[16], card[16], viewProj[16], m[16];
+    GLfloat t[4], upEye[3], eye[3], up[3], f[3], r[3];
+    GLfloat card[16], viewProj[16], m[16];
     real32 d, hx, hy, dot;
-    bool32 underMouseOff;
     sdword i, j;
 
-    if (rndEyeIndex < 0)
-    {
-        return;
-    }
     // eye position and LOCAL up in world coordinates (inverse of the rigid camera matrix)
     xrEyeUp(rndEyeIndex, upEye);
     for (j = 0; j < 3; j++)
@@ -1617,34 +1615,31 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
         eye[j] = -(cm[j * 4 + 0] * cm[12] + cm[j * 4 + 1] * cm[13] + cm[j * 4 + 2] * cm[14]);
         up[j] = cm[j * 4 + 0] * upEye[0] + cm[j * 4 + 1] * upEye[1] + cm[j * 4 + 2] * upEye[2];
     }
-    o[0] = target->impactable.collInfo.collPosition.x;
-    o[1] = target->impactable.collInfo.collPosition.y;
-    o[2] = target->impactable.collInfo.collPosition.z;
     for (j = 0; j < 3; j++) f[j] = o[j] - eye[j];
     d = fsqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
     if (d < 1e-3f)
     {
-        return;
+        return FALSE;
     }
     for (j = 0; j < 3; j++) f[j] /= d;
     dot = up[0] * f[0] + up[1] * f[1] + up[2] * f[2];
     for (j = 0; j < 3; j++) up[j] -= dot * f[j];
     dot = fsqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
     if (dot < 1e-4f)
-    {   // straight above or below: no upright, keep the eye image's
-        return;
+    {   // straight above or below: no upright
+        return FALSE;
     }
     for (j = 0; j < 3; j++) up[j] /= dot;
     r[0] = f[1] * up[2] - f[2] * up[1];             // right = forward x up
     r[1] = f[2] * up[0] - f[0] * up[2];
     r[2] = f[0] * up[1] - f[1] * up[0];
 
-    // the facing camera: at the eye, looking at the object; symmetric frustum with the eye's
+    // the facing camera: at the eye, looking at the point; symmetric frustum with the eye's
     // angular size per pixel
     xrEyeFrustum(rndEyeIndex, t);
     hx = (t[1] - t[0]) * 0.5f;
     hy = (t[3] - t[2]) * 0.5f;
-    memset(mv, 0, sizeof(mv));
+    memset(mv, 0, 16 * sizeof(GLfloat));
     for (j = 0; j < 3; j++)
     {
         mv[j * 4 + 0] = r[j];
@@ -1655,22 +1650,12 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
     mv[13] = -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]);
     mv[14] = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
     mv[15] = 1.0f;
-    memcpy(proj, &rndProjectionMatrix, sizeof(proj));
+    memcpy(proj, &rndProjectionMatrix, 16 * sizeof(GLfloat));
     proj[0] = 1.0f / hx;
     proj[5] = 1.0f / hy;
     proj[8] = proj[9] = 0.0f;
-    underMouseOff = selUnderMouseOff;
-    selUnderMouseOff = TRUE;
-    selCircleCompute((hmatrix *)mv, (hmatrix *)proj, target);
-    selUnderMouseOff = underMouseOff;
-    if (target->header.objtype == OBJ_ShipType)
-    {   // N-LIPS: distant ships are drawn enlarged, and their circle with them (this pass's factor)
-        target->impactable.collInfo.selCircleRadius *= ((Ship *)target)->magnitudeSquared;
-    }
-    memcpy(rndXrCardView, mv, sizeof(mv));
-    memcpy(rndXrCardProjection, proj, sizeof(proj));
 
-    // its image plane, at the object: NDC (x, y) -> o + x * d * hx * right + y * d * hy * up
+    // its image plane, at the point: NDC (x, y) -> o + x * d * hx * right + y * d * hy * up
     memset(card, 0, sizeof(card));
     for (j = 0; j < 3; j++)
     {
@@ -1688,6 +1673,35 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(m);
     glMatrixMode(GL_MODELVIEW);
+    return TRUE;
+}
+
+void rndXrOverlayObject(SpaceObjRotImpTarg *target)
+{
+    GLfloat o[3], mv[16], proj[16];
+    bool32 underMouseOff;
+
+    if (rndEyeIndex < 0)
+    {
+        return;
+    }
+    o[0] = target->impactable.collInfo.collPosition.x;
+    o[1] = target->impactable.collInfo.collPosition.y;
+    o[2] = target->impactable.collInfo.collPosition.z;
+    if (!rndXrCardAt(o, mv, proj))
+    {
+        return;
+    }
+    underMouseOff = selUnderMouseOff;
+    selUnderMouseOff = TRUE;
+    selCircleCompute((hmatrix *)mv, (hmatrix *)proj, target);
+    selUnderMouseOff = underMouseOff;
+    if (target->header.objtype == OBJ_ShipType)
+    {   // N-LIPS: distant ships are drawn enlarged, and their circle with them (this pass's factor)
+        target->impactable.collInfo.selCircleRadius *= ((Ship *)target)->magnitudeSquared;
+    }
+    memcpy(rndXrCardView, mv, sizeof(mv));
+    memcpy(rndXrCardProjection, proj, sizeof(proj));
 }
 
 /*-----------------------------------------------------------------------------
@@ -1720,11 +1734,19 @@ void rndXrPointerDraw(Camera *camera)
     a.y = origin[1];
     a.z = origin[2];
     if (target != NULL)
-    {   // world -> game camera space, which is LOCAL space scaled to game units
+    {   // straight along the ray (never bent towards the target, or a target flickering in and
+        // out at a ship's edge shows two lines): end where the ray passes the target's centre.
+        // World -> game camera space, which is LOCAL space scaled to game units.
         vector *w = &target->posinfo.position;
-        b.x = m[0] * w->x + m[4] * w->y + m[8] * w->z + m[12];
-        b.y = m[1] * w->x + m[5] * w->y + m[9] * w->z + m[13];
-        b.z = m[2] * w->x + m[6] * w->y + m[10] * w->z + m[14];
+        GLfloat c[3], along;
+        c[0] = m[0] * w->x + m[4] * w->y + m[8] * w->z + m[12];
+        c[1] = m[1] * w->x + m[5] * w->y + m[9] * w->z + m[13];
+        c[2] = m[2] * w->x + m[6] * w->y + m[10] * w->z + m[14];
+        along = (c[0] - origin[0]) * dir[0] + (c[1] - origin[1]) * dir[1] + (c[2] - origin[2]) * dir[2];
+        if (along < 0.0f) along = 0.0f;
+        b.x = origin[0] + dir[0] * along;
+        b.y = origin[1] + dir[1] * along;
+        b.z = origin[2] + dir[2] * along;
     }
     else
     {
@@ -1816,6 +1838,66 @@ void rndXrPointerDraw(Camera *camera)
             primRectOutline2(&rect, 2, RND_XR_TARGET_COLOR);
         }
     }
+}
+/*-----------------------------------------------------------------------------
+    Name        : rndXrCursorDraw
+    Description : Eye pass: the game's cursor (its type shows add / attack / dock...) and the
+                  ship-type text, on a card at the pointer: at the pick target, or on the ray
+                  at the HUD's distance.
+    Inputs      : camera - the main view's camera
+    Note        : Called in 2D mode with MAIN_WindowWidth/Height set to the eye viewport; the
+                  caller restores the projection.
+----------------------------------------------------------------------------*/
+#define RND_XR_CURSOR_TEXT_X    20      // ship-type text, from the cursor's hot spot (pixels)
+#define RND_XR_CURSOR_TEXT_Y    24
+
+void rndXrCursorDraw(Camera *camera)
+{
+    real32 scale;
+    GLfloat origin[3], dir[3], p[3], mv[16], proj[16];
+    SpaceObj *target;
+    sdword x, y;
+
+    if (rndEyeIndex < 0 || !rndXrLookAtValid)
+    {
+        return;
+    }
+    scale = rndXrUnitsPerMetre(camera);
+    if (!xrPointerRay(scale, origin, dir))
+    {
+        return;
+    }
+    target = rndXrPickTargetGet();
+    if (target != NULL && bitTest(target->header.flags, SOF_Impactable))
+    {
+        vector *c = &((SpaceObjRotImp *)target)->collInfo.collPosition;
+        p[0] = c->x;
+        p[1] = c->y;
+        p[2] = c->z;
+    }
+    else
+    {   // on the ray at the HUD's distance, LOCAL (scaled) -> world: inverse of the look-at
+        const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
+        GLfloat q[3];
+        real32 dist = xrHudDistance() * scale;
+        sdword j;
+        for (j = 0; j < 3; j++)
+        {
+            q[j] = origin[j] + dir[j] * dist - m[12 + j];
+        }
+        for (j = 0; j < 3; j++)
+        {
+            p[j] = m[j * 4 + 0] * q[0] + m[j * 4 + 1] * q[1] + m[j * 4 + 2] * q[2];
+        }
+    }
+    if (!rndXrCardAt(p, mv, proj))
+    {
+        return;
+    }
+    x = MAIN_WindowWidth / 2;
+    y = MAIN_WindowHeight / 2;
+    mouseDrawAt(x, y);
+    mouseCursorTextDrawNear(x + RND_XR_CURSOR_TEXT_X, y + RND_XR_CURSOR_TEXT_Y);
 }
 #endif
 

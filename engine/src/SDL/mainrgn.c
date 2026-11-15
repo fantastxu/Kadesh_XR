@@ -5601,6 +5601,7 @@ void mrRegionDraw(regionhandle reg)
         mrObjectOverlaysDraw();
 #ifdef HW_ENABLE_XR
         rndXrPointerDraw(mrCamera);
+        rndXrCursorDraw(mrCamera);
         glMatrixMode(GL_PROJECTION);    // back to the 2D mode's identity
         glLoadIdentity();
         glMatrixMode(GL_MODELVIEW);
