@@ -1826,7 +1826,7 @@ void rndXrPointerDraw(Camera *camera)
     SpaceObj *target;
     const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
 
-    if (rndEyeIndex < 0 || !rndXrLookAtValid)
+    if (rndEyeIndex < 0 || !rndXrPicking || !rndXrLookAtValid)
     {
         return;
     }
@@ -1964,7 +1964,7 @@ void rndXrSelectionRectDraw(Camera *camera, rectangle *rect)
     sdword corner[4][2], k, index;
     sdword cx, cy;
 
-    if (rndEyeIndex < 0 || !rndXrLookAtValid || (rect->x0 == rect->x1 && rect->y0 == rect->y1))
+    if (rndEyeIndex < 0 || !rndXrPicking || !rndXrLookAtValid || (rect->x0 == rect->x1 && rect->y0 == rect->y1))
     {
         return;
     }
@@ -2049,7 +2049,7 @@ void rndXrCursorDraw(Camera *camera)
     SpaceObj *target;
     sdword x, y;
 
-    if (rndEyeIndex < 0 || !rndXrLookAtValid)
+    if (rndEyeIndex < 0 || !rndXrPicking || !rndXrLookAtValid)
     {
         return;
     }
@@ -4760,6 +4760,10 @@ DEFINE_TASK(rndRenderTask)
         rndPassCount = xrFrameBegin();
         xrCheatsUpdate();
         rndXrPicking = xrPickActive();
+        if (nisIsRunning || mrDisabled)
+        {   // cutscene, or the main view takes no input: no laser, target or 3D cursor
+            rndXrPicking = FALSE;
+        }
         selUnderMouseOff = rndXrPicking;
         rndFirstFullPass = 0;
         while (rndFirstFullPass < rndPassCount - 1 && xrPassEye(rndFirstFullPass) >= 0)
