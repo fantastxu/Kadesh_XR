@@ -53,6 +53,7 @@
 #include "prim2d.h"
 #include "prim3d.h"
 #include "Probe.h"
+#include "Randy.h"
 #include "render.h"
 #include "ResearchGUI.h"
 #include "ResearchShip.h"
@@ -5421,6 +5422,98 @@ void toDrawRadialIndicator4(ShipPtr ship, real32 radius, real32 scale,color pass
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : mrNisStaticsDraw
+    Description : The NIS on-screen static ("snow"). In stereo the eye passes draw it
+                  over each eye's whole view, both eyes with the same random lines.
+----------------------------------------------------------------------------*/
+static void mrNisStaticsDraw(void)
+{
+    sdword index;
+#ifdef HW_ENABLE_XR
+    static udword staticRandom[5];
+    if (rndEyeIndex == 0)
+    {
+        ranParametersGet(RANDOM_STATIC, &staticRandom[0], &staticRandom[1], &staticRandom[2], &staticRandom[3], &staticRandom[4]);
+    }
+    else if (rndEyeIndex > 0)
+    {
+        ranParametersSet(RANDOM_STATIC, staticRandom[0], staticRandom[1], staticRandom[2], staticRandom[3], staticRandom[4]);
+    }
+#endif
+    for (index = 0; index < NIS_NumberStatics; index++)
+    {
+        if (nisStatic[index] != NULL)
+        {
+            nisStaticDraw(nisStatic[index]);
+        }
+    }
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : mrScreenFadesDraw
+    Description : Full-screen fades over the main view: the NIS fade to black
+                  (between the letterbox bars) and the hyperspace white-out.
+    Inputs      : eyePass - drawing over a stereo eye view (MAIN_WindowWidth/Height
+                  are the eye viewport's): covers the whole view.
+----------------------------------------------------------------------------*/
+static void mrScreenFadesDraw(bool32 eyePass)
+{
+#define NIS_EXCESSSCISSORMARGIN     7       //!!! Keith fix this
+    if (nisBlackFade != 0.0f)
+    {                                                       //if there is some sort of NIS fade going down
+        sdword y;
+        if (eyePass)
+        {   // no letterbox bars in an eye view
+            y = 0;
+        }
+        else if (nisScissorFade != 0.0f)
+        {
+            y = (sdword)((real32)NIS_LetterHeight * nisScissorFade);
+        }
+        else
+        {
+            y = NIS_LetterHeight;
+        }
+        glEnable(GL_BLEND);
+        glBegin(GL_TRIANGLE_STRIP);
+        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
+        glVertex2f(primScreenToGLX(-1), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
+        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
+        glVertex2f(primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
+        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
+        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
+        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
+        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
+        glEnd();
+        glDisable(GL_BLEND);
+    }
+
+    if (mrWhiteOut)
+    {
+        rectangle rect = { -1,0,MAIN_WindowWidth,MAIN_WindowHeight };
+        sdword c;
+        real32 t;
+
+        if (mrWhiteOutT < 0.5f)
+        {
+            t = mrWhiteOutT * 2.0f;
+            c = (sdword)(t * 255.0f);
+            glEnable(GL_BLEND);
+            rndAdditiveBlends(TRUE);
+            primRectSolid2(&rect, colRGBA(70,70,255,c));
+            rndAdditiveBlends(FALSE);
+            glDisable(GL_BLEND);
+        }
+        else
+        {
+            t = 2.0f * (mrWhiteOutT - 0.5f);
+            c = (sdword)((1.0f - t) * 255.0f);
+            primRectSolid2(&rect, colRGB((70*c)>>8,(70*c)>>8,(255*c)>>8));
+        }
+    }
+}
+
+/*-----------------------------------------------------------------------------
     Name        : mrRegionDraw
     Description : Region callback for drawing the main region.
     Inputs      : standard region callback crap
@@ -5566,6 +5659,30 @@ void mrRegionDraw(regionhandle reg)
                 mrClearRenderEverything = TRUE;
             }
         }
+#ifdef HW_ENABLE_XR
+        if (rndEyeIndex >= 0)
+        {   // stereo eye pass. An NIS between shots (fade to black, text cards, static):
+            // black eyes with the static over the whole view, instead of the big screen.
+            // The text cards go on the UI layer like the subtitles. The same for a mission
+            // script's fade to black outside an NIS (kasfFadeToWhite). Full-screen menus
+            // (!mrRenderMainScreen) stay on the big screen.
+            if (nisIsRunning || (mrRenderMainScreen && nisBlackFade == 1.0f))
+            {
+                GLint viewport[4];
+                sdword windowWidth = MAIN_WindowWidth, windowHeight = MAIN_WindowHeight;
+
+                xrEyeSceneDrawn();
+                glDisable(GL_SCISSOR_TEST);
+                glGetIntegerv(GL_VIEWPORT, viewport);
+                MAIN_WindowWidth = viewport[2];
+                MAIN_WindowHeight = viewport[3];
+                mrNisStaticsDraw();
+                MAIN_WindowWidth = windowWidth;
+                MAIN_WindowHeight = windowHeight;
+            }
+            return;
+        }
+#endif
         if (nisTextCardIndex)
         {                                                   //render text cards on a black screen
             nisTextCardListDraw();
@@ -5574,12 +5691,9 @@ void mrRegionDraw(regionhandle reg)
         {
             nisSMPTECounterDraw(thisNisPlaying, nisSMPTECounter);
         }
-        for (index = 0; index < NIS_NumberStatics; index++)
-        {
-            if (nisStatic[index] != NULL)
-            {
-                nisStaticDraw(nisStatic[index]);
-            }
+        if (!rndUiLayerPass)
+        {   // (stereo: the eye passes drew the static)
+            mrNisStaticsDraw();
         }
 
         /*
@@ -5661,6 +5775,14 @@ void mrRegionDraw(regionhandle reg)
         glLoadIdentity();
         glMatrixMode(GL_MODELVIEW);
 #endif
+        rndTextureEnable(FALSE);
+        glDisable(GL_TEXTURE_2D);
+        glDisable(GL_DEPTH_TEST);
+        glLoadIdentity();               // (modelview) the statics and fades are in GL coordinates
+        mrNisStaticsDraw();
+        rndTextureEnable(FALSE);
+        glDisable(GL_TEXTURE_2D);
+        mrScreenFadesDraw(TRUE);
         MAIN_WindowWidth = windowWidth;
         MAIN_WindowHeight = windowHeight;
         return;
@@ -5720,12 +5842,9 @@ void mrRegionDraw(regionhandle reg)
     {
         nisSMPTECounterDraw(thisNisPlaying, nisSMPTECounter);
     }
-    for (index = 0; index < NIS_NumberStatics; index++)
-    {
-        if (nisStatic[index] != NULL)
-        {
-            nisStaticDraw(nisStatic[index]);
-        }
+    if (!rndUiLayerPass)
+    {   // (stereo: the eye passes drew the static)
+        mrNisStaticsDraw();
     }
 
     //glDisable(GL_SCISSOR_TEST);
@@ -5863,54 +5982,9 @@ void mrRegionDraw(regionhandle reg)
     }
 
     //draw a big black rectangle to do a fade between the scissor bars
-#define NIS_EXCESSSCISSORMARGIN     7       //!!! Keith fix this
-    if (nisBlackFade != 0.0f)
-    {                                                       //if there is some sort of NIS fade going down
-        sdword y;
-        if (nisScissorFade != 0.0f)
-        {
-            y = (sdword)((real32)NIS_LetterHeight * nisScissorFade);
-        }
-        else
-        {
-            y = NIS_LetterHeight;
-        }
-        glEnable(GL_BLEND);
-        glBegin(GL_TRIANGLE_STRIP);
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
-        glEnd();
-        glDisable(GL_BLEND);
-    }
-
-    if (mrWhiteOut)
-    {
-        rectangle rect = { -1,0,MAIN_WindowWidth,MAIN_WindowHeight };
-        sdword c;
-        real32 t;
-
-        if (mrWhiteOutT < 0.5f)
-        {
-            t = mrWhiteOutT * 2.0f;
-            c = (sdword)(t * 255.0f);
-            glEnable(GL_BLEND);
-            rndAdditiveBlends(TRUE);
-            primRectSolid2(&rect, colRGBA(70,70,255,c));
-            rndAdditiveBlends(FALSE);
-            glDisable(GL_BLEND);
-        }
-        else
-        {
-            t = 2.0f * (mrWhiteOutT - 0.5f);
-            c = (sdword)((1.0f - t) * 255.0f);
-            primRectSolid2(&rect, colRGB((70*c)>>8,(70*c)>>8,(255*c)>>8));
-        }
+    if (!rndUiLayerPass)
+    {   // (stereo: the eye passes draw the fades over each eye's view, not on the HUD)
+        mrScreenFadesDraw(FALSE);
     }
 }
 
