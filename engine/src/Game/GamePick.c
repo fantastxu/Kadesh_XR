@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <time.h>
 
 #include "CommandDefs.h"
 #include "CommandWrap.h"
@@ -33,6 +34,10 @@
 #include "StringsOnly.h"
 #include "Universe.h"
 #include "utility.h"
+
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #ifdef _WIN32
     #include <windows.h>
@@ -437,6 +442,18 @@ void gpTextEntryWindowInit(char *name, featom *atom)
 //        uicTextEntrySet(gpNameEntryBox,gpTextEntryName,strlen(gpTextEntryName)+1);
         uicTextBufferResize(gpNameEntryBox,GP_GAMENAME_LENGTH-2);
         bitSet(gpNameEntryBox->textflags, UICTE_FileName);
+#ifdef HW_ENABLE_XR
+        if (xrIsActive())
+        {   // no keyboard in the headset: name the game after the current time
+            time_t now = time(NULL);
+            struct tm *local = localtime(&now);
+            if (local != NULL &&
+                strftime(gpTextEntryName, GP_GAMENAME_LENGTH - 2, "%Y-%m-%d %H-%M-%S", local) > 0)
+            {
+                uicTextEntrySet(gpNameEntryBox, gpTextEntryName, strlen(gpTextEntryName));
+            }
+        }
+#endif
         return;
     }
     else if ((FELASTCALL(atom)))
@@ -694,6 +711,14 @@ void gpGameWindowInit(char *name, featom *atom)
         if (gpNameEntryBox != NULL)
         {
             uicTextEntrySet(gpNameEntryBox, ((gpgame *)gpGameListWindow->CurLineSelected->data)->title,strlen(((gpgame *)gpGameListWindow->CurLineSelected->data)->title));
+#ifdef HW_ENABLE_XR
+            if (xrIsActive())
+            {   // the box was given a time stamp name (gpTextEntryWindowInit): picking a game
+                // saves over it, as with an empty box
+                strncpy(gpTextEntryName, gpNameEntryBox->textBuffer, GP_GAMENAME_LENGTH - 1);
+                gpTextEntryName[GP_GAMENAME_LENGTH - 1] = 0;
+            }
+#endif
         }
     }
 }
