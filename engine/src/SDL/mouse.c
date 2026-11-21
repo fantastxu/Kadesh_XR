@@ -1913,6 +1913,17 @@ void mousePoll(void)
     mouseCursorYPosition = mousePoint.y - clientRect.y0;
     */
 
+#ifdef HW_ENABLE_XR
+    if (mouseClip && xrIsActive())
+    {   // XR moves the cursor with absolute warps, which the relative mouse state doesn't
+        // report (the sensors manager's drag selection stayed at the press point)
+        SDL_GetMouseState(&mouseCursorXPosition, &mouseCursorYPosition);
+        mouseCursorXPosition = (sdword)((real32)mouseCursorXPosition * (real32)MAIN_WindowWidth / (real32)MAIN_WindowWidthActual);
+        mouseCursorYPosition = (sdword)((real32)mouseCursorYPosition * (real32)MAIN_WindowHeight / (real32)MAIN_WindowHeightActual);
+        mouseClipPointToRect(&mouseCursorXPosition, &mouseCursorYPosition, &mouseClipRect);
+    }
+    else
+#endif
     if (mouseClip)
     {
         SDL_GetRelativeMouseState(&tmpX, &tmpY);

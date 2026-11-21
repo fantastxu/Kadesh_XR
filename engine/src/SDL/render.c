@@ -1434,6 +1434,7 @@ static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
     Not the XR menu's preset: the fixed-scale presets would make the map kilometres wide.
 ----------------------------------------------------------------------------*/
 #define RND_XR_SM_FOCUS_METRES      5.0f
+extern Camera smCamera;                 // Sensors.c
 
 // Projection of the map: the eye's frustum in eye passes, the UI layer's field of view in the
 // UI pass (so the cursor on the HUD lines up with the map), else the given field of view.
@@ -1464,6 +1465,8 @@ void rndXrSensorsViewApply(Camera *camera, bool32 rotationOnly)
 #ifdef HW_ENABLE_XR
 bool32 rndXrPicking = FALSE;            // this frame: selection uses the pick camera
 static SpaceObj *rndXrPickTarget;       // what a click would select now (any kind of object)
+static vector rndXrPickPoint;           // else, sensors manager: what the pointer is on (world)
+static bool32 rndXrPickPointValid = FALSE;
 static hmatrix rndXrLookAtMatrix;       // the game camera's look-at (UI pass of the last frame)
 static GLfloat rndXrCardView[16], rndXrCardProjection[16];  // last rndXrOverlayObject camera
 static bool32 rndXrLookAtValid = FALSE;
@@ -1479,6 +1482,10 @@ static bool32 rndXrLookAtValid = FALSE;
 
 static real32 rndXrUnitsPerMetre(Camera *camera)
 {
+    if (camera == &smCamera)
+    {   // the sensors manager's map has its own scale (rndXrSensorsViewApply)
+        return rndXrCameraDistance(camera) / RND_XR_SM_FOCUS_METRES;
+    }
     return xrUnitsPerMetre(rndXrCameraDistance(camera));
 }
 
@@ -1567,20 +1574,27 @@ bool32 rndXrPointerWorldRay(Camera *camera, vector *origin, vector *dir)
                   drags, handled before the next frame, then use the pointer ray.
     Inputs      : camera - the main view's camera
 ----------------------------------------------------------------------------*/
-static void rndXrPickCompute(Camera *camera)
+/*-----------------------------------------------------------------------------
+    Name        : rndXrPickMatrices
+    Description : The pick camera's matrices, from the UI pass's camera (look-at) and
+                  projection. Also makes that look-at the one the pointer's world ray and
+                  laser use.
+    Inputs      : camera - the camera drawn (main view or sensors manager)
+                  lookAt, uiProjection - the UI pass's matrices for it
+    Outputs     : modelView, projection - for selCircleCompute and the like
+----------------------------------------------------------------------------*/
+void rndXrPickMatrices(Camera *camera, hmatrix *lookAt, hmatrix *uiProjection,
+                       hmatrix *modelView, hmatrix *projection)
 {
-    hmatrix modelView, projection;
     GLfloat view[16], nx, ny;
-    GLfloat *p = (GLfloat *)&projection;
-    Node *objnode;
-    SpaceObj *spaceobj;
+    GLfloat *p = (GLfloat *)projection;
     sdword j;
 
-    rndXrLookAtMatrix = rndCameraMatrix;    // the UI pass's: the game camera alone
+    rndXrLookAtMatrix = *lookAt;            // the game camera alone
     rndXrLookAtValid = TRUE;
     xrPickViewMatrix(rndXrUnitsPerMetre(camera), view);
-    rndXrMatMul(view, (GLfloat *)&rndCameraMatrix, (GLfloat *)&modelView);
-    projection = rndProjectionMatrix;       // the UI layer's aspect; the pick camera's wider fov
+    rndXrMatMul(view, (GLfloat *)lookAt, (GLfloat *)modelView);
+    *projection = *uiProjection;            // the UI layer's aspect; the pick camera's wider fov
     {
         GLfloat k = (GLfloat)(tan(xrUiFieldOfView() * PI / 360.0) / xrPickTanHalfFov());
         p[0] *= k;
@@ -1595,6 +1609,28 @@ static void rndXrPickCompute(Camera *camera)
         p[j * 4 + 0] += nx * p[j * 4 + 3];
         p[j * 4 + 1] += ny * p[j * 4 + 3];
     }
+}
+
+// Sensors manager: the pointer is on this world point (NULL: nothing), instead of an object.
+void rndXrPickPointSet(vector *point)
+{
+    rndXrPickTarget = NULL;
+    rndXrPickPointValid = point != NULL;
+    if (point != NULL)
+    {
+        rndXrPickPoint = *point;
+    }
+}
+
+static void rndXrPickCompute(Camera *camera)
+{
+    hmatrix modelView, projection;
+    hmatrix lookAt = rndCameraMatrix, uiProjection = rndProjectionMatrix;  // the UI pass's
+    Node *objnode;
+    SpaceObj *spaceobj;
+
+    rndXrPickPointValid = FALSE;
+    rndXrPickMatrices(camera, &lookAt, &uiProjection, &modelView, &projection);
 
     mouseCursorObjPtr = NULL;
 #if PIE_MOVE_NEARTO
@@ -1802,12 +1838,12 @@ void rndXrPointerDraw(Camera *camera)
     a.x = origin[0];
     a.y = origin[1];
     a.z = origin[2];
-    if (target != NULL || piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z)
+    if (target != NULL || rndXrPickPointValid || piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z)
     {   // straight along the ray (never bent towards the target, or a target flickering in and
         // out at a ship's edge shows two lines): end where the ray passes the target's centre,
         // or the move destination. World -> game camera space = LOCAL space scaled to game units.
-        vector *w = (piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z) ?
-                    &pieHeightPoint : &target->posinfo.position;
+        vector *w = (piePointSpecMode == PSM_XY || piePointSpecMode == PSM_Z) ? &pieHeightPoint :
+                    target != NULL ? &target->posinfo.position : &rndXrPickPoint;
         GLfloat c[3], along;
         c[0] = m[0] * w->x + m[4] * w->y + m[8] * w->z + m[12];
         c[1] = m[1] * w->x + m[5] * w->y + m[9] * w->z + m[13];
@@ -1820,7 +1856,8 @@ void rndXrPointerDraw(Camera *camera)
     }
     else
     {
-        real32 length = fsqrt(RENDER_MAXVIEWABLE_DISTANCE_SQR);
+        real32 length = camera == &smCamera ? rndXrCameraDistance(camera) * 3.0f :  // past the map
+                        fsqrt(RENDER_MAXVIEWABLE_DISTANCE_SQR);
         b.x = origin[0] + dir[0] * length;
         b.y = origin[1] + dir[1] * length;
         b.z = origin[2] + dir[2] * length;
@@ -2027,6 +2064,12 @@ void rndXrCursorDraw(Camera *camera)
         p[0] = c->x;
         p[1] = c->y;
         p[2] = c->z;
+    }
+    else if (target == NULL && rndXrPickPointValid)
+    {
+        p[0] = rndXrPickPoint.x;
+        p[1] = rndXrPickPoint.y;
+        p[2] = rndXrPickPoint.z;
     }
     else
     {   // on the ray at the HUD's distance, LOCAL (scaled) -> world: inverse of the look-at
@@ -4955,9 +4998,12 @@ DEFINE_TASK(rndRenderTask)
         }
 #ifdef HW_ENABLE_XR
         selUnderMouseOff = FALSE;
-        if (rndXrPicking && rndUiLayerPass && gameIsRunning && mrCamera != NULL)
+        if (rndXrPicking && rndUiLayerPass && gameIsRunning)
         {   // the last pass was the UI layer, whose matrices the pick camera builds on
-            rndXrPickCompute(mrCamera);
+            if (!smXrPickCompute() && mrCamera != NULL)
+            {
+                rndXrPickCompute(mrCamera);
+            }
         }
 #endif
 #if 0

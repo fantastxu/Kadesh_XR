@@ -5434,7 +5434,8 @@ sdword mrFrameCounter = 0;
                   interface panel (taskbar, menu, tutorial box...) covers it?
     Inputs      : x, y - window pixel
     Outputs     :
-    Return      : non-zero if the main view (or nothing) is there
+    Return      : non-zero if the main view (or nothing) is there; with the sensors manager
+                  up, if its map is there (4b-9b)
     Note        : For XR ray picking (phase 4b-8). Walks the regions in the order
                   regRegionProcess hands them mouse events (children first).
 ----------------------------------------------------------------------------*/
@@ -5467,6 +5468,7 @@ void rndXrSelectionRectDraw(Camera *camera, rectangle *rect);  // render.c
 #endif
 
 extern regionhandle tbBumperRegion;                         //TaskBar.c
+extern regionhandle smViewportRegion;                       //Sensors.c
 int mrTaskbarBlocked(void);
 
 int mrPointOnMainView(int x, int y)
@@ -5478,6 +5480,10 @@ int mrPointOnMainView(int x, int y)
         return FALSE;
     }
     reg = mrMouseRegionAt(&regRootRegion, x, y);
+    if (smSensorsActive)
+    {                                                       //the sensors manager's map is the 3D view
+        return reg != NULL && reg == smViewportRegion;
+    }
     if (reg != NULL && reg == tbBumperRegion && mrTaskbarBlocked())
     {                                                       //the taskbar won't pop up: not a panel
         return TRUE;

@@ -260,6 +260,7 @@ void smTickTextDraw(void);
 #ifdef HW_ENABLE_XR
 void smTickTextDrawXr(void);
 bool32 smViewportEyeDraw(void);   // stereo eye pass: draw the map if the sensors manager is up
+bool32 smXrPickCompute(void);     // after the UI pass: the map's screen circles for the pointer ray
 #endif
 void smUpdateHyperspaceStatus(bool32 goForLaunch);
 

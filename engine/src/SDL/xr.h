@@ -6,6 +6,7 @@
 // Start OpenXR on the current (SDL-created, GLES 3) context. Returns 0 on failure; the game
 // then keeps presenting to its window as before.
 int xrStartup(void);
+int xrIsActive(void);           // xrStartup succeeded (XR drives the cursor)
 
 // Frame protocol, driven by rndRenderTask (render.c):
 //   n = xrFrameBegin()            wait for / begin the XR frame, update input; n = passes to draw

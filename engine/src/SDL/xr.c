@@ -1822,6 +1822,11 @@ float xrHudDistance(void)
     return screenDistance;
 }
 
+int xrIsActive(void)
+{
+    return xrActive;
+}
+
 int xrPickActive(void)
 {
     return xrActive && hudShown && pickActive;

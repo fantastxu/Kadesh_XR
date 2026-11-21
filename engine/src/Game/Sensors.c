@@ -200,6 +200,14 @@ smticktext smTickText[SM_MaxTicksOnScreen];
 sdword smTickTextIndex;
 #ifdef HW_ENABLE_XR
 static vector smTickTextWorld[SM_MaxTicksOnScreen];    // where each tick's text goes (stereo)
+// Stereo ray picking in the sensors manager (4b-9b SM-2): after the UI pass the map's drawing runs
+// once more with the pick camera (smXrPickCompute), colour writes off, to recompute the screen
+// circles clicks use.
+static bool32 smXrPickPass = FALSE;
+void rndXrSelectionRectDraw(Camera *camera, rectangle *rect);  // render.c
+static hmatrix smXrLookAt, smXrUiProjection;    // the UI pass's camera and projection
+static hmatrix smXrPickModelView, smXrPickProjection;
+static char *smXrCursorText;                    // what the pointer is on, from the pick pass
 static bool32 smTickTextAbove;
 #endif
 
@@ -1352,8 +1360,8 @@ void smSensorWeirdnessDraw(hmatrix *modelView, hmatrix *projection)
     rectangle rect;
 
 #ifdef HW_ENABLE_XR
-    if (rndEyeIndex >= 0)
-    {                                                       //stereo eye pass: draw last frame's points
+    if (rndEyeIndex >= 0 || smXrPickPass)
+    {                                                       //stereo eye or pick pass: last frame's points
         goto drawPoints;
     }
 #endif
@@ -2652,11 +2660,11 @@ void smPlayerNamesDraw(rectangle *viewportRect)
     Outputs     :
     Return      : void
 ----------------------------------------------------------------------------*/
-void smCursorTextDraw(rectangle *viewportRect, blob *selectedBlob, sdword sensorLevel)
+// The text for what's under the cursor in the sensors manager; *objectOut: that object.
+static char *smCursorTextGet(blob *selectedBlob, sdword sensorLevel, SpaceObj **objectOut)
 {
     char *cursorText = NULL;
-    SpaceObj *object;
-    fonthandle fhSave;
+    SpaceObj *object = NULL;
 
     //now draw the cursor text to reflect what is under the mouse cursor
     if (selectedBlob != NULL)
@@ -2758,6 +2766,14 @@ void smCursorTextDraw(rectangle *viewportRect, blob *selectedBlob, sdword sensor
             }
         }
     }
+    *objectOut = object;
+    return cursorText;
+}
+
+static void smCursorTextPrint(rectangle *viewportRect, char *cursorText)
+{
+    fonthandle fhSave;
+
     //cursor text chosen, print the cursor text if applicable
     if (cursorText != NULL)
     {
@@ -2767,6 +2783,12 @@ void smCursorTextDraw(rectangle *viewportRect, blob *selectedBlob, sdword sensor
                   TW_CURSORTEXT_COLOR, cursorText);
         fontMakeCurrent(fhSave);
     }
+}
+
+void smCursorTextDraw(rectangle *viewportRect, blob *selectedBlob, sdword sensorLevel)
+{
+    SpaceObj *object;
+    smCursorTextPrint(viewportRect, smCursorTextGet(selectedBlob, sensorLevel, &object));
 }
 
 /*-----------------------------------------------------------------------------
@@ -3134,14 +3156,24 @@ static void smViewportDraw(void)
     sdword index, sensorLevel;
     bool32 eyePass = FALSE, uiPass = FALSE;
 
+    bool32 pickPass = FALSE, picking = FALSE;
+
 #ifdef HW_ENABLE_XR
     eyePass = rndEyeIndex >= 0;
-    uiPass = rndUiLayerPass;
+    uiPass = rndUiLayerPass && !smXrPickPass;
+    pickPass = smXrPickPass;
+    picking = rndXrPicking;
 #endif
     primModeClear2();
     rndLightingEnable(FALSE);
 #ifdef HW_ENABLE_XR
-    if (eyePass || uiPass)
+    if (pickPass)
+    {
+        glMatrixMode(GL_PROJECTION);
+        glLoadMatrixf((GLfloat *)&smXrPickProjection);
+        glMatrixMode(GL_MODELVIEW);
+    }
+    else if (eyePass || uiPass)
     {   // the eye's frustum or the UI layer's; no projection scale, which would break stereo
         rndXrSensorsProjection(smCamera.fieldofview, smCamera.clipPlaneNear, smCamera.clipPlaneFar);
     }
@@ -3158,15 +3190,35 @@ static void smViewportDraw(void)
 
     glLoadIdentity();
 #ifdef HW_ENABLE_XR
-    rndXrSensorsViewApply(&smCamera, FALSE);
-#endif
+    if (pickPass)
+    {
+        glLoadMatrixf((GLfloat *)&smXrPickModelView);
+    }
+    else
+    {
+        rndXrSensorsViewApply(&smCamera, FALSE);
+        smLookAt();
+    }
+#else
     smLookAt();
+#endif
     glGetFloatv(GL_MODELVIEW_MATRIX, (GLfloat *)(&rndCameraMatrix));
     glGetFloatv(GL_PROJECTION_MATRIX, (GLfloat *)(&rndProjectionMatrix));
-
+#ifdef HW_ENABLE_XR
     if (uiPass)
+    {                                                       //for the pick camera
+        smXrLookAt = rndCameraMatrix;
+        smXrUiProjection = rndProjectionMatrix;
+    }
+#endif
+
+    if (uiPass || pickPass)
     {
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    }
+    if (pickPass)
+    {
+        goto blobs;                                         //only what clicks use
     }
 
     //Draw the BTG background
@@ -3202,8 +3254,9 @@ static void smViewportDraw(void)
         }
     }
 
+blobs:
     //update and draw all the sensors manager blobs
-    if (!eyePass)
+    if (!eyePass && !pickPass)
     {
         smRenderCount++;
         if (smRenderCount >= smBlobUpdateRate)
@@ -3224,6 +3277,24 @@ static void smViewportDraw(void)
 
     selectedBlob = smBlobsDraw(&smCamera, &universe.collBlobList, &rndCameraMatrix, &rndProjectionMatrix, universe.curPlayerPtr->sensorLevel);
 
+#ifdef HW_ENABLE_XR
+    if (pickPass)
+    {   // what the pointer is on: the laser ends there
+        SpaceObj *object = NULL;
+        smXrCursorText = smCursorTextGet(selectedBlob, sensorLevel, &object);
+        if (object != NULL)
+        {
+            rndXrPickPointSet(&object->posinfo.position);
+        }
+        else
+        {
+            rndXrPickPointSet(selectedBlob != NULL ? &selectedBlob->centre : NULL);
+        }
+        primModeSet2();
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        return;
+    }
+#endif
     if (piePointSpecMode != PSM_Idle)
     {                                                       //draw point spec
         mrCamera = &smCamera;                               //point spec draw uses mrCamera
@@ -3259,11 +3330,20 @@ static void smViewportDraw(void)
     }
     if (smHoldRight == smNULL && smHoldLeft == smNULL)
     {
-        smCursorTextDraw(&smViewRectangle, selectedBlob, universe.curPlayerPtr->sensorLevel);
+#ifdef HW_ENABLE_XR
+        if (picking)
+        {                                                   //(the cursor is parked: last pick pass's)
+            smCursorTextPrint(&smViewRectangle, smXrCursorText);
+        }
+        else
+#endif
+        {
+            smCursorTextDraw(&smViewRectangle, selectedBlob, universe.curPlayerPtr->sensorLevel);
+        }
     }
 
-    if (smHoldLeft == smSelectHold)                         //and then draw the current selection progress
-    {
+    if (smHoldLeft == smSelectHold && !picking)             //and then draw the current selection progress
+    {                                                       //(picking: in pick camera pixels, the eye passes draw it)
         primRectOutline2(&smSelectionRect, 1, TW_SELECT_BOX_COLOR);
     }
     if (nisStatic[NIS_SMStaticIndex] != NULL)
@@ -3304,9 +3384,44 @@ bool32 smViewportEyeDraw(void)
     smViewRectangle.x1 = viewport[2];
     smViewRectangle.y1 = viewport[3];
     smViewportDraw();
+    if (rndXrPicking)
+    {   // the pointer: laser, cursor, selection cone, move distance
+        rndXrPointerDraw(&smCamera);
+        if (smHoldLeft == smSelectHold)
+        {
+            rndXrSelectionRectDraw(&smCamera, &smSelectionRect);
+        }
+        rndXrMoveReadoutDraw(&smCamera);
+        rndXrCursorDraw(&smCamera);
+        glMatrixMode(GL_PROJECTION);                        //back to the 2D mode's identity
+        glLoadIdentity();
+        glMatrixMode(GL_MODELVIEW);
+    }
     smViewRectangle = viewRectangle;
     MAIN_WindowWidth = windowWidth;
     MAIN_WindowHeight = windowHeight;
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : smXrPickCompute
+    Description : After the UI pass, if it drew the sensors manager's map: redo the map's
+                  screen circles (blobs, the objects in them) and the blob and object under the
+                  cursor with the pick camera, so clicks and drags go by the pointer ray.
+    Inputs      :
+    Outputs     :
+    Return      : TRUE if done (the map is up)
+----------------------------------------------------------------------------*/
+bool32 smXrPickCompute(void)
+{
+    if (!smSensorsActive || smViewportDrawnFrame + 1 != rndFrameCount)
+    {
+        return FALSE;
+    }
+    rndXrPickMatrices(&smCamera, &smXrLookAt, &smXrUiProjection, &smXrPickModelView, &smXrPickProjection);
+    smXrPickPass = TRUE;
+    smViewportDraw();
+    smXrPickPass = FALSE;
     return TRUE;
 }
 #endif
