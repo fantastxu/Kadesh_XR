@@ -4825,7 +4825,9 @@ DEFINE_TASK(rndRenderTask)
                 rndFrameCount++;                                //update frame count
             }
             //draw partial scissor window, if applicable
-            if (nisScissorFade != 0.0f || (nisFullyScissored && !rndScissorEnabled))
+            // (stereo: not on the UI layer; the 3D scene fills the eyes' views, the captions go
+            // on their own panels)
+            if ((nisScissorFade != 0.0f || (nisFullyScissored && !rndScissorEnabled)) && !rndUiLayerPass)
             {
                 rndDrawScissorBars(rndScissorEnabled);
             }
