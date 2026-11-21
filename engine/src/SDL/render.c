@@ -1415,6 +1415,22 @@ static real32 rndXrCameraDistance(Camera *camera)
 }
 #endif
 
+#ifdef HW_ENABLE_XR
+// World scale of the eye views. NIS cameras look at a point always 10000 units ahead
+// (nisCamera's lookatpoint is a direction), so the usual scale from the look-at distance
+// put the eyes ~128 units apart and the two eyes saw different shots. Cutscenes get a
+// fixed scale instead.
+#define RND_XR_NIS_UNITS_PER_METRE  100.0f
+static real32 rndXrEyeUnitsPerMetre(Camera *camera)
+{
+    if (nisCaptureCamera && camera == nisCamera)
+    {
+        return RND_XR_NIS_UNITS_PER_METRE;
+    }
+    return xrUnitsPerMetre(rndXrCameraDistance(camera));
+}
+#endif
+
 // rotationOnly: for things at infinity (background, stars), which must not get parallax.
 static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
 {
@@ -1422,7 +1438,7 @@ static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
     if (rndEyeIndex >= 0)
     {
         GLfloat m[16];
-        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : xrUnitsPerMetre(rndXrCameraDistance(camera)), m);
+        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : rndXrEyeUnitsPerMetre(camera), m);
         glMultMatrixf(m);
     }
 #endif
@@ -1487,7 +1503,7 @@ static real32 rndXrUnitsPerMetre(Camera *camera)
     {   // the sensors manager's map has its own scale (rndXrSensorsViewApply)
         return rndXrCameraDistance(camera) / RND_XR_SM_FOCUS_METRES;
     }
-    return xrUnitsPerMetre(rndXrCameraDistance(camera));
+    return rndXrEyeUnitsPerMetre(camera);
 }
 
 // column-major 4x4 times vector
