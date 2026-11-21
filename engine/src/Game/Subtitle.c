@@ -85,6 +85,15 @@ sdword subMissedSubtitles;
     Subtitle themes and printing regions.
 -----------------------------------------------------------------------------*/
 subregion   subRegion[SUB_NumberRegions];
+#ifdef HW_ENABLE_XR
+// Stereo (phase 4b): the captions go on their own panels below the line of sight (xr.c). The UI
+// layer pass records where each region's text is (with a dark backing behind it, as it floats
+// over the 3D scene), for subXrCaptionRects.
+#define SUB_XR_BACKING_PAD      8
+#define SUB_XR_BACKING_COLOR    colRGBA(0, 0, 0, 200)
+static rectangle subXrBounds[SUB_NumberRegions];        // text drawn, padded (window pixels)
+static udword subXrBoundsFrame[SUB_NumberRegions];      // rndFrameCount + 1 when drawn (0: never)
+#endif
 subtheme    subTheme[SUB_NumberThemes];
 
 /*-----------------------------------------------------------------------------
@@ -1264,9 +1273,21 @@ void subTitlesDraw(subregion *region)
     sdword scroll;
     real32 scrollFloat;
 
+#ifdef HW_ENABLE_XR
+    sdword xrIndex = (sdword)(region - subRegion);
+    rectangle xrBounds = {SDWORD_Max, SDWORD_Max, SDWORD_Min, SDWORD_Min};
+    bool32 xrCaption = rndUiLayerPass && xrIndex >= 0 && xrIndex < SUB_NumberRegions;
+#endif
+
 #if SUB_VISUALIZE_REGION
     primRectSolid2(&region->rect, colBlack);
     primRectOutline2(&region->rect, 1, colWhite);
+#endif
+#ifdef HW_ENABLE_XR
+    if (xrCaption && subXrBoundsFrame[xrIndex] == rndFrameCount)
+    {   // last frame's text area (this frame's isn't known before the text is drawn)
+        primRectTranslucent2(&subXrBounds[xrIndex], SUB_XR_BACKING_COLOR);
+    }
 #endif
 
     if ((!mrRenderMainScreen && !smFleetIntel) && region == &subRegion[STR_LetterboxBar])
@@ -1375,6 +1396,15 @@ void subTitlesDraw(subregion *region)
                 fontShadowSet(FS_SE, colBlack);
             }
             fontPrint(x, y, c, lineStart);
+#ifdef HW_ENABLE_XR
+            if (xrCaption)
+            {
+                xrBounds.x0 = min(xrBounds.x0, x);
+                xrBounds.y0 = min(xrBounds.y0, y);
+                xrBounds.x1 = max(xrBounds.x1, x + fontWidth(lineStart) + 1);
+                xrBounds.y1 = max(xrBounds.y1, y + fontHeight(" ") + 1);
+            }
+#endif
         }
     }
 
@@ -1391,7 +1421,34 @@ void subTitlesDraw(subregion *region)
         glEnable(GL_BLEND);
         primRectSolidTextured2(&rect);
         glDisable(GL_BLEND);
+#ifdef HW_ENABLE_XR
+        if (xrCaption)
+        {
+            xrBounds.x0 = min(xrBounds.x0, rect.x0);
+            xrBounds.y0 = min(xrBounds.y0, rect.y0);
+            xrBounds.x1 = max(xrBounds.x1, rect.x1);
+            xrBounds.y1 = max(xrBounds.y1, rect.y1);
+        }
+#endif
     }
+#ifdef HW_ENABLE_XR
+    if (xrCaption)
+    {
+        if (xrBounds.x1 > xrBounds.x0 && xrBounds.y1 > xrBounds.y0)
+        {
+            xrBounds.x0 -= SUB_XR_BACKING_PAD;
+            xrBounds.y0 -= SUB_XR_BACKING_PAD;
+            xrBounds.x1 += SUB_XR_BACKING_PAD;
+            xrBounds.y1 += SUB_XR_BACKING_PAD;
+            subXrBounds[xrIndex] = xrBounds;
+            subXrBoundsFrame[xrIndex] = rndFrameCount + 1;  //(the next frame's count, see above)
+        }
+        else
+        {
+            subXrBoundsFrame[xrIndex] = 0;
+        }
+    }
+#endif
 
     if (region->cardIndex == 0 && region == &subRegion[STR_LetterboxBar] && (!region->bAborted) && !region->bContinuousEvent)
     {                                                       //if all fleet intel/command cards expired
@@ -1434,3 +1491,30 @@ void subTitlesFadeOut(subregion *region, real32 fadeTime)
     region->bAborted = TRUE;
 }
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : subXrCaptionRects
+    Description : Stereo: the window rectangles of the captions the UI layer pass of this
+                  frame drew (text plus its backing), for xr.c to put on panels.
+    Inputs      : max - room in rects
+    Outputs     : rects - x0, y0, x1, y1 each (y down)
+    Return      : how many
+----------------------------------------------------------------------------*/
+int subXrCaptionRects(int rects[][4], int max)
+{
+    sdword index, n = 0;
+
+    for (index = 0; index < SUB_NumberRegions && n < max; index++)
+    {
+        if (subXrBoundsFrame[index] == rndFrameCount + 1)
+        {
+            rects[n][0] = subXrBounds[index].x0;
+            rects[n][1] = subXrBounds[index].y0;
+            rects[n][2] = subXrBounds[index].x1;
+            rects[n][3] = subXrBounds[index].y1;
+            n++;
+        }
+    }
+    return n;
+}
+#endif

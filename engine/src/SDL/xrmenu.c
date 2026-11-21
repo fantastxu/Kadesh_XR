@@ -16,6 +16,7 @@
 #include "main.h"
 #include "mouse.h"
 #include "prim2d.h"
+#include "render.h"
 
 extern fonthandle ghDefaultFont;
 
@@ -25,6 +26,7 @@ extern fonthandle ghDefaultFont;
 #define MAX_ITEMS     16
 
 #define COL_PANEL     colRGBA(0, 0, 0, 225)
+#define COL_PANEL_SOLID colRGB(8, 10, 16)
 #define COL_BORDER    colRGB(255, 170, 0)
 #define COL_TITLE     colRGB(255, 200, 60)
 #define COL_HEADER    colRGB(255, 170, 0)
@@ -33,6 +35,7 @@ extern fonthandle ghDefaultFont;
 #define COL_SELECTED  colRGBA(40, 80, 170, 230)
 #define COL_HOVER     colRGB(255, 255, 255)
 #define COL_HINT      colRGB(130, 130, 130)
+#define COL_DISABLED  colRGB(110, 110, 110)
 
 typedef struct
 {
@@ -103,6 +106,16 @@ static bool32 inRect(const rectangle *r, sdword x, sdword y)
     return x >= r->x0 && x < r->x1 && y >= r->y0 && y < r->y1;
 }
 
+int xrMenuBoundsGet(int r[4])
+{
+    if (!xrMenuIsOpen() || !drawnLayoutValid) return 0;
+    r[0] = drawnLayout.panel.x0;
+    r[1] = drawnLayout.panel.y0;
+    r[2] = drawnLayout.panel.x1;
+    r[3] = drawnLayout.panel.y1;
+    return 1;
+}
+
 int xrMenuHitTest(int x, int y)
 {
     const MenuLayout *l = &drawnLayout;
@@ -117,7 +130,7 @@ int xrMenuHitTest(int x, int y)
         if (inRect(&l->rows[i], x, y))
         {
             xrMenuItemGet(i, &item);
-            return item.header ? XRMENU_HIT_NONE : i;
+            return item.header || item.disabled ? XRMENU_HIT_NONE : i;
         }
     }
     if (inRect(&l->closeButton, x, y)) return XRMENU_HIT_CLOSE;
@@ -135,9 +148,16 @@ void xrMenuDraw(void)
     layoutMenu(&l);
     drawnLayout = l;
     drawnLayoutValid = TRUE;
-    primRectTranslucent2(&l.panel, COL_PANEL);
+    if (rndUiLayerPass)
+    {   // stereo: on its own panel (xr.c), opaque over the 3D scene
+        primRectSolid2(&l.panel, COL_PANEL_SOLID);
+    }
+    else
+    {
+        primRectTranslucent2(&l.panel, COL_PANEL);
+    }
     primRectOutline2(&l.panel, 2, COL_BORDER);
-    fontPrint(l.panel.x0 + PANEL_PAD, l.titleY, COL_TITLE, "XR SETTINGS");
+    fontPrint(l.panel.x0 + PANEL_PAD, l.titleY, COL_TITLE, (char *)xrMenuTitle());
     snprintf(fps, sizeof(fps), "%.0f FPS", xrFramesPerSecond());
     fontPrint(l.panel.x1 - PANEL_PAD - fontWidth(fps), l.titleY, COL_TITLE, fps);
 
@@ -151,19 +171,19 @@ void xrMenuDraw(void)
             continue;
         }
         if (item.selected) primRectTranslucent2(r, COL_SELECTED);
-        if (inRect(r, mx, my)) primRectOutline2(r, 1, COL_HOVER);
-        fontPrint(r->x0 + 10, r->y0 + 4, COL_NAME, (char *)item.name);
+        if (inRect(r, mx, my) && !item.disabled) primRectOutline2(r, 1, COL_HOVER);
+        fontPrint(r->x0 + 10, r->y0 + 4, item.disabled ? COL_DISABLED : COL_NAME, (char *)item.name);
         if (item.description)
         {
-            fontPrint(r->x0 + 10, r->y0 + 8 + l.lineHeight, COL_DESC, (char *)item.description);
+            fontPrint(r->x0 + 10, r->y0 + 8 + l.lineHeight, item.disabled ? COL_DISABLED : COL_DESC,
+                      (char *)item.description);
         }
     }
 
     primRectOutline2(&l.closeButton, inRect(&l.closeButton, mx, my) ? 2 : 1,
                      inRect(&l.closeButton, mx, my) ? COL_HOVER : COL_BORDER);
-    fontPrintCentreCentreRectangle(&l.closeButton, COL_NAME, "CLOSE");
-    fontPrint(l.panel.x0 + PANEL_PAD, l.hintY, COL_HINT,
-              "Trigger: choose.  B or hold MENU: close.  Game is paused while open.");
+    fontPrintCentreCentreRectangle(&l.closeButton, COL_NAME, (char *)xrMenuCloseLabel());
+    fontPrint(l.panel.x0 + PANEL_PAD, l.hintY, COL_HINT, (char *)xrMenuHint());
 
     fontMakeCurrent(old);
 }

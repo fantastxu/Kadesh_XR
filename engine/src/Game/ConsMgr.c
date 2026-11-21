@@ -35,6 +35,9 @@
 #include "Tutor.h"
 #include "Tweak.h"
 #include "Universe.h"
+#ifdef HW_ENABLE_XR
+#include "xrcheats.h"
+#endif
 
 /*=============================================================================
     Definitions:
@@ -1110,6 +1113,7 @@ void cmBuildTaskFunction(void)
     static shipsinprogress *sinprogress;
     static Ship *factoryship;
     static sdword decrement;
+    sdword buildSteps = 1;                                  //construction ticks this game tick
 
     if ((!gameIsRunning) || (cmReallyPausedAll))
     {
@@ -1174,7 +1178,13 @@ void cmBuildTaskFunction(void)
                             else
     #endif
                             {
-                                decrement = ((progress->info->buildCost << 16) / progress->timeStart) + progress->timeFraction;
+                                decrement = ((progress->info->buildCost << 16) / progress->timeStart);
+#ifdef HW_ENABLE_XR
+                                // XR FAST BUILD cheat: several construction ticks at once (costs the same)
+                                buildSteps = min(xrCheatBuildSpeed(), max(progress->timeLeft, 1));
+                                decrement *= buildSteps;
+#endif
+                                decrement += progress->timeFraction;
                                 progress->timeFraction = decrement & 0x0000FFFF; // save fraction bits
                                 decrement >>= 16; // Convert back to integer
                             }
@@ -1212,7 +1222,7 @@ void cmBuildTaskFunction(void)
                                 else
         #endif
                                 {
-                                    progress->timeLeft--;                   //decrement the time
+                                    progress->timeLeft -= buildSteps;       //decrement the time
                                 }
                             }
 

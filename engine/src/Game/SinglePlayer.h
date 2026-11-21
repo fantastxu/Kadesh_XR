@@ -189,6 +189,10 @@ void singlePlayerGameUpdate(void);
 void singlePlayerLoadNewLevel(void);
 void singlePlayerStartGame(void);
 void singlePlayerNextLevel(void);
+#ifdef HW_ENABLE_XR
+bool32 singlePlayerMissionNisExists(void);
+void singlePlayerMissionNisReplay(void);
+#endif
 
 void singlePlayerShipDied(Ship *ship);
 

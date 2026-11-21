@@ -17,6 +17,7 @@
 
 #include "xr.h"
 #include "xrmenu.h"
+#include "xrcheats.h"
 
 #include <android/log.h>
 #include <dlfcn.h>
@@ -234,6 +235,25 @@ static XrQuaternionf panelOrientation;
 static float panelMetresPerPixel;
 static int cursorOnPanel, panelDrag;    // the pointer is on the panel; the trigger was pressed there
 
+// Captions (subtitles, location cards) on their own panels in stereo: on the HUD they were at
+// fixed spots, the narration on top of the letterbox bar, seen at a slant when turning. Each
+// caption the UI pass drew (subXrCaptionRects) is copied to the panel swapchain like the menus,
+// cleared from the HUD, and shown as a quad facing the head, stacked below the line of sight.
+// The stack follows the head lazily: it starts moving when the view has turned
+// CAPTION_FOLLOW_START_DEG away and eases back.
+#define CAPTION_MAX              4
+#define CAPTION_DOWN_DEG         18.0f
+#define CAPTION_FOLLOW_START_DEG 12.0f
+#define CAPTION_FOLLOW_STOP_DEG  1.0f
+#define CAPTION_FOLLOW_TIME      0.25f   // seconds (exponential ease)
+#define CAPTION_GAP              6       // pixels between stacked captions
+int subXrCaptionRects(int rects[][4], int max);    // Subtitle.c
+static int captionCount;
+static int captionRect[CAPTION_MAX][4]; // window rectangles, top to bottom: x0, y0, x1, y1 (y down)
+static int captionPlaced, captionFollowing;
+static float captionYaw, captionPitch;  // the stack's direction from the head (radians)
+static Uint32 captionTicks;
+
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
 int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
 
@@ -346,6 +366,9 @@ static void loadSettings(void)
         {
             eyeResolution = v;
         }
+        if (sscanf(line, "cheatru=%d", &v) == 1) xrCheatSet(XRCHEAT_INFINITE_RU, v);
+        if (sscanf(line, "cheatbuild=%d", &v) == 1) xrCheatSet(XRCHEAT_FAST_BUILD, v);
+        if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
     }
     fclose(f);
     LOGI("settings: scale preset %d (%s), eye resolution %d%%", scalePreset, scalePresets[scalePreset].name,
@@ -356,7 +379,8 @@ static void saveSettings(void)
 {
     FILE *f = fopen(settingsPath, "w");
     if (!f) { LOGE("can't write %s", settingsPath); return; }
-    fprintf(f, "scale=%d\neyeres=%d\n", scalePreset, eyeResolution);
+    fprintf(f, "scale=%d\neyeres=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n", scalePreset, eyeResolution,
+            xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS));
     fclose(f);
 }
 
@@ -390,26 +414,120 @@ static void setEyeResolution(int r)
 }
 
 /*-----------------------------------------------------------------------------
-    XR menu items (drawn by xrmenu.c): a header and the scale presets, then a
-    header and the eye resolutions.
+    XR menu items (drawn by xrmenu.c). Main page: a header and the scale presets, a
+    header and the eye resolutions, a header and CHEATS >, which opens the CHEATS
+    page (toggles and actions from xrcheats.c; BACK or B returns).
 -----------------------------------------------------------------------------*/
 #define MENU_SCALE_FIRST 1
 #define MENU_RES_HEADER  (MENU_SCALE_FIRST + SCALE_PRESET_COUNT)
 #define MENU_RES_FIRST   (MENU_RES_HEADER + 1)
-#define MENU_ITEM_COUNT  (MENU_RES_FIRST + EYE_RES_COUNT)
+#define MENU_GAME_HEADER (MENU_RES_FIRST + EYE_RES_COUNT)
+#define MENU_CHEATS      (MENU_GAME_HEADER + 1)     // opens the CHEATS page
+#define MENU_ITEM_COUNT  (MENU_CHEATS + 1)
+
+// CHEATS page (xrcheats.c): the toggles, then the actions.
+#define CHEAT_HEADER        0
+#define CHEAT_TOGGLE_FIRST  1
+#define CHEAT_ACTION_HEADER (CHEAT_TOGGLE_FIRST + XRCHEAT_TOGGLE_COUNT)
+#define CHEAT_ALL_TECH      (CHEAT_ACTION_HEADER + 1)
+#define CHEAT_CUTSCENE      (CHEAT_ALL_TECH + 1)
+#define CHEAT_SKIP          (CHEAT_CUTSCENE + 1)
+#define CHEAT_ITEM_COUNT    (CHEAT_SKIP + 1)
+#define SKIP_CONFIRM_MS     3000
+
+static const struct { const char *name, *description; } cheatToggles[XRCHEAT_TOGGLE_COUNT] = {
+    {"INFINITE RU",  "Keeps your resource units topped up at 99999."},
+    {"FAST BUILD",   "Ships build 10 times faster."},
+    {"FULL SENSORS", "Sensor level 2: the sensors manager shows every enemy ship."},
+};
+
+enum { MENU_PAGE_MAIN, MENU_PAGE_CHEATS };
+static int menuPage;
+static Uint32 skipConfirmTicks;     // SKIP MISSION clicked once at this time (0: not armed)
+static int allTechDone;             // ALL TECHNOLOGY used since the menu opened
+
+static void setMenuOpen(int open);
+static void saveSettings(void);
 
 int xrMenuIsOpen(void) { return menuOpen; }
-int xrMenuItemCount(void) { return MENU_ITEM_COUNT; }
+int xrMenuItemCount(void) { return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : MENU_ITEM_COUNT; }
 float xrFramesPerSecond(void) { return fpsLast; }
+const char *xrMenuTitle(void) { return menuPage == MENU_PAGE_CHEATS ? "XR SETTINGS  >  CHEATS" : "XR SETTINGS"; }
+const char *xrMenuCloseLabel(void) { return menuPage == MENU_PAGE_CHEATS ? "BACK" : "CLOSE"; }
+const char *xrMenuHint(void)
+{
+    return menuPage == MENU_PAGE_CHEATS ? "Trigger: choose.  B: back.  Hold MENU: close.  Game is paused while open."
+                                        : "Trigger: choose.  B or hold MENU: close.  Game is paused while open.";
+}
+
+static int skipArmed(void)
+{
+    return skipConfirmTicks != 0 && SDL_GetTicks() - skipConfirmTicks < SKIP_CONFIRM_MS;
+}
+
+static void cheatItemGet(int i, XrMenuItem *item)
+{
+    int available = xrCheatAvailable();
+    if (i == CHEAT_HEADER)
+    {
+        item->header = 1;
+        item->name = available ? "CHEATS (SAVED, CAMPAIGN MISSIONS ONLY)"
+                               : "CHEATS (SAVED; INACTIVE: NOT IN A CAMPAIGN MISSION)";
+    }
+    else if (i < CHEAT_ACTION_HEADER)
+    {
+        int c = i - CHEAT_TOGGLE_FIRST;
+        item->name = cheatToggles[c].name;
+        item->description = cheatToggles[c].description;
+        item->selected = xrCheatGet(c);
+    }
+    else if (i == CHEAT_ACTION_HEADER)
+    {
+        item->header = 1;
+        item->name = "ACTIONS";
+    }
+    else if (i == CHEAT_ALL_TECH)
+    {
+        item->name = "ALL TECHNOLOGY";
+        item->description = allTechDone ? "Done: every research topic is unlocked."
+                                        : "Unlocks every research topic now.";
+        item->disabled = !available;
+    }
+    else if (i == CHEAT_CUTSCENE)
+    {
+        int possible = xrCheatCutscenePossible();
+        item->name = "PLAY MISSION CUTSCENE";
+        item->description = possible ? "Replays the opening cutscene. Save first: ships may move."
+                          : !available ? "Only in a campaign mission."
+                          : xrCheatSkipMissionPossible() ? "This mission has no opening cutscene."
+                                                         : "Not now: wait for the cutscene or jump to finish.";
+        item->disabled = !possible;
+    }
+    else
+    {
+        int possible = xrCheatSkipMissionPossible();
+        item->name = skipArmed() ? "SKIP MISSION: CLICK AGAIN TO CONFIRM" : "SKIP MISSION";
+        item->description = possible ? "Ends this mission as won: the fleet jumps to the next one."
+                          : available ? "Not now: wait for the cutscene or jump to finish."
+                                      : "Only in a campaign mission.";
+        item->disabled = !possible;
+        item->selected = skipArmed();
+    }
+}
 
 void xrMenuItemGet(int i, XrMenuItem *item)
 {
     static char resNames[EYE_RES_COUNT][32];
+    static char cheatSummary[96];
     memset(item, 0, sizeof(*item));
-    if (i == 0 || i == MENU_RES_HEADER)
+    if (menuPage == MENU_PAGE_CHEATS)
+    {
+        cheatItemGet(i, item);
+    }
+    else if (i == 0 || i == MENU_RES_HEADER || i == MENU_GAME_HEADER)
     {
         item->header = 1;
-        item->name = i == 0 ? "WORLD SCALE" : "EYE RESOLUTION";
+        item->name = i == 0 ? "WORLD SCALE" : i == MENU_RES_HEADER ? "EYE RESOLUTION" : "GAME";
     }
     else if (i < MENU_RES_HEADER)
     {
@@ -418,7 +536,7 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         item->description = scalePresets[p].description;
         item->selected = p == scalePreset;
     }
-    else
+    else if (i < MENU_GAME_HEADER)
     {
         int r = i - MENU_RES_FIRST;
         float s = eyeResolutions[r].scale;
@@ -428,12 +546,79 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         item->description = eyeResolutions[r].description;
         item->selected = r == eyeResolution;
     }
+    else
+    {   // CHEATS >, with the toggles that are on
+        int c, n = 0;
+        cheatSummary[0] = 0;
+        for (c = 0; c < XRCHEAT_TOGGLE_COUNT; c++)
+        {
+            if (!xrCheatGet(c)) continue;
+            snprintf(cheatSummary + strlen(cheatSummary), sizeof(cheatSummary) - strlen(cheatSummary),
+                     "%s%s", n++ ? ", " : "On: ", cheatToggles[c].name);
+        }
+        item->name = "CHEATS  >";
+        item->description = n ? cheatSummary : "Infinite RU, fast build, full sensors, all technology, cutscene, skip mission.";
+    }
 }
 
 static void menuItemActivate(int i)
 {
+    if (menuPage == MENU_PAGE_CHEATS)
+    {
+        if (i >= CHEAT_TOGGLE_FIRST && i < CHEAT_ACTION_HEADER)
+        {
+            int c = i - CHEAT_TOGGLE_FIRST;
+            xrCheatSet(c, !xrCheatGet(c));
+            saveSettings();
+            LOGI("cheat %s %s", cheatToggles[c].name, xrCheatGet(c) ? "on" : "off");
+        }
+        else if (i == CHEAT_ALL_TECH && xrCheatAvailable())
+        {
+            xrCheatAllTechnology();
+            allTechDone = 1;
+        }
+        else if (i == CHEAT_CUTSCENE && xrCheatCutscenePossible())
+        {
+            xrCheatCutsceneRequest();
+            setMenuOpen(0);
+        }
+        else if (i == CHEAT_SKIP && xrCheatSkipMissionPossible())
+        {
+            if (skipArmed())
+            {
+                skipConfirmTicks = 0;
+                xrCheatSkipMissionRequest();
+                setMenuOpen(0);
+            }
+            else
+            {
+                skipConfirmTicks = SDL_GetTicks();
+                if (!skipConfirmTicks) skipConfirmTicks = 1;
+            }
+        }
+        return;
+    }
     if (i >= MENU_SCALE_FIRST && i < MENU_RES_HEADER) setScalePreset(i - MENU_SCALE_FIRST);
-    else if (i >= MENU_RES_FIRST && i < MENU_ITEM_COUNT) setEyeResolution(i - MENU_RES_FIRST);
+    else if (i >= MENU_RES_FIRST && i < MENU_GAME_HEADER) setEyeResolution(i - MENU_RES_FIRST);
+    else if (i == MENU_CHEATS)
+    {
+        menuPage = MENU_PAGE_CHEATS;
+        skipConfirmTicks = 0;
+    }
+}
+
+// CLOSE / BACK button and B: the CHEATS page goes back to the main page.
+static void menuBack(void)
+{
+    if (menuPage == MENU_PAGE_CHEATS)
+    {
+        menuPage = MENU_PAGE_MAIN;
+        skipConfirmTicks = 0;
+    }
+    else
+    {
+        setMenuOpen(0);
+    }
 }
 
 /*-----------------------------------------------------------------------------
@@ -860,10 +1045,14 @@ static PassTarget *passTarget(int pass)
     return &passTargets[pass];
 }
 
-// The menus' rectangle of the UI pass (the bound framebuffer) to the panel's swapchain, at the
-// same pixels.
+// The menus' and captions' rectangles of the UI pass (the bound framebuffer) to the panel
+// swapchain, at the same pixels.
 static void copyPanel(void)
 {
+    int rects[1 + CAPTION_MAX][4], n = 0;
+    if (panelActive) memcpy(rects[n++], panelRect, sizeof(panelRect));
+    for (int i = 0; i < captionCount; i++) memcpy(rects[n++], captionRect[i], sizeof(captionRect[i]));
+    if (n == 0) return;
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (!XR_CHECK(pxrAcquireSwapchainImage(panelTarget.handle, &ai, &index))) return;
@@ -873,15 +1062,18 @@ static void copyPanel(void)
     {
         GLint oldRead = 0, oldDraw = 0;
         GLboolean scissor = raw_glIsEnabled(GL_SCISSOR_TEST);
-        int x0 = panelRect[0], x1 = panelRect[2];
-        int y0 = scHeight - panelRect[3], y1 = scHeight - panelRect[1];    // GL: y up
         raw_glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldRead);
         raw_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
         if (scissor) raw_glDisable(GL_SCISSOR_TEST);
         if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);
         raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldDraw);
         raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, panelTarget.framebuffers[index]);
-        raw_glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        for (int i = 0; i < n; i++)
+        {
+            int x0 = rects[i][0], x1 = rects[i][2];
+            int y0 = scHeight - rects[i][3], y1 = scHeight - rects[i][1];  // GL: y up
+            raw_glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
         if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
         if (scissor) raw_glEnable(GL_SCISSOR_TEST);
         raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
@@ -946,15 +1138,24 @@ static XrQuaternionf quatFromBasis(XrVector3f x, XrVector3f y, XrVector3f z)
 }
 
 // End of the UI pass: are menus open, and where does the panel go (fixed while they're open).
+// The XR menu goes there too (opaque, xrmenu.c), placed in front of the head as it opens; the
+// game's menus where they are on the HUD.
+static int panelIsXrMenu;
 static void updatePanel(void)
 {
     int r[4];
-    if (!(stereoFrame && eyeSceneDrawn && eyeViewsValid) || !feMenuBoundsGet(r))
+    int xrMenu = menuOpen && xrMenuBoundsGet(r);
+    if (!(stereoFrame && eyeSceneDrawn && eyeViewsValid) || !(xrMenu || feMenuBoundsGet(r)))
     {
         if (panelActive) LOGI("menu panel off");
         panelActive = 0;
         return;
     }
+    if (panelActive && xrMenu != panelIsXrMenu)
+    {   // the other kind of menu: place it anew
+        panelActive = 0;
+    }
+    panelIsXrMenu = xrMenu;
     r[0] -= PANEL_MARGIN;
     r[1] -= PANEL_MARGIN;
     r[2] += PANEL_MARGIN;
@@ -980,16 +1181,108 @@ static void updatePanel(void)
         head = v3((eyeViews[0].pose.position.x + eyeViews[1].pose.position.x) * 0.5f,
                   (eyeViews[0].pose.position.y + eyeViews[1].pose.position.y) * 0.5f,
                   (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
-        panelNormal = v3normalize(v3sub(head, panelAnchor));
-        panelRight = v3cross(worldUp, panelNormal);
-        if (v3dot(panelRight, panelRight) < 1e-6f) panelRight = v3(1.0f, 0.0f, 0.0f);
-        panelRight = v3normalize(panelRight);
-        panelUp = v3cross(panelNormal, panelRight);
+        if (xrMenu)
+        {   // centred where the head looks (no roll), at the HUD's distance
+            XrQuaternionf q = eyeViews[0].pose.orientation;
+            XrVector3f f = v3normalize(v3(-2.0f * (q.x * q.z + q.w * q.y),
+                                          -2.0f * (q.y * q.z - q.w * q.x),
+                                          -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))));
+            XrVector3f centre = v3scaleAdd(head, f, screenDistance);
+            panelNormal = v3(-f.x, -f.y, -f.z);
+            panelRight = v3cross(worldUp, panelNormal);
+            if (v3dot(panelRight, panelRight) < 1e-6f) panelRight = v3(1.0f, 0.0f, 0.0f);
+            panelRight = v3normalize(panelRight);
+            panelUp = v3cross(panelNormal, panelRight);
+            panelAnchor = v3scaleAdd(centre, panelRight, -(r[2] - r[0]) * 0.5f * panelMetresPerPixel);
+            panelAnchor = v3scaleAdd(panelAnchor, panelUp, (r[3] - r[1]) * 0.5f * panelMetresPerPixel);
+        }
+        else
+        {
+            panelNormal = v3normalize(v3sub(head, panelAnchor));
+            panelRight = v3cross(worldUp, panelNormal);
+            if (v3dot(panelRight, panelRight) < 1e-6f) panelRight = v3(1.0f, 0.0f, 0.0f);
+            panelRight = v3normalize(panelRight);
+            panelUp = v3cross(panelNormal, panelRight);
+        }
         panelOrientation = quatFromBasis(panelRight, panelUp, panelNormal);
-        LOGI("menu panel on at %d,%d", r[0], r[1]);
+        LOGI("%s panel on at %d,%d", xrMenu ? "XR menu" : "menu", r[0], r[1]);
     }
     memcpy(panelRect, r, sizeof(panelRect));
     panelActive = 1;
+}
+
+// End of the UI pass: the captions it drew, and where their stack goes (lazily following the head).
+static void updateCaptions(void)
+{
+    int n, i, j;
+    if (!(stereoFrame && eyeSceneDrawn && eyeViewsValid) || menuOpen || panelActive)
+    {   // (with a menu up the captions stay on the HUD: the menu may cover them, and their
+        // rectangles would take its pixels along)
+        captionCount = 0;
+        captionPlaced = 0;
+        return;
+    }
+    n = subXrCaptionRects(captionRect, CAPTION_MAX);
+    for (i = j = 0; i < n; i++)
+    {   // on screen, not empty
+        int *r = captionRect[i];
+        if (r[0] < 0) r[0] = 0;
+        if (r[1] < 0) r[1] = 0;
+        if (r[2] > scWidth) r[2] = scWidth;
+        if (r[3] > scHeight) r[3] = scHeight;
+        if (r[2] > r[0] && r[3] > r[1]) memmove(captionRect[j++], r, sizeof(captionRect[0]));
+    }
+    captionCount = j;
+    for (i = 1; i < captionCount; i++)
+    {   // top to bottom, as on the screen
+        for (j = i; j > 0 && captionRect[j][1] < captionRect[j - 1][1]; j--)
+        {
+            int t[4];
+            memcpy(t, captionRect[j], sizeof(t));
+            memcpy(captionRect[j], captionRect[j - 1], sizeof(t));
+            memcpy(captionRect[j - 1], t, sizeof(t));
+        }
+    }
+    if (captionCount == 0)
+    {
+        captionPlaced = 0;
+        return;
+    }
+
+    // where the head looks (no roll), and the stack's place below that
+    XrQuaternionf q = eyeViews[0].pose.orientation;
+    float fx = -2.0f * (q.x * q.z + q.w * q.y);
+    float fy = -2.0f * (q.y * q.z - q.w * q.x);
+    float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
+    float yaw = atan2f(-fx, -fz);
+    float pitch = asinf(fy < -1.0f ? -1.0f : fy > 1.0f ? 1.0f : fy) - CAPTION_DOWN_DEG * (float)M_PI / 180.0f;
+    float limit = 80.0f * (float)M_PI / 180.0f;
+    if (pitch < -limit) pitch = -limit;
+    Uint32 now = SDL_GetTicks();
+    if (!captionPlaced)
+    {   // a caption appears: straight in place
+        captionYaw = yaw;
+        captionPitch = pitch;
+        captionPlaced = 1;
+        captionFollowing = 0;
+    }
+    else
+    {
+        float dYaw = yaw - captionYaw, dPitch = pitch - captionPitch;
+        float dt = (float)(now - captionTicks) / 1000.0f;
+        if (dYaw > (float)M_PI) dYaw -= 2.0f * (float)M_PI;
+        if (dYaw < -(float)M_PI) dYaw += 2.0f * (float)M_PI;
+        float off = sqrtf(dYaw * dYaw * cosf(pitch) * cosf(pitch) + dPitch * dPitch) * 180.0f / (float)M_PI;
+        if (off > CAPTION_FOLLOW_START_DEG) captionFollowing = 1;
+        if (captionFollowing)
+        {
+            float k = 1.0f - expf(-dt / CAPTION_FOLLOW_TIME);
+            captionYaw += dYaw * k;
+            captionPitch += dPitch * k;
+            if (off < CAPTION_FOLLOW_STOP_DEG) captionFollowing = 0;
+        }
+    }
+    captionTicks = now;
 }
 
 // The pointer's hit on the panel in window pixels. Outside the menus' rectangle: 0, or with
@@ -1045,18 +1338,22 @@ static void copyFrameToSwapchain(int pass)
         raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->framebuffers[index]);
         raw_glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        if (panelActive && stereoFrame && pass == EYE_COUNT)
-        {   // the menus are on the panel: transparent here
+        if ((panelActive || captionCount > 0) && stereoFrame && pass == EYE_COUNT)
+        {   // the menus and captions are on their panels: transparent here
             GLfloat clear[4];
             GLboolean mask[4];
             raw_glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
             raw_glGetBooleanv(GL_COLOR_WRITEMASK, mask);
             raw_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             raw_glEnable(GL_SCISSOR_TEST);
-            raw_glScissor(panelRect[0], scHeight - panelRect[3],
-                          panelRect[2] - panelRect[0], panelRect[3] - panelRect[1]);
             raw_glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            raw_glClear(GL_COLOR_BUFFER_BIT);
+            for (int i = -1; i < captionCount; i++)
+            {
+                const int *r = i < 0 ? panelRect : captionRect[i];
+                if (i < 0 && !panelActive) continue;
+                raw_glScissor(r[0], scHeight - r[3], r[2] - r[0], r[3] - r[1]);
+                raw_glClear(GL_COLOR_BUFFER_BIT);
+            }
             raw_glDisable(GL_SCISSOR_TEST);
             raw_glClearColor(clear[0], clear[1], clear[2], clear[3]);
             raw_glColorMask(mask[0], mask[1], mask[2], mask[3]);
@@ -1069,7 +1366,7 @@ static void copyFrameToSwapchain(int pass)
     }
     XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     XR_CHECK(pxrReleaseSwapchainImage(swapchain, &ri));
-    if (panelActive && stereoFrame && pass == EYE_COUNT)
+    if ((panelActive || captionCount > 0) && stereoFrame && pass == EYE_COUNT)
     {
         copyPanel();
     }
@@ -1317,8 +1614,8 @@ static void updatePointer(void)
 {
     int x, y;
     float u, v;
-    if (!hudShown || !aimValid)
-    {   // the screen alone (menus etc.): the 4a mouse
+    if (!hudShown || !aimValid || (menuOpen && !panelActive))
+    {   // the screen alone (menus etc.), or the XR menu before its panel is up: the 4a mouse
         pickActive = pickDragging = 0;
         if (aimValid && aimAtScreen(&aimPose, &x, &y)) moveCursor(x, y);
         return;
@@ -1421,6 +1718,9 @@ static void setMenuOpen(int open)
     {
         releaseAll();
         menuTriggerDown = menuBackDown = 1;     // a press already held doesn't count
+        menuPage = MENU_PAGE_MAIN;
+        skipConfirmTicks = 0;
+        allTechDone = 0;
         menuPausedGame = gameIsRunning && !universePause;
         if (menuPausedGame) universePause = 1;
     }
@@ -1440,10 +1740,10 @@ static void updateMenuInput(const HandInput *p)
     {
         int hit = xrMenuHitTest(cursorX, cursorY);
         if (hit >= 0) menuItemActivate(hit);
-        else if (hit == XRMENU_HIT_CLOSE) setMenuOpen(0);
+        else if (hit == XRMENU_HIT_CLOSE) menuBack();
     }
     menuTriggerDown = trigger;
-    if (p->secondary && !menuBackDown) setMenuOpen(0);
+    if (p->secondary && !menuBackDown) menuBack();
     menuBackDown = p->secondary;
 }
 
@@ -1960,7 +2260,11 @@ int xrFrameBegin(void)
 void xrPassEnd(int pass)
 {
     if (!inFrame || !frameState.shouldRender || pass < 0 || pass >= passCount) return;
-    if (pass == passCount - 1) updatePanel();
+    if (pass == passCount - 1)
+    {
+        updatePanel();
+        updateCaptions();
+    }
     copyFrameToSwapchain(pass);
     passesDone |= 1u << pass;
 }
@@ -1973,8 +2277,9 @@ static void endFrame(void)
     XrCompositionLayerSettingsFB quadSettings = {XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
     quadSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB |
                               XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB;
-    const XrCompositionLayerBaseHeader *layers[2 + XR_MAX_PASSES];
+    const XrCompositionLayerBaseHeader *layers[2 + XR_MAX_PASSES + CAPTION_MAX];
     XrCompositionLayerQuad panelQuad;
+    XrCompositionLayerQuad captionQuads[CAPTION_MAX];
     uint32_t layerCount = 0;
 
     // Bottom layer: the per-eye images, drawn by the eye passes (or the 4b-3 test pattern).
@@ -2044,6 +2349,50 @@ static void endFrame(void)
             quad->pose.position.x = (pass == 0 ? -0.5f : 0.5f) * SCREEN_WIDTH_M * 0.7f;
         }
         layers[layerCount++] = (const XrCompositionLayerBaseHeader *)quad;
+    }
+
+    // Above the HUD: the captions, stacked below where the head looks, facing it.
+    if (haveEyes && captionCount > 0 && (passesDone & (1u << EYE_COUNT)))
+    {
+        float mpp = screenWidth / (float)scWidth;     // the HUD's size per pixel, at its distance
+        float cp = cosf(captionPitch);
+        XrVector3f f = v3(-sinf(captionYaw) * cp, sinf(captionPitch), -cosf(captionYaw) * cp);
+        XrVector3f r = v3normalize(v3cross(f, v3(0.0f, 1.0f, 0.0f)));
+        XrVector3f u = v3cross(r, f);
+        XrVector3f head = v3((eyeViews[0].pose.position.x + eyeViews[1].pose.position.x) * 0.5f,
+                             (eyeViews[0].pose.position.y + eyeViews[1].pose.position.y) * 0.5f,
+                             (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
+        XrVector3f centre = v3scaleAdd(head, f, screenDistance);
+        XrQuaternionf orientation = quatFromBasis(r, u, v3(-f.x, -f.y, -f.z));
+        int total = 0, y = 0;
+        for (int i = 0; i < captionCount; i++)
+        {
+            total += captionRect[i][3] - captionRect[i][1] + (i ? CAPTION_GAP : 0);
+        }
+        for (int i = 0; i < captionCount; i++)
+        {
+            const int *cr = captionRect[i];
+            int h = cr[3] - cr[1];
+            XrCompositionLayerQuad *cq = &captionQuads[i];
+            memset(cq, 0, sizeof(*cq));
+            cq->type = XR_TYPE_COMPOSITION_LAYER_QUAD;
+            cq->space = localSpace;
+            cq->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+            if (haveLayerSettings) cq->next = &quadSettings;
+            cq->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                             XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+            cq->subImage.swapchain = panelTarget.handle;
+            cq->subImage.imageRect.offset.x = cr[0];
+            cq->subImage.imageRect.offset.y = scHeight - cr[3];     // GL: rows from the bottom
+            cq->subImage.imageRect.extent.width = cr[2] - cr[0];
+            cq->subImage.imageRect.extent.height = h;
+            cq->pose.orientation = orientation;
+            cq->pose.position = v3scaleAdd(centre, u, ((float)total * 0.5f - (float)y - (float)h * 0.5f) * mpp);
+            cq->size.width = (cr[2] - cr[0]) * mpp;
+            cq->size.height = h * mpp;
+            layers[layerCount++] = (const XrCompositionLayerBaseHeader *)cq;
+            y += h + CAPTION_GAP;
+        }
     }
 
     // Topmost: the menus' panel.

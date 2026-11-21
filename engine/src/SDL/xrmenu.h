@@ -4,8 +4,8 @@
 #ifdef HW_ENABLE_XR
 
 // XR settings menu (long-press the controller menu button), drawn with the game's 2D
-// primitives on the virtual screen. Items and state live in xr.c; this file does layout,
-// drawing and hit testing.
+// primitives on the virtual screen. Items, pages (main, CHEATS) and state live in xr.c; this
+// file does layout, drawing and hit testing.
 
 #define XRMENU_HIT_NONE  (-1)
 #define XRMENU_HIT_CLOSE (-2)
@@ -15,16 +15,21 @@ typedef struct
     const char *name;
     const char *description;    // NULL for headers
     int header;                 // a section title, not clickable
-    int selected;               // the current choice in its section
+    int selected;               // the current choice in its section (or a toggle that is on)
+    int disabled;               // shown greyed out, not clickable
 } XrMenuItem;
 
 void xrMenuDraw(void);                  // full render pass, before the mouse cursor
 int xrMenuHitTest(int x, int y);        // item index, XRMENU_HIT_CLOSE or XRMENU_HIT_NONE
+int xrMenuBoundsGet(int r[4]);          // the open menu's panel as last drawn: x0, y0, x1, y1
 
 // From xr.c
 int xrMenuIsOpen(void);
 int xrMenuItemCount(void);
 void xrMenuItemGet(int i, XrMenuItem *item);
+const char *xrMenuTitle(void);          // of the page shown
+const char *xrMenuCloseLabel(void);     // CLOSE, or BACK on a sub-page
+const char *xrMenuHint(void);
 float xrFramesPerSecond(void);
 
 #endif

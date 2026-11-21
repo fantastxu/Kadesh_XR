@@ -84,6 +84,7 @@
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #include "xrmenu.h"
+#include "xrcheats.h"
 #endif
 
 #if defined _MSC_VER
@@ -4757,6 +4758,7 @@ DEFINE_TASK(rndRenderTask)
         // scene into the eye's viewport; the remaining "full" passes draw everything.
 #ifdef HW_ENABLE_XR
         rndPassCount = xrFrameBegin();
+        xrCheatsUpdate();
         rndXrPicking = xrPickActive();
         selUnderMouseOff = rndXrPicking;
         rndFirstFullPass = 0;

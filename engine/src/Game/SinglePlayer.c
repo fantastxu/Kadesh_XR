@@ -3859,6 +3859,34 @@ void singlePlayerStartGame(void)
     singlePlayerStartNis(nis, script, centre, &startPoint);
 }
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : singlePlayerMissionNisExists / singlePlayerMissionNisReplay
+    Description : Play the current mission's opening NIS again, as at the start of
+                  the mission (XR menu > CHEATS, for checking cutscenes in the headset).
+----------------------------------------------------------------------------*/
+bool32 singlePlayerMissionNisExists(void)
+{
+    udword number = spOldMissionNumber(spGetCurrentMission());
+    return number >= 1 && number <= NUMBER_SINGLEPLAYER_NIS;
+}
+
+void singlePlayerMissionNisReplay(void)
+{
+    hvector startPoint;
+    char *nis, *script;
+    bool32 centre;
+
+    if (!singlePlayerMissionNisExists() || nisIsRunning)
+    {
+        return;
+    }
+    GetStartPointPlayer(&startPoint);
+    singlePlayerNISNamesGet(&nis, &script, &centre, spOldMissionNumber(spGetCurrentMission()));
+    singlePlayerStartNis(nis, script, centre, &startPoint);
+}
+#endif
+
 void singlePlayerNextLevel(void)
 {
     hvector startnisAt = { 0.0f, 0.0f, 0.0f, 0.0f };
