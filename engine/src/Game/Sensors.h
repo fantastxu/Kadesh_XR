@@ -259,6 +259,7 @@ void smHorizonLineDraw(void *cam, hmatrix *modelView, hmatrix *projection, real3
 void smTickTextDraw(void);
 #ifdef HW_ENABLE_XR
 void smTickTextDrawXr(void);
+bool32 smViewportEyeDraw(void);   // stereo eye pass: draw the map if the sensors manager is up
 #endif
 void smUpdateHyperspaceStatus(bool32 goForLaunch);
 

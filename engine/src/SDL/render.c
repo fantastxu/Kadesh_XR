@@ -58,6 +58,7 @@
 #include "SalCapCorvette.h"
 #include "screenshot.h"
 #include "Select.h"
+#include "Sensors.h"
 #include "Shader.h"
 #include "SinglePlayer.h"
 #include "SoundEvent.h"
@@ -1402,23 +1403,60 @@ static real32 rndMainViewFieldOfView(Camera *camera)
     return camera->fieldofview;
 }
 
+#ifdef HW_ENABLE_XR
+static real32 rndXrCameraDistance(Camera *camera)
+{
+    vector d;
+    real32 dist;
+    vecSub(d, camera->eyeposition, camera->lookatpoint);
+    dist = fsqrt(vecMagnitudeSquared(d));
+    return dist < RND_XR_MIN_CAMERA_DISTANCE ? RND_XR_MIN_CAMERA_DISTANCE : dist;
+}
+#endif
+
 // rotationOnly: for things at infinity (background, stars), which must not get parallax.
 static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
 {
 #ifdef HW_ENABLE_XR
     if (rndEyeIndex >= 0)
     {
-        vector d;
-        real32 dist;
         GLfloat m[16];
-        vecSub(d, camera->eyeposition, camera->lookatpoint);
-        dist = fsqrt(vecMagnitudeSquared(d));
-        if (dist < RND_XR_MIN_CAMERA_DISTANCE) dist = RND_XR_MIN_CAMERA_DISTANCE;
-        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : xrUnitsPerMetre(dist), m);
+        xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : xrUnitsPerMetre(rndXrCameraDistance(camera)), m);
         glMultMatrixf(m);
     }
 #endif
 }
+
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Stereo sensors manager (phase 4b-9b). Its map has its own camera (smCamera) and its own
+    world scale: the camera's look-at point RND_XR_SM_FOCUS_METRES ahead (to be tuned, SM-3).
+    Not the XR menu's preset: the fixed-scale presets would make the map kilometres wide.
+----------------------------------------------------------------------------*/
+#define RND_XR_SM_FOCUS_METRES      5.0f
+
+// Projection of the map: the eye's frustum in eye passes, the UI layer's field of view in the
+// UI pass (so the cursor on the HUD lines up with the map), else the given field of view.
+void rndXrSensorsProjection(real32 fieldOfView, real32 zNear, real32 zFar)
+{
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    rndPerspective(rndUiLayerPass ? xrUiFieldOfView() : fieldOfView, rndAspectRatio, zNear, zFar);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+// Like rndEyeViewApply, at the map's scale. Does nothing outside eye passes.
+void rndXrSensorsViewApply(Camera *camera, bool32 rotationOnly)
+{
+    if (rndEyeIndex >= 0)
+    {
+        GLfloat m[16];
+        xrEyeViewMatrix(rndEyeIndex,
+                        rotationOnly ? 0.0f : rndXrCameraDistance(camera) / RND_XR_SM_FOCUS_METRES, m);
+        glMultMatrixf(m);
+    }
+}
+#endif
 
 /*-----------------------------------------------------------------------------
     XR ray picking (phase 4b-8). See xrPickActive() in xr.h.
@@ -1441,12 +1479,7 @@ static bool32 rndXrLookAtValid = FALSE;
 
 static real32 rndXrUnitsPerMetre(Camera *camera)
 {
-    vector d;
-    real32 dist;
-    vecSub(d, camera->eyeposition, camera->lookatpoint);
-    dist = fsqrt(vecMagnitudeSquared(d));
-    if (dist < RND_XR_MIN_CAMERA_DISTANCE) dist = RND_XR_MIN_CAMERA_DISTANCE;
-    return xrUnitsPerMetre(dist);
+    return xrUnitsPerMetre(rndXrCameraDistance(camera));
 }
 
 // column-major 4x4 times vector
@@ -4612,6 +4645,7 @@ static void rndRenderEyePass(sdword pass)
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     rndScissorEnabled = FALSE;
     regFunctionsDrawOnly(mrRegionDraw);
+    smViewportEyeDraw();                                //the sensors manager's map, if it is up
     glDisable(GL_SCISSOR_TEST);
     glFlush();                                          //(gl4es) submit the batched draws before the copy
     xrPassEnd(pass);

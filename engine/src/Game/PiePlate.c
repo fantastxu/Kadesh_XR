@@ -1158,6 +1158,7 @@ void piePointSpecDraw(void)
     vector xrOrigin, xrDir;
     bool32 xrRay = FALSE;
 #endif
+    bool32 eyeKeepsPoint = FALSE;
 
     mousePoll();
 
@@ -1184,8 +1185,11 @@ void piePointSpecDraw(void)
     {
         piePointSpecMouseReset = FALSE;                     //the cursor isn't the input
     }
+    // Cursor input (not 3D mode): the cursor is in UI layer pixels, so only the UI pass maps it
+    // to the destination (and may move the cursor). Eye passes draw what it set.
+    eyeKeepsPoint = !xrRay && rndEyeIndex >= 0;
 #endif
-    if (piePointSpecMouseReset)
+    if (piePointSpecMouseReset && !eyeKeepsPoint)
     {                                                       //if we should reset location of mouse
         glGetFloatv(GL_PROJECTION_MATRIX,                   //get the matrices in hmatrix format
                     (float *)(&projectionF));
@@ -1237,7 +1241,11 @@ void piePointSpecDraw(void)
     }
     else
 #endif
-    if (piePointSpecMode != PSM_Waiting)
+    if (eyeKeepsPoint)
+    {
+        ;
+    }
+    else if (piePointSpecMode != PSM_Waiting)
     {
         //compute mouse location in world space
         pieWorldLocationCompute(&world0, &world1, &eyeMagnitude);
@@ -1375,12 +1383,15 @@ void piePointSpecDraw(void)
     highPoint.y = lowPoint.y = piePlanePoint.y;
     highPoint.z = smUniverseSizeZ;
     lowPoint.z = -smUniverseSizeZ;
-    pieOnScreen = clipLineToScreen(&lowPoint, &highPoint, (real32 *)(&rndCameraMatrix),
-                     (real32 *)(&rndProjectionMatrix), &pieScreen0, &pieScreen1);
-    if (pieScreen0.y > pieScreen1.y)
-    {                                               //if upside-down
-        swapReal32(pieScreen0.x, pieScreen1.x);     //transpose the endpoints
-        swapReal32(pieScreen0.y, pieScreen1.y);
+    if (!eyeKeepsPoint)
+    {                                                       //(in window pixels: not from an eye pass)
+        pieOnScreen = clipLineToScreen(&lowPoint, &highPoint, (real32 *)(&rndCameraMatrix),
+                         (real32 *)(&rndProjectionMatrix), &pieScreen0, &pieScreen1);
+        if (pieScreen0.y > pieScreen1.y)
+        {                                           //if upside-down
+            swapReal32(pieScreen0.x, pieScreen1.x); //transpose the endpoints
+            swapReal32(pieScreen0.y, pieScreen1.y);
+        }
     }
 
     //limit dest vector to render list extent

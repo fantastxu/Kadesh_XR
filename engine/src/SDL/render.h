@@ -108,6 +108,8 @@ void rndXrPointerDraw(Camera *camera);
 void rndXrMoveReadoutDraw(Camera *camera);
 bool32 rndXrPointerWorldRay(Camera *camera, vector *origin, vector *dir);
 bool32 rndXrCardAtWorld(vector *p);
+void rndXrSensorsProjection(real32 fieldOfView, real32 zNear, real32 zFar);
+void rndXrSensorsViewApply(Camera *camera, bool32 rotationOnly);
 void rndXrCursorDraw(Camera *camera);
 #endif
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context

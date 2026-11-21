@@ -65,6 +65,9 @@
 #include "UnivUpdate.h"
 #include "utility.h"
 #include "Vector.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
@@ -1348,6 +1351,12 @@ void smSensorWeirdnessDraw(hmatrix *modelView, hmatrix *projection)
     vector tempvec;
     rectangle rect;
 
+#ifdef HW_ENABLE_XR
+    if (rndEyeIndex >= 0)
+    {                                                       //stereo eye pass: draw last frame's points
+        goto drawPoints;
+    }
+#endif
     if (!redraw)
     {
         num_points   = (udword)randyrandom(RANDOM_AI_PLAYER, (smSensorWeirdness/3));
@@ -1373,6 +1382,9 @@ void smSensorWeirdnessDraw(hmatrix *modelView, hmatrix *projection)
         smwGeneratePing(smWeird[j].location);
     }
 
+#ifdef HW_ENABLE_XR
+drawPoints:
+#endif
     primModeSet2();
     for (i=0;i<num_points;i++)
     {
@@ -2943,20 +2955,20 @@ void smPan(char *name, featom *atom)
 }
 
 /*-----------------------------------------------------------------------------
-    Name        : smViewportRender
-    Description : Callback which draws the main sensors manager viewport.
-    Inputs      : standard FE callback
-    Outputs     : ..
-    Return      : void
+    Name        : smViewportUpdate
+    Description : Per-frame part of the sensors manager viewport: camera control, the zoom in
+                  or out of the sensors manager, panning.
+    Inputs      :
+    Outputs     :
+    Return      : TRUE if the sensors manager draws its map this frame (FALSE while the main
+                  view draws the near part of the zoom)
 ----------------------------------------------------------------------------*/
-void smViewportRender(featom *atom, regionhandle region)
+static bool32 smViewportUpdate(void)
 {
-    blob *selectedBlob;
     CameraStackEntry *curentry = currentCameraStackEntry(&universe.mainCameraCommand);
-    sdword frameTicks, sensorLevel;
+    sdword frameTicks;
     real32 frameStep;
     vector rememberVec, diffVec;
-    sdword index;
 
     frameTicks = utyNFrameTicks;
     if (frameTicks > smMaxFrameTicks)
@@ -2980,7 +2992,7 @@ void smViewportRender(featom *atom, regionhandle region)
         {                                                   //if still in the regular renderer part of the zoom
             cameraCopyPositionInfo(&universe.mainCameraCommand.actualcamera, &smCamera);
             universe.mainCameraCommand.actualcamera.ignoreZoom = TRUE;
-            return;                                         //let mainrgn.c handle the rendering
+            return FALSE;                                         //let mainrgn.c handle the rendering
         }
         else
         {                                                   //else we're in the SM rendering part
@@ -3031,7 +3043,7 @@ void smViewportRender(featom *atom, regionhandle region)
                     cameraCopyPositionInfo(&universe.mainCameraCommand.actualcamera, &smCamera);
                     universe.mainCameraCommand.actualcamera.ignoreZoom = TRUE;
                 }
-                return;
+                return FALSE;
             }
         }
     }
@@ -3087,19 +3099,12 @@ void smViewportRender(featom *atom, regionhandle region)
             }
         }
     }
-    //now on to the actual rendering code:
     cameraSetEyePosition(&smCamera);
+    return TRUE;
+}
 
-    primModeClear2();
-    rndLightingEnable(FALSE);
-    glMatrixMode( GL_PROJECTION );
-    glLoadIdentity();
-    rgluPerspective(smCamera.fieldofview, rndAspectRatio,    //set projection matrix
-                   smCamera.clipPlaneNear, smCamera.clipPlaneFar);
-    glScalef(smProjectionScale, smProjectionScale, smProjectionScale);
-    glMatrixMode( GL_MODELVIEW );
-
-    glLoadIdentity();
+static void smLookAt(void)
+{
 #if RND_CAMERA_OFFSET
     rgluLookAt(smCamera.eyeposition.x + RND_CameraOffsetX, smCamera.eyeposition.y,
               smCamera.eyeposition.z, smCamera.lookatpoint.x + RND_CameraOffsetX,
@@ -3111,11 +3116,69 @@ void smViewportRender(featom *atom, regionhandle region)
               smCamera.lookatpoint.y, smCamera.lookatpoint.z,
               smCamera.upvector.x, smCamera.upvector.y, smCamera.upvector.z);
 #endif
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : smViewportDraw
+    Description : Draw the sensors manager viewport (no state updates).
+                  Stereo (phase 4b-9b): eye passes draw the map in 3D plus the overlays that
+                  sit on it (blob circles, hotkey numbers, tick text), each with the eye's own
+                  matrices. The UI layer pass runs the same drawing with colour writes masked,
+                  for its side effects in window pixels (blob screen circles and the blob under
+                  the cursor, used by clicks), and draws what follows the cursor or the window
+                  (cursor text, selection rectangle, player names).
+----------------------------------------------------------------------------*/
+static void smViewportDraw(void)
+{
+    blob *selectedBlob;
+    sdword index, sensorLevel;
+    bool32 eyePass = FALSE, uiPass = FALSE;
+
+#ifdef HW_ENABLE_XR
+    eyePass = rndEyeIndex >= 0;
+    uiPass = rndUiLayerPass;
+#endif
+    primModeClear2();
+    rndLightingEnable(FALSE);
+#ifdef HW_ENABLE_XR
+    if (eyePass || uiPass)
+    {   // the eye's frustum or the UI layer's; no projection scale, which would break stereo
+        rndXrSensorsProjection(smCamera.fieldofview, smCamera.clipPlaneNear, smCamera.clipPlaneFar);
+    }
+    else
+#endif
+    {
+        glMatrixMode( GL_PROJECTION );
+        glLoadIdentity();
+        rgluPerspective(smCamera.fieldofview, rndAspectRatio,    //set projection matrix
+                       smCamera.clipPlaneNear, smCamera.clipPlaneFar);
+        glScalef(smProjectionScale, smProjectionScale, smProjectionScale);
+        glMatrixMode( GL_MODELVIEW );
+    }
+
+    glLoadIdentity();
+#ifdef HW_ENABLE_XR
+    rndXrSensorsViewApply(&smCamera, FALSE);
+#endif
+    smLookAt();
     glGetFloatv(GL_MODELVIEW_MATRIX, (GLfloat *)(&rndCameraMatrix));
     glGetFloatv(GL_PROJECTION_MATRIX, (GLfloat *)(&rndProjectionMatrix));
 
+    if (uiPass)
+    {
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    }
+
     //Draw the BTG background
     glPushMatrix();
+#ifdef HW_ENABLE_XR
+    if (eyePass)
+    {   // the background is at infinity: eye rotation only, no head-movement parallax
+        glLoadIdentity();
+        rndXrSensorsViewApply(&smCamera, TRUE);
+        smLookAt();
+    }
+#endif
     glTranslatef(smCamera.eyeposition.x, smCamera.eyeposition.y, smCamera.eyeposition.z);
     rndBackgroundRender(BG_RADIUS, &smCamera, FALSE);  //render the background
     glPopMatrix();
@@ -3140,10 +3203,13 @@ void smViewportRender(featom *atom, regionhandle region)
     }
 
     //update and draw all the sensors manager blobs
-    smRenderCount++;
-    if (smRenderCount >= smBlobUpdateRate)
+    if (!eyePass)
     {
-        smRenderCount = 0;
+        smRenderCount++;
+        if (smRenderCount >= smBlobUpdateRate)
+        {
+            smRenderCount = 0;
+        }
     }
     if (smGhostMode)
     {
@@ -3168,17 +3234,28 @@ void smViewportRender(featom *atom, regionhandle region)
     }
 
     primModeSet2();
+    if (uiPass)
+    {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
 
     //draw the tactical overlay, if applicable
     if (smTacticalOverlay)
     {
 #if !TO_STANDARD_COLORS
-        if (!singlePlayerGame)
+        if (!singlePlayerGame && !eyePass)
         {                                                   //only print player names if multi-player game is underway
             smPlayerNamesDraw(&smViewRectangle);            //draw the list of player names
         }
 #endif
-        smHotkeyGroupsDraw();
+        if (!uiPass)
+        {
+            smHotkeyGroupsDraw();
+        }
+    }
+    if (eyePass)
+    {
+        return;                                             //the rest goes by the cursor or the window
     }
     if (smHoldRight == smNULL && smHoldLeft == smNULL)
     {
@@ -3193,6 +3270,70 @@ void smViewportRender(featom *atom, regionhandle region)
     {
         nisStaticDraw(nisStatic[NIS_SMStaticIndex]);
     }
+}
+
+#ifdef HW_ENABLE_XR
+static udword smViewportDrawnFrame;     // rndFrameCount when the full pass last drew the map
+
+/*-----------------------------------------------------------------------------
+    Name        : smViewportEyeDraw
+    Description : Stereo eye pass: if the last frame's full pass drew the sensors manager's
+                  map, draw it for this eye, filling the eye's viewport.
+    Inputs      :
+    Outputs     :
+    Return      : TRUE if drawn
+----------------------------------------------------------------------------*/
+bool32 smViewportEyeDraw(void)
+{
+    GLint viewport[4];
+    sdword windowWidth = MAIN_WindowWidth, windowHeight = MAIN_WindowHeight;
+    rectangle viewRectangle = smViewRectangle;
+
+    if (!smSensorsActive || smViewportDrawnFrame + 1 != rndFrameCount)
+    {
+        return FALSE;
+    }
+    xrEyeSceneDrawn();
+    // The 2D parts work in normalized device coordinates (from this eye's matrices) plus
+    // offsets in pixels converted with MAIN_WindowWidth/Height. Pretend the window is the eye
+    // viewport so pixels stay square and 1:1; the map has no edges in the headset.
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    MAIN_WindowWidth = viewport[2];
+    MAIN_WindowHeight = viewport[3];
+    smViewRectangle.x0 = smViewRectangle.y0 = 0;
+    smViewRectangle.x1 = viewport[2];
+    smViewRectangle.y1 = viewport[3];
+    smViewportDraw();
+    smViewRectangle = viewRectangle;
+    MAIN_WindowWidth = windowWidth;
+    MAIN_WindowHeight = windowHeight;
+    return TRUE;
+}
+#endif
+
+/*-----------------------------------------------------------------------------
+    Name        : smViewportRender
+    Description : Callback which draws the main sensors manager viewport.
+    Inputs      : standard FE callback
+    Outputs     : ..
+    Return      : void
+----------------------------------------------------------------------------*/
+void smViewportRender(featom *atom, regionhandle region)
+{
+    static bool32 smDrawsMap = TRUE;
+
+    if (rndPassIndex == rndFirstFullPass)
+    {                                                       //state changes once per frame
+        smDrawsMap = smViewportUpdate();
+    }
+    if (!smDrawsMap)
+    {
+        return;                                             //let mainrgn.c handle the rendering
+    }
+#ifdef HW_ENABLE_XR
+    smViewportDrawnFrame = rndFrameCount;
+#endif
+    smViewportDraw();
 }
 
 /*-----------------------------------------------------------------------------
