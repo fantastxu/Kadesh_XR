@@ -26,6 +26,10 @@ void xrFrameFinish(void);
 // tangents; xrEyeViewMatrix the column-major view matrix of the eye relative to the session
 // origin, with translations converted to game units.
 int xrPassEye(int pass);
+// 4b-11b: draw both eyes in one pass (left eye in the left half of a double-width framebuffer,
+// right eye beside it); xrPassEndStereo() then copies both halves (instead of xrPassEnd(0/1)).
+int xrSinglePassStereo(void);
+void xrPassEndStereo(void);
 void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 // Stereo UI layer: the full pass after eye passes that drew the 3D scene is drawn transparent
 // (3D colour masked) and shown as a HUD on the main view's frustum, xrUiFieldOfView() degrees

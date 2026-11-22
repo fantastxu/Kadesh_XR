@@ -14,6 +14,11 @@ fi
 git -C "$SRC" fetch --quiet origin "$GL4ES_COMMIT" 2>/dev/null || true
 git -C "$SRC" -c advice.detachedHead=false checkout --quiet "$GL4ES_COMMIT"
 test "$(git -C "$SRC" rev-parse HEAD)" = "$GL4ES_COMMIT"
+# Our changes on top (Homeworld XR): scripts/patches/gl4es-*.patch
+git -C "$SRC" checkout --quiet -- .
+for patch in "$(dirname "$0")"/patches/gl4es-*.patch; do
+    git -C "$SRC" apply "$(cd "$(dirname "$patch")" && pwd)/$(basename "$patch")"
+done
 
 rm -rf "$BUILD"
 cmake -S "$SRC" -B "$BUILD" -G Ninja \

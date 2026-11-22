@@ -1374,14 +1374,113 @@ static real64 rndNear(real64 in)
 // 5 m ahead of the player.
 #define RND_XR_MIN_CAMERA_DISTANCE  50.0f
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    One-pass stereo (4b-11b). The eye pass draws the left eye as before, and gl4es (our patch,
+    scripts/patches/gl4es-xr-stereo.patch) draws every batch a second time into the right half
+    of a double-width framebuffer. For that second draw, each eye-0 projection matrix set here
+    is mapped to the matrix replacing it: the right eye's frustum times the change from the
+    left eye's view to the right eye's (the modelview still holds the left eye's view).
+    Projections without a mapping (2D) draw the same in both halves.
+-----------------------------------------------------------------------------*/
+void gl4es_xrStereoBegin(int offsetX);
+void gl4es_xrStereoEnd(void);
+void gl4es_xrStereoMap(const GLfloat *key, const GLfloat *replacement, int transient);
+const GLfloat *gl4es_xrStereoLookup(const GLfloat *p);
+
+static bool32 rndXrOnePass = FALSE;     // this eye pass draws both eyes
+static bool32 rndXrOnePassFrame = FALSE;    // ... and did so this frame (skip the eye-1 pass)
+static bool32 rndXrBackgroundProjection = FALSE;    // projections set for things at infinity
+static GLfloat rndXrDelta[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};  // left -> right eye view
+static GLfloat rndXrMainKey[16], rndXrMainP1[16];   // the last projection the delta applies to
+static bool32 rndXrMainValid = FALSE;
+
+static void rndXrMatMul(const GLfloat *a, const GLfloat *b, GLfloat *out);
+
+// glFrustum's matrix for an eye (column-major)
+static void rndXrEyeFrustumMatrix(int eye, GLfloat n, GLfloat f, GLfloat m[16])
+{
+    float t[4];
+    GLfloat l, r, b, tp;
+    xrEyeFrustum(eye, t);
+    l = t[0] * n; r = t[1] * n; b = t[2] * n; tp = t[3] * n;
+    memset(m, 0, 16 * sizeof(GLfloat));
+    m[0] = 2.0f * n / (r - l);
+    m[5] = 2.0f * n / (tp - b);
+    m[8] = (r + l) / (r - l);
+    m[9] = (tp + b) / (tp - b);
+    m[10] = -(f + n) / (f - n);
+    m[11] = -1.0f;
+    m[14] = -2.0f * f * n / (f - n);
+}
+
+// the projection just set (eye 0's frustum): map it for the right eye
+static void rndXrStereoRegister(GLfloat n, GLfloat f)
+{
+    GLfloat key[16], p1[16], repl[16];
+    glGetFloatv(GL_PROJECTION_MATRIX, key);
+    rndXrEyeFrustumMatrix(1, n, f, p1);
+    if (rndXrBackgroundProjection)
+    {   // at infinity: the eyes' rotation only
+        GLfloat e0[16], e1[16], inv[16], delta[16];
+        sdword i, j;
+        xrEyeViewMatrix(0, 0.0f, e0);
+        xrEyeViewMatrix(1, 0.0f, e1);
+        memset(inv, 0, sizeof(inv));
+        for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) inv[i * 4 + j] = e0[j * 4 + i];
+        inv[15] = 1.0f;
+        rndXrMatMul(e1, inv, delta);
+        rndXrMatMul(p1, delta, repl);
+        gl4es_xrStereoMap(key, repl, 0);
+        return;
+    }
+    rndXrMatMul(p1, rndXrDelta, repl);
+    gl4es_xrStereoMap(key, repl, 0);
+    memcpy(rndXrMainKey, key, sizeof(key));
+    memcpy(rndXrMainP1, p1, sizeof(p1));
+    rndXrMainValid = TRUE;
+}
+
+// the eye views at this scale (eye view apply): set the left -> right change, and update the
+// last projection's mapping with it
+static void rndXrStereoDeltaSet(real32 unitsPerMetre)
+{
+    GLfloat e0[16], e1[16], inv[16], repl[16];
+    sdword i, j;
+    xrEyeViewMatrix(0, unitsPerMetre, e0);
+    xrEyeViewMatrix(1, unitsPerMetre, e1);
+    memset(inv, 0, sizeof(inv));                // rigid inverse of e0
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) inv[i * 4 + j] = e0[j * 4 + i];
+    for (i = 0; i < 3; i++)
+    {
+        inv[12 + i] = -(e0[i * 4 + 0] * e0[12] + e0[i * 4 + 1] * e0[13] + e0[i * 4 + 2] * e0[14]);
+    }
+    inv[15] = 1.0f;
+    rndXrMatMul(e1, inv, rndXrDelta);
+    if (rndXrMainValid)
+    {
+        rndXrMatMul(rndXrMainP1, rndXrDelta, repl);
+        gl4es_xrStereoMap(rndXrMainKey, repl, 0);
+    }
+}
+#endif
+
 static void rndPerspective(GLfloat fovy, GLfloat aspect, GLfloat zNear, GLfloat zFar)
 {
 #ifdef HW_ENABLE_XR
     if (rndEyeIndex >= 0)
     {
         float t[4];     // left, right, down, up tangents
+        if (rndXrOnePass && rndXrBackgroundProjection)
+        {   // (a slightly different matrix than the main view's, to map it differently)
+            zFar *= 1.0001f;
+        }
         xrEyeFrustum(rndEyeIndex, t);
         glFrustum(t[0] * zNear, t[1] * zNear, t[2] * zNear, t[3] * zNear, zNear, zFar);
+        if (rndXrOnePass)
+        {
+            rndXrStereoRegister(zNear, zFar);
+        }
         return;
     }
 #endif
@@ -1440,6 +1539,10 @@ static void rndEyeViewApply(Camera *camera, bool32 rotationOnly)
         GLfloat m[16];
         xrEyeViewMatrix(rndEyeIndex, rotationOnly ? 0.0f : rndXrEyeUnitsPerMetre(camera), m);
         glMultMatrixf(m);
+        if (rndXrOnePass && !rotationOnly)
+        {
+            rndXrStereoDeltaSet(rndXrEyeUnitsPerMetre(camera));
+        }
     }
 #endif
 }
@@ -1472,6 +1575,10 @@ void rndXrSensorsViewApply(Camera *camera, bool32 rotationOnly)
         xrEyeViewMatrix(rndEyeIndex,
                         rotationOnly ? 0.0f : rndXrCameraDistance(camera) / RND_XR_SM_FOCUS_METRES, m);
         glMultMatrixf(m);
+        if (rndXrOnePass && !rotationOnly)
+        {
+            rndXrStereoDeltaSet(rndXrCameraDistance(camera) / RND_XR_SM_FOCUS_METRES);
+        }
     }
 }
 #endif
@@ -1791,6 +1898,21 @@ static bool32 rndXrCardAt(const GLfloat o[3], GLfloat mv[16], GLfloat proj[16])
     for (i = 0; i < 4; i++)
     {   // keep NDC depth inside the clip volume (2D overlays draw without depth test)
         m[i * 4 + 2] = 0.0f;
+    }
+    if (rndXrOnePass)
+    {   // the same card, through the right eye's projection
+        const GLfloat *repl = gl4es_xrStereoLookup((const GLfloat *)&rndProjectionMatrix);
+        if (repl != NULL)
+        {
+            GLfloat viewProj1[16], m1[16];
+            rndXrMatMul(repl, cm, viewProj1);
+            rndXrMatMul(viewProj1, card, m1);
+            for (i = 0; i < 4; i++)
+            {
+                m1[i * 4 + 2] = 0.0f;
+            }
+            gl4es_xrStereoMap(m, m1, 1);
+        }
     }
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(m);
@@ -2177,6 +2299,9 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
 #endif
 
     glGetFloatv(GL_PROJECTION_MATRIX, projection);
+#ifdef HW_ENABLE_XR
+    rndXrBackgroundProjection = TRUE;
+#endif
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -2273,6 +2398,9 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(projection);
     glMatrixMode(GL_MODELVIEW);
+#ifdef HW_ENABLE_XR
+    rndXrBackgroundProjection = FALSE;
+#endif
 }
 
 /*-----------------------------------------------------------------------------
@@ -4719,6 +4847,7 @@ static bool32 rndEyeFramebufferEnsure(void)
     if (rndEyeFramebuffer) return TRUE;
     if (rndEyeFramebufferFailed) return FALSE;
     xrEyeMaxSize(&w, &h);
+    w *= 2;                                             //room for both eyes side by side (4b-11b)
 
     glGenTextures(1, &rndEyeColour);
     glBindTexture(GL_TEXTURE_2D, rndEyeColour);
@@ -4759,7 +4888,18 @@ static bool32 rndEyeFramebufferEnsure(void)
 static void rndRenderEyePass(sdword pass)
 {
     sdword w, h;
-    bool32 offscreen = rndEyeFramebufferEnsure();
+    bool32 offscreen;
+
+    if (pass == 0)
+    {
+        rndXrOnePassFrame = FALSE;
+    }
+    else if (rndXrOnePassFrame)
+    {   // drawn by the first eye pass
+        rndEyeIndex = -1;
+        return;
+    }
+    offscreen = rndEyeFramebufferEnsure();
 
     xrEyeViewport(&w, &h);
     if (offscreen)
@@ -4775,13 +4915,31 @@ static void rndRenderEyePass(sdword pass)
     glViewport(0, 0, w, h);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     rndScissorEnabled = FALSE;
+    // (not the sensors manager: much of its map is 2D at points projected per eye, and it is
+    // cheap enough drawn once per eye)
+    rndXrOnePass = pass == 0 && offscreen && xrSinglePassStereo() && !smSensorsActive;
+    if (rndXrOnePass)
+    {
+        rndXrMainValid = FALSE;
+        gl4es_xrStereoBegin(w);
+    }
     regFunctionsDrawOnly(mrRegionDraw);
     smViewportEyeDraw();                                //the sensors manager's map, if it is up
     glDisable(GL_SCISSOR_TEST);
     {
         Uint64 perfBlit = SDL_GetPerformanceCounter();
         glFlush();                                      //(gl4es) submit the batched draws before the copy
-        xrPassEnd(pass);
+        if (rndXrOnePass)
+        {
+            gl4es_xrStereoEnd();
+            xrPassEndStereo();
+            rndXrOnePassFrame = TRUE;
+            rndXrOnePass = FALSE;
+        }
+        else
+        {
+            xrPassEnd(pass);
+        }
         xrPerfAdd(XRPERF_EYE_BLIT, SDL_GetPerformanceCounter() - perfBlit);
     }
     if (offscreen)

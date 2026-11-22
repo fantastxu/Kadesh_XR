@@ -315,6 +315,9 @@ static const struct { float scale; const char *description; } eyeResolutions[] =
 #define EYE_RES_COUNT ((int)(sizeof(eyeResolutions) / sizeof(eyeResolutions[0])))
 #define EYE_RES_DEFAULT 3    // 100%: holds 72 fps in the tutorial (2026-11-14)
 static int eyeResolution = EYE_RES_DEFAULT;
+// 4b-11b: both eyes drawn in one pass (gl4es draws each batch twice, see render.c), else one
+// pass per eye. In the XR menu for comparing; saved.
+static int singlePass = 1;
 
 // Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
 static Uint64 fpsWindowStart;
@@ -366,6 +369,7 @@ static void loadSettings(void)
         {
             eyeResolution = v;
         }
+        if (sscanf(line, "singlepass=%d", &v) == 1) singlePass = v != 0;
         if (sscanf(line, "cheatru=%d", &v) == 1) xrCheatSet(XRCHEAT_INFINITE_RU, v);
         if (sscanf(line, "cheatbuild=%d", &v) == 1) xrCheatSet(XRCHEAT_FAST_BUILD, v);
         if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
@@ -379,7 +383,8 @@ static void saveSettings(void)
 {
     FILE *f = fopen(settingsPath, "w");
     if (!f) { LOGE("can't write %s", settingsPath); return; }
-    fprintf(f, "scale=%d\neyeres=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n", scalePreset, eyeResolution,
+    fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n", scalePreset,
+            eyeResolution, singlePass,
             xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS));
     fclose(f);
 }
@@ -421,7 +426,8 @@ static void setEyeResolution(int r)
 #define MENU_SCALE_FIRST 1
 #define MENU_RES_HEADER  (MENU_SCALE_FIRST + SCALE_PRESET_COUNT)
 #define MENU_RES_FIRST   (MENU_RES_HEADER + 1)
-#define MENU_GAME_HEADER (MENU_RES_FIRST + EYE_RES_COUNT)
+#define MENU_SINGLE_PASS (MENU_RES_FIRST + EYE_RES_COUNT)   // toggle: both eyes in one pass
+#define MENU_GAME_HEADER (MENU_SINGLE_PASS + 1)
 #define MENU_CHEATS      (MENU_GAME_HEADER + 1)     // opens the CHEATS page
 #define MENU_ITEM_COUNT  (MENU_CHEATS + 1)
 
@@ -450,6 +456,7 @@ static void setMenuOpen(int open);
 static void saveSettings(void);
 
 int xrMenuIsOpen(void) { return menuOpen; }
+int xrSinglePassStereo(void) { return singlePass; }
 int xrMenuItemCount(void) { return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : MENU_ITEM_COUNT; }
 float xrFramesPerSecond(void) { return fpsLast; }
 
@@ -550,6 +557,13 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         item->description = scalePresets[p].description;
         item->selected = p == scalePreset;
     }
+    else if (i == MENU_SINGLE_PASS)
+    {
+        item->name = "BOTH EYES IN ONE PASS";
+        item->description = singlePass ? "On: the scene is prepared once and drawn for both eyes (faster)."
+                                       : "Off: the whole scene is drawn once per eye (for comparison).";
+        item->selected = singlePass;
+    }
     else if (i < MENU_GAME_HEADER)
     {
         int r = i - MENU_RES_FIRST;
@@ -613,7 +627,13 @@ static void menuItemActivate(int i)
         return;
     }
     if (i >= MENU_SCALE_FIRST && i < MENU_RES_HEADER) setScalePreset(i - MENU_SCALE_FIRST);
-    else if (i >= MENU_RES_FIRST && i < MENU_GAME_HEADER) setEyeResolution(i - MENU_RES_FIRST);
+    else if (i == MENU_SINGLE_PASS)
+    {
+        singlePass = !singlePass;
+        saveSettings();
+        LOGI("both eyes in one pass: %s", singlePass ? "on" : "off");
+    }
+    else if (i >= MENU_RES_FIRST && i < MENU_SINGLE_PASS) setEyeResolution(i - MENU_RES_FIRST);
     else if (i == MENU_CHEATS)
     {
         menuPage = MENU_PAGE_CHEATS;
@@ -1328,7 +1348,8 @@ static int panelHit(const XrPosef *pose, int clamp, int *px, int *py)
 
 // Copy the framebuffer the pass drew into (the window, or render.c's eye framebuffer, whichever
 // is bound) to the pass's swapchain.
-static void copyFrameToSwapchain(int pass)
+// srcX: where the image starts in the framebuffer (the right eye's half in one-pass stereo)
+static void copyFrameToSwapchain(int pass, int srcX)
 {
     PassTarget *target = passTarget(pass);
     int copyWidth = target->width, copyHeight = target->height;
@@ -1350,7 +1371,7 @@ static void copyFrameToSwapchain(int pass)
 
         raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldDraw);     // what the game drew into
         raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->framebuffers[index]);
-        raw_glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
+        raw_glBlitFramebuffer(srcX, 0, srcX + copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
                               GL_COLOR_BUFFER_BIT, GL_NEAREST);
         if ((panelActive || captionCount > 0) && stereoFrame && pass == EYE_COUNT)
         {   // the menus and captions are on their panels: transparent here
@@ -2314,8 +2335,18 @@ void xrPassEnd(int pass)
         updatePanel();
         updateCaptions();
     }
-    copyFrameToSwapchain(pass);
+    copyFrameToSwapchain(pass, 0);
     passesDone |= 1u << pass;
+}
+
+void xrPassEndStereo(void)
+{
+    int w, h;
+    if (!inFrame || !frameState.shouldRender || !stereoFrame) return;
+    eyeRenderSize(&w, &h);
+    copyFrameToSwapchain(0, 0);
+    copyFrameToSwapchain(1, w);
+    passesDone |= 3u;
 }
 
 static void endFrame(void)

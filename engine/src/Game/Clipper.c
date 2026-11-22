@@ -510,6 +510,10 @@ sdword clipTotallyIn = FALSE;
     Outputs     :
     Return      : TRUE if totally outside of frustum, FALSE otherwise
 ----------------------------------------------------------------------------*/
+#ifdef HW_ENABLE_XR
+const GLfloat *gl4es_xrStereoLookup(const GLfloat *p);     // gl4es patch (render.c)
+#endif
+
 bool32 clipBBoxIsClipped(
     real32* collrectoffset, real32 uplength, real32 rightlength, real32 forwardlength)
 {
@@ -593,6 +597,25 @@ PASSED:
         clipTotallyIn = TRUE;
     }
 #endif //CORRECT_BBOX_CLIP
+#ifdef HW_ENABLE_XR
+    if (result)
+    {   // one-pass stereo: the right eye sees a bit more on its side; culled only if outside both
+        const GLfloat *right = gl4es_xrStereoLookup(projection);
+        if (right != NULL)
+        {
+            clipormask = 0;
+            clipandmask = CLIP_ALL_BITS;
+            for (i = 0; i < 8; i++)
+            {
+                clipmask[i] = 0;
+            }
+            clipProjectPoints(8, (real32*)vbEye, (real32*)vbClip, clipmask,
+                              &clipormask, &clipandmask, (real32 *)right);
+            result = clipandmask ? TRUE : FALSE;
+            clipTotallyIn = FALSE;
+        }
+    }
+#endif
     return result;
 }
 
