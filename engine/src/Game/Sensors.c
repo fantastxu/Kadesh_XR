@@ -209,6 +209,53 @@ static hmatrix smXrLookAt, smXrUiProjection;    // the UI pass's camera and proj
 static hmatrix smXrPickModelView, smXrPickProjection;
 static char *smXrCursorText;                    // what the pointer is on, from the pick pass
 static bool32 smTickTextAbove;
+// Stereo: the fleet intel screen's own panels (letterbox bars as text backing, frames) are drawn
+// in window pixels, so on the HUD they float in front of the stereo map as black boards. The
+// UI layer pass skips them (the briefing text has its own caption panel and backing).
+#define SM_XR_HIDDEN_MAX    32
+static regionhandle smXrHiddenRegion[SM_XR_HIDDEN_MAX];
+static regiondrawfunction smXrHiddenDraw[SM_XR_HIDDEN_MAX];
+static sdword smXrHiddenCount = 0;
+
+static void smXrHiddenRegionDraw(regionhandle region)
+{
+    sdword index;
+
+    if (rndUiLayerPass)
+    {
+        return;
+    }
+    for (index = 0; index < smXrHiddenCount; index++)
+    {
+        if (smXrHiddenRegion[index] == region)
+        {
+            if (smXrHiddenDraw[index] != NULL)
+            {
+                smXrHiddenDraw[index](region);
+            }
+            return;
+        }
+    }
+}
+
+static void smXrHideFleetIntelPanels(regionhandle baseRegion, regionhandle viewport)
+{
+    regionhandle reg;
+
+    smXrHiddenCount = 0;
+    for (reg = baseRegion; reg != NULL && smXrHiddenCount < SM_XR_HIDDEN_MAX;
+         reg = (reg == baseRegion) ? baseRegion->child : reg->next)
+    {
+        if (reg == viewport || reg->drawFunction == NULL || reg->drawFunction == smXrHiddenRegionDraw)
+        {
+            continue;
+        }
+        smXrHiddenRegion[smXrHiddenCount] = reg;
+        smXrHiddenDraw[smXrHiddenCount] = reg->drawFunction;
+        smXrHiddenCount++;
+        reg->drawFunction = smXrHiddenRegionDraw;
+    }
+}
 #endif
 
 //for panning the world plane about whilley-nilley
@@ -4330,6 +4377,12 @@ void smSensorsBegin(char *name, featom *atom)
     regFunctionSet(smViewportRegion, (regionfunction) smViewportProcess);
     regFilterSet(smViewportRegion, SM_ViewportFilter);
     smViewRectangle = smViewportRegion->rect;
+#ifdef HW_ENABLE_XR
+    if (smFleetIntel)
+    {
+        smXrHideFleetIntelPanels(baseRegion, smViewportRegion);
+    }
+#endif
 
     /*
     index = 640 - (smViewRectangle.x1 - smViewRectangle.x0);
