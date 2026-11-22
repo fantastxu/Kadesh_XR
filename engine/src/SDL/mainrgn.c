@@ -5761,6 +5761,9 @@ void mrRegionDraw(regionhandle reg)
         glGetIntegerv(GL_VIEWPORT, viewport);
         MAIN_WindowWidth = viewport[2];
         MAIN_WindowHeight = viewport[3];
+#ifdef HW_ENABLE_XR
+        Uint64 perfOverlays = SDL_GetPerformanceCounter();
+#endif
         mrObjectOverlaysDraw();
 #ifdef HW_ENABLE_XR
         rndXrPointerDraw(mrCamera);
@@ -5771,6 +5774,7 @@ void mrRegionDraw(regionhandle reg)
         rndXrMoveReadoutDraw(mrCamera);
         smTickTextDrawXr();             // the move command's compass numbers
         rndXrCursorDraw(mrCamera);
+        xrPerfAdd(XRPERF_EYE_OVERLAYS, SDL_GetPerformanceCounter() - perfOverlays);
         glMatrixMode(GL_PROJECTION);    // back to the 2D mode's identity
         glLoadIdentity();
         glMatrixMode(GL_MODELVIEW);

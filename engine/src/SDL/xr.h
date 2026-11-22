@@ -34,6 +34,16 @@ int xrUiLayerPass(void);
 // Stereo mode is on (xrStartup succeeded and <data>/xr-stereo exists).
 int xrStereoMode(void);
 float xrUiFieldOfView(void);
+// 4b-11 profiling: time (SDL performance counter ticks) spent in a part of the frame, summed
+// per 2-second window and logged with the frame rate ("perf ..." lines).
+enum { XRPERF_EYES, XRPERF_UI, XRPERF_PRESENT, XRPERF_SIM,
+       // inside the eye passes (both eyes summed): "perf eye ..." lines
+       XRPERF_EYE_BG, XRPERF_EYE_SHIPS, XRPERF_EYE_EFFECTS, XRPERF_EYE_BULLETS, XRPERF_EYE_TRAILS,
+       XRPERF_EYE_OBJECTS, XRPERF_EYE_OVERLAYS, XRPERF_EYE_BLIT,
+       XRPERF_COUNT };
+enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS, XRCOUNT_COUNT };  // per eye pass, summed
+void xrPerfAdd(int slot, unsigned long long ticks);
+void xrPerfCount(int slot, int n);
 void xrEyeViewport(int *w, int *h);
 void xrEyeMaxSize(int *w, int *h);     // largest eye viewport: size the eye framebuffer for this
 void xrEyeFrustum(int eye, float tangents[4]);

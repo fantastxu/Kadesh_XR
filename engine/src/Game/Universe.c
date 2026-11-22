@@ -3783,6 +3783,23 @@ void universeStaticClose(void)
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#include <SDL.h>
+#endif
+// univUpdate, timed for the XR profiling log (4b-11)
+static bool32 univUpdateTimed(void)
+{
+#ifdef HW_ENABLE_XR
+    Uint64 start = SDL_GetPerformanceCounter();
+    bool32 result = univUpdate(UNIVERSE_UPDATE_PERIOD);
+    xrPerfAdd(XRPERF_SIM, SDL_GetPerformanceCounter() - start);
+    return result;
+#else
+    return univUpdate(UNIVERSE_UPDATE_PERIOD);
+#endif
+}
+
 DEFINE_TASK(universeUpdateTask)
 {
     static WaitPacketStatus waitpacketstatus;
@@ -3970,7 +3987,7 @@ processtextures:
 
                         netCheck();
 
-                        if (univUpdate(UNIVERSE_UPDATE_PERIOD))
+                        if (univUpdateTimed())
                         {
                             goto alldone;
                         }
@@ -3983,7 +4000,7 @@ processtextures:
                         {
                             goto alldone;
                         }
-                        if (univUpdate(UNIVERSE_UPDATE_PERIOD))
+                        if (univUpdateTimed())
                         {
                             goto alldone;
                         }
@@ -4025,7 +4042,7 @@ processtextures:
                 {
                     for (repeatuniv=0;repeatuniv<(turboTimeCompressionFactor-1);repeatuniv++)
                     {
-                        if (univUpdate(UNIVERSE_UPDATE_PERIOD))
+                        if (univUpdateTimed())
                         {
                             goto alldone2;
                         }
@@ -4034,7 +4051,7 @@ processtextures:
 #endif
                     }
                 }
-                univUpdate(UNIVERSE_UPDATE_PERIOD);
+                univUpdateTimed();
 alldone2:;
 #ifdef HW_BUILD_FOR_DEBUGGING
                 if (ShowFancyFights) statsShowFancyFightUpdate();

@@ -452,6 +452,20 @@ static void saveSettings(void);
 int xrMenuIsOpen(void) { return menuOpen; }
 int xrMenuItemCount(void) { return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : MENU_ITEM_COUNT; }
 float xrFramesPerSecond(void) { return fpsLast; }
+
+static unsigned long long perfTicks[XRPERF_COUNT];
+static unsigned long long perfWaitTicks;
+void xrPerfAdd(int slot, unsigned long long ticks)
+{
+    if (slot >= 0 && slot < XRPERF_COUNT) perfTicks[slot] += ticks;
+}
+static long long perfCounts[XRCOUNT_COUNT];
+void xrPerfCount(int slot, int n)
+{
+    if (slot >= 0 && slot < XRCOUNT_COUNT) perfCounts[slot] += n;
+}
+extern int xrPerfShipCount(void);       // render.c
+extern int xrPerfSensorsActive(void);   // render.c
 const char *xrMenuTitle(void) { return menuPage == MENU_PAGE_CHEATS ? "XR SETTINGS  >  CHEATS" : "XR SETTINGS"; }
 const char *xrMenuCloseLabel(void) { return menuPage == MENU_PAGE_CHEATS ? "BACK" : "CLOSE"; }
 const char *xrMenuHint(void)
@@ -2217,7 +2231,6 @@ int xrFrameBegin(void)
 
     pollEvents();
     passCount = debugTwoPasses ? 2 : 1;
-    stereoFrame = 0;
 
     // Frame rate over 2-second windows; logged every 10 seconds.
     {
@@ -2229,6 +2242,32 @@ int xrFrameBegin(void)
         if (seconds >= 2.0)
         {
             fpsLast = (float)(fpsFrames / seconds);
+            {   // per-frame averages of each part, in ms; "other" = the rest (other tasks, gaps)
+                double f = (double)SDL_GetPerformanceFrequency() / 1000.0 * (double)fpsFrames;
+                double frame = seconds * 1000.0 / (double)fpsFrames;
+                double eyes = perfTicks[XRPERF_EYES] / f, ui = perfTicks[XRPERF_UI] / f;
+                double present = perfTicks[XRPERF_PRESENT] / f, sim = perfTicks[XRPERF_SIM] / f;
+                double wait = perfWaitTicks / f;
+                LOGI("perf fps %.1f frame %.1f | eyes %.1f ui %.1f present %.1f sim %.1f wait %.1f other %.1f ms | ships %d sm %d stereo %d",
+                     fpsLast, frame, eyes, ui, present, sim, wait,
+                     frame - eyes - ui - present - sim - wait,
+                     xrPerfShipCount(), xrPerfSensorsActive(), stereoFrame);
+                {
+                    double bg = perfTicks[XRPERF_EYE_BG] / f, ships = perfTicks[XRPERF_EYE_SHIPS] / f;
+                    double fx = perfTicks[XRPERF_EYE_EFFECTS] / f, bullets = perfTicks[XRPERF_EYE_BULLETS] / f;
+                    double trails = perfTicks[XRPERF_EYE_TRAILS] / f, objects = perfTicks[XRPERF_EYE_OBJECTS] / f;
+                    double overlays = perfTicks[XRPERF_EYE_OVERLAYS] / f, blit = perfTicks[XRPERF_EYE_BLIT] / f;
+                    double frames = (double)fpsFrames * 2.0;    // eye passes
+                    LOGI("perf eye bg %.1f ships %.1f effects %.1f bullets %.1f trails %.1f objects %.1f overlays %.1f blit %.1f rest %.1f ms | per eye: ships %.0f effects %.0f polys %.0f",
+                         bg, ships, fx, bullets, trails, objects, overlays, blit,
+                         eyes - bg - ships - fx - bullets - trails - objects - overlays - blit,
+                         perfCounts[XRCOUNT_SHIPS] / frames, perfCounts[XRCOUNT_EFFECTS] / frames,
+                         perfCounts[XRCOUNT_POLYS] / frames);
+                }
+                memset(perfTicks, 0, sizeof(perfTicks));
+                memset(perfCounts, 0, sizeof(perfCounts));
+                perfWaitTicks = 0;
+            }
             fpsFrames = 0;
             fpsWindowStart = now;
             if (++windows % 5 == 0)
@@ -2239,6 +2278,7 @@ int xrFrameBegin(void)
             }
         }
     }
+    stereoFrame = 0;    // (after the perf log, which reports the previous frame's)
     eyeSceneDrawn = 0;
     if (!sessionRunning)
     {
@@ -2249,7 +2289,11 @@ int xrFrameBegin(void)
     XrFrameWaitInfo fwi = {XR_TYPE_FRAME_WAIT_INFO};
     frameState.type = XR_TYPE_FRAME_STATE;
     frameState.next = NULL;
-    if (!XR_CHECK(pxrWaitFrame(session, &fwi, &frameState))) return 1;
+    {
+        Uint64 waitStart = SDL_GetPerformanceCounter();
+        if (!XR_CHECK(pxrWaitFrame(session, &fwi, &frameState))) return 1;
+        perfWaitTicks += SDL_GetPerformanceCounter() - waitStart;
+    }
     XrFrameBeginInfo fbi = {XR_TYPE_FRAME_BEGIN_INFO};
     if (!XR_CHECK(pxrBeginFrame(session, &fbi))) return 1;
     inFrame = 1;

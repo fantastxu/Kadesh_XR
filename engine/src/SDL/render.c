@@ -1963,6 +1963,17 @@ void rndXrPointerDraw(Camera *camera)
         }
     }
 }
+/* 4b-11 profiling context for xr.c's "perf" log line */
+int xrPerfShipCount(void)
+{
+    return universe.ShipList.num;
+}
+
+int xrPerfSensorsActive(void)
+{
+    return smSensorsActive ? 1 : 0;
+}
+
 /*-----------------------------------------------------------------------------
     Name        : rndXrSelectionRectDraw
     Description : Eye pass: the selection rectangle being dragged, as the cone it selects:
@@ -3246,6 +3257,17 @@ static enum WhetherToDraw onRenderEffect(Effect* effect) {
                     rndMainViewRenderFunction will have to be made to
                     rndMainViewAllButRenderFunction.
 ----------------------------------------------------------------------------*/
+/* 4b-11 profiling inside the eye passes (see xrPerfAdd) */
+#ifdef HW_ENABLE_XR
+#define RND_PERF_START(t)       Uint64 t = rndEyeIndex >= 0 ? SDL_GetPerformanceCounter() : 0
+#define RND_PERF_STOP(slot, t)  if (rndEyeIndex >= 0) xrPerfAdd(slot, SDL_GetPerformanceCounter() - (t))
+#define RND_PERF_COUNT(slot, n) if (rndEyeIndex >= 0) xrPerfCount(slot, n)
+#else
+#define RND_PERF_START(t)
+#define RND_PERF_STOP(slot, t)
+#define RND_PERF_COUNT(slot, n)
+#endif
+
 void rndMainViewRenderFunction(Camera *camera)
 {
     Node *objnode;
@@ -3274,6 +3296,10 @@ void rndMainViewRenderFunction(Camera *camera)
     real32 scaledOffset[3];
     static real32 cameraOffset[3] = {0.0f, 0.0f, 0.0f};
     static bool32   cameraFloating = FALSE;
+    // Stereo UI layer pass (4b-11): its pixels are masked anyway; only run what the 2D layer
+    // and picking need (selection circles and their scaling, LODs, the move disc callback),
+    // not the drawing itself, which costs as much CPU as an eye pass.
+    bool32 noDraw = rndUiLayerPass;
 
 #ifdef HW_ENABLE_XR
     if (!rndXrPicking)      // (picking: the pick camera pass after the UI pass sets it)
@@ -3400,7 +3426,12 @@ void rndMainViewRenderFunction(Camera *camera)
         primErrorMessagePrint();
         glDisable(GL_DEPTH_TEST);                           //and infinitely far away
         primErrorMessagePrint();
-        if (singlePlayerGame && spGetCurrentMission() == MISSION_13_THE_KAROS_GRAVEYARD)
+        RND_PERF_START(perfBg);
+        if (noDraw)
+        {
+            ;
+        }
+        else if (singlePlayerGame && spGetCurrentMission() == MISSION_13_THE_KAROS_GRAVEYARD)
         {
             // third arg = draw stars => don't draw stars at Karos graveyard since the large
             // hulks would obscure them but if we're not drawing backgrounds for performance
@@ -3411,6 +3442,7 @@ void rndMainViewRenderFunction(Camera *camera)
         {
             rndBackgroundRender(BG_RADIUS, camera, TRUE);
         }
+        RND_PERF_STOP(XRPERF_EYE_BG, perfBg);
 
         rndTextureEnvironment(RTE_Modulate);
         glEnable(GL_DEPTH_TEST);                            //re-enable depth test
@@ -3426,7 +3458,8 @@ void rndMainViewRenderFunction(Camera *camera)
 #endif
 
     //render all worlds in the universe
-    for (i = 0; i < UNIV_NUMBER_WORLDS; i++)
+    RND_PERF_START(perfWorlds);
+    for (i = 0; i < UNIV_NUMBER_WORLDS && !noDraw; i++)
     {
         if (universe.world[i] != NULL)
         {                                                   //if this one defined
@@ -3445,6 +3478,7 @@ void rndMainViewRenderFunction(Camera *camera)
             break;
         }
     }
+    RND_PERF_STOP(XRPERF_EYE_OBJECTS, perfWorlds);
     if (rndPreObjectCallback != NULL)
     {                                                       //render the pre-object callback if needed
         rendercallback rc = rndPreObjectCallback;
@@ -3459,7 +3493,10 @@ void rndMainViewRenderFunction(Camera *camera)
 #endif //PIE_MOVE_NEARTO
 
     trailsRendered = shipTrails = 0;
-    alodSetPolys(0);
+    if (!noDraw)
+    {   // (auto-LOD counts the polygons drawn: the eye passes only)
+        alodSetPolys(0);
+    }
 
     objnode = universe.RenderList.head;
 
@@ -3473,8 +3510,9 @@ void rndMainViewRenderFunction(Camera *camera)
         switch (spaceobj->header.objtype)
         {
             case OBJ_BulletType:                            //type bullet
-                if (((Bullet *)spaceobj)->effect == NULL)
-                {                                           //if there is no effect for this bullet
+                if (((Bullet *)spaceobj)->effect == NULL && !noDraw)
+                {
+                    RND_PERF_START(perfBullet);                                           //if there is no effect for this bullet
                     rndLightingEnable(FALSE);               //draw default line
                     rndTextureEnable(FALSE);
                     if(((Bullet *)spaceobj)->bulletType == BULLET_Laser)
@@ -3492,12 +3530,16 @@ void rndMainViewRenderFunction(Camera *camera)
                     primLine3(&spaceobj->posinfo.position, &to, ((Bullet *)spaceobj)->bulletColor);
 dontdraw:
                     rndLightingEnable(TRUE);
+                    RND_PERF_STOP(XRPERF_EYE_BULLETS, perfBullet);
                 }
                 break;
             case OBJ_EffectType: { // if type effect
                 Effect* effect = (Effect*)spaceobj;
-                if (onRenderEffect(effect) == Draw) {
+                if (!noDraw && onRenderEffect(effect) == Draw) {
+                    RND_PERF_START(perfEffect);
                     etgEffectDraw(effect);
+                    RND_PERF_STOP(XRPERF_EYE_EFFECTS, perfEffect);
+                    RND_PERF_COUNT(XRCOUNT_EFFECTS, 1);
                 }
             } break;
             case OBJ_ShipType: {
@@ -3629,9 +3671,11 @@ dontdraw:
                                     g_WireframeHack = (bool8)((ship->playerowner == universe.curPlayerPtr) || proximityCanPlayerSeeShip(universe.curPlayerPtr,ship));
                                 }
 
-                                if (rndShipVisible(spaceobj, camera))
+                                RND_PERF_START(perfShip);
+                                if (!noDraw && rndShipVisible(spaceobj, camera))
                                 {
                                     bool32 result = rndFade(spaceobj, camera);
+                                    RND_PERF_COUNT(XRCOUNT_SHIPS, 1);
                                     ShipSinglePlayerGameInfo* ssinfo = ship->shipSinglePlayerGameInfo;
 
                                     if (ssinfo != NULL)
@@ -3767,6 +3811,7 @@ dontdraw:
 
                                     rndUnFade();
                                 }
+                                RND_PERF_STOP(XRPERF_EYE_SHIPS, perfShip);
                                 shPopLightMatrix();
 
                                 glDisable(GL_RESCALE_NORMAL);
@@ -3776,6 +3821,7 @@ dontdraw:
                                 dbgFatalf(DBG_Loc, "Unsupported LOD type 0x%x", level->flags);
                                 break;
                             case LT_SubPixel:
+                                if (noDraw) break;
                                 rndTextureEnable(FALSE);
                                 rndLightingEnable(FALSE);
                                 primPointSize3(&spaceobj->posinfo.position,
@@ -3804,7 +3850,10 @@ dontdraw:
                                 if (ship->lightning[index] != NULL)
                                 {
                                     lightning* l = (lightning*)ship->lightning[index];
-                                    cloudRenderAndUpdateLightning(l, spaceobj->currentLOD);
+                                    if (!noDraw)
+                                    {
+                                        cloudRenderAndUpdateLightning(l, spaceobj->currentLOD);
+                                    }
 
                                     if (rndPassIndex == 0)  // lifetime ticks once per frame, not per pass
                                     {
@@ -3824,7 +3873,7 @@ dontdraw:
                         {
                             ShipSinglePlayerGameInfo* ssinfo = ship->shipSinglePlayerGameInfo;
 
-                            if (ssinfo != NULL &&
+                            if (ssinfo != NULL && !noDraw &&
                                 ssinfo->hsState != HS_INACTIVE &&
                                 ssinfo->hsState != HS_FINISHED)
                             {
@@ -3841,7 +3890,12 @@ dontdraw:
                         }
 
                         rndFade(spaceobj, camera);
-                        if (!bitTest(spaceobj->header.flags, SOF_Cloaked) || (ship->playerowner == universe.curPlayerPtr) || proximityCanPlayerSeeShip(universe.curPlayerPtr,ship))
+                        RND_PERF_START(perfTrail);
+                        if (noDraw)
+                        {
+                            ;
+                        }
+                        else if (!bitTest(spaceobj->header.flags, SOF_Cloaked) || (ship->playerowner == universe.curPlayerPtr) || proximityCanPlayerSeeShip(universe.curPlayerPtr,ship))
 
                         {
                             udword idx;
@@ -3856,6 +3910,7 @@ dontdraw:
                                 }
                             }
                         }
+                        RND_PERF_STOP(XRPERF_EYE_TRAILS, perfTrail);
                         rndUnFade();
                     }
                 }
@@ -3950,7 +4005,13 @@ dontdraw:
                                 ((Derelict*)spaceobj)->derelicttype < NUM_DERELICTTYPES && dockLines)
                                 dockDrawSalvageInfo((ShipOrDerelict*)spaceobj);
 #endif
+                            RND_PERF_START(perfObject);
                             colorScheme = 0;
+                            if (noDraw)
+                            {
+                                shPopLightMatrix();
+                                break;
+                            }
                             switch (spaceobj->header.objtype)
                             {
                             case OBJ_GasType:
@@ -3997,6 +4058,7 @@ renderDefault:
                                     rndUnFade();
                                 }
                             }
+                            RND_PERF_STOP(XRPERF_EYE_OBJECTS, perfObject);
                             shPopLightMatrix();
                             break;
 
@@ -4004,6 +4066,7 @@ renderDefault:
                             dbgFatalf(DBG_Loc, "Unsupported LOD type 0x%x", level->flags);
                             break;
                         case LT_SubPixel:
+                            if (noDraw) break;
                             rndTextureEnable(FALSE);
                             rndLightingEnable(FALSE);
                             primPointSize3(&spaceobj->posinfo.position,
@@ -4031,11 +4094,13 @@ renderDefault:
                     {
                         Missile* mis = (Missile*)spaceobj;
 
-                        if (mis->trail != NULL)
+                        if (mis->trail != NULL && !noDraw)
                         {
+                            RND_PERF_START(perfMisTrail);
                             playerIndex = (sdword)mis->playerowner->playerIndex;
                             mistrailDraw(&mis->enginePosition, mis->trail,
                                          spaceobj->currentLOD, mis->colorScheme);
+                            RND_PERF_STOP(XRPERF_EYE_TRAILS, perfMisTrail);
                         }
                     }
                 }
@@ -4059,7 +4124,8 @@ renderDefault:
 
     asteroid0Count = 0;
 
-    objnode = universe.MinorRenderList.head;
+    RND_PERF_START(perfMinor);
+    objnode = noDraw ? NULL : universe.MinorRenderList.head;
     while (objnode != NULL)
     {
         spaceobj = (SpaceObj*)listGetStructOfNode(objnode);
@@ -4089,12 +4155,17 @@ renderDefault:
     }
     rndLightingEnable(TRUE);
 
-    //hyperspace
-    hsStaticRender();
+    if (!noDraw)
+    {
+        RND_PERF_COUNT(XRCOUNT_POLYS, alodGetPolys());
+        //hyperspace
+        hsStaticRender();
 
-    alodAdjustScaleFactor();
+        alodAdjustScaleFactor();
 
-    nebRender();
+        nebRender();
+    }
+    RND_PERF_STOP(XRPERF_EYE_OBJECTS, perfMinor);
 
     if (rndPostObjectCallback != NULL)
     {                                                       //render the post-object callback if needed
@@ -4707,8 +4778,12 @@ static void rndRenderEyePass(sdword pass)
     regFunctionsDrawOnly(mrRegionDraw);
     smViewportEyeDraw();                                //the sensors manager's map, if it is up
     glDisable(GL_SCISSOR_TEST);
-    glFlush();                                          //(gl4es) submit the batched draws before the copy
-    xrPassEnd(pass);
+    {
+        Uint64 perfBlit = SDL_GetPerformanceCounter();
+        glFlush();                                      //(gl4es) submit the batched draws before the copy
+        xrPassEnd(pass);
+        xrPerfAdd(XRPERF_EYE_BLIT, SDL_GetPerformanceCounter() - perfBlit);
+    }
     if (offscreen)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -4790,6 +4865,9 @@ DEFINE_TASK(rndRenderTask)
         rndPassCount = 1;
         rndFirstFullPass = 0;
 #endif
+#ifdef HW_ENABLE_XR
+        Uint64 perfPassStart = SDL_GetPerformanceCounter(), perfEyeTicks = 0;
+#endif
         for (rndRenderPass = 0; rndRenderPass < rndPassCount; rndRenderPass++)
         {
             const sdword pass = rndRenderPass;
@@ -4798,7 +4876,9 @@ DEFINE_TASK(rndRenderTask)
             rndEyeIndex = xrPassEye(pass);
             if (rndEyeIndex >= 0)
             {
+                Uint64 perfEyeStart = SDL_GetPerformanceCounter();
                 rndRenderEyePass(pass);
+                perfEyeTicks += SDL_GetPerformanceCounter() - perfEyeStart;
                 continue;
             }
 #endif
@@ -4958,6 +5038,27 @@ DEFINE_TASK(rndRenderTask)
             }
 #endif
             mouseDraw();                                        //draw mouse atop everything
+#ifdef HW_ENABLE_XR
+            if (xrIsActive())
+            {   // 4b-11 performance testing: frame rate always on screen (top centre)
+                char fpsText[32];
+                rectangle fpsRect;
+                fonthandle fpsFontSave = fontCurrentGet();
+                sdword fpsX, fpsY = MAIN_WindowHeight / 8;
+
+                fontMakeCurrent(selGroupFont2);
+                snprintf(fpsText, sizeof(fpsText), "%.1f FPS", xrFramesPerSecond());
+                fpsX = (MAIN_WindowWidth - fontWidth(fpsText)) / 2;
+                fpsRect.x0 = fpsX - 4;
+                fpsRect.y0 = fpsY - 2;
+                fpsRect.x1 = fpsX + fontWidth(fpsText) + 4;
+                fpsRect.y1 = fpsY + fontHeight(" ") + 2;
+                rndTextureEnable(FALSE);
+                primRectTranslucent2(&fpsRect, colRGBA(0, 0, 0, 160));
+                fontPrint(fpsX, fpsY, colRGB(255, 255, 0), fpsText);
+                fontMakeCurrent(fpsFontSave);
+            }
+#endif
 
             if (universePause || !gameIsRunning) {
                 fontMakeCurrent(selGroupFont2);
@@ -5021,6 +5122,8 @@ DEFINE_TASK(rndRenderTask)
 #endif
         }
 #ifdef HW_ENABLE_XR
+        xrPerfAdd(XRPERF_EYES, perfEyeTicks);
+        xrPerfAdd(XRPERF_UI, SDL_GetPerformanceCounter() - perfPassStart - perfEyeTicks);
         selUnderMouseOff = FALSE;
         if (rndXrPicking && rndUiLayerPass && gameIsRunning)
         {   // the last pass was the UI layer, whose matrices the pick camera builds on
@@ -5067,7 +5170,13 @@ DEFINE_TASK(rndRenderTask)
             else if (!feDontFlush)
             {
                 rndFlushingFrame = TRUE;
+#ifdef HW_ENABLE_XR
+                Uint64 perfFlushStart = SDL_GetPerformanceCounter();
+#endif
                 rndFlush();
+#ifdef HW_ENABLE_XR
+                xrPerfAdd(XRPERF_PRESENT, SDL_GetPerformanceCounter() - perfFlushStart);
+#endif
                 rndFlushingFrame = FALSE;
             }
             feDontFlush = FALSE;
