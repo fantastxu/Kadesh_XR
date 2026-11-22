@@ -24,6 +24,9 @@
 #include "FEReg.h"
 #include "StringSupport.h"
 #include "Subtitle.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 /*=============================================================================
     Data:
@@ -91,6 +94,9 @@ subregion   subRegion[SUB_NumberRegions];
 // over the 3D scene), for subXrCaptionRects.
 #define SUB_XR_BACKING_PAD      8
 #define SUB_XR_BACKING_COLOR    colRGBA(0, 0, 0, 200)
+// Captions wider than this part of the window are narrowed (centred, more lines, same font):
+// a full-width line spans most of the field of view and its ends are hard to read.
+#define SUB_XR_MAX_WIDTH        0.5f
 static rectangle subXrBounds[SUB_NumberRegions];        // text drawn, padded (window pixels)
 static udword subXrBoundsFrame[SUB_NumberRegions];      // rndFrameCount + 1 when drawn (0: never)
 #endif
@@ -521,6 +527,41 @@ void subTextureInfoRemember(void)
     }
 }
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : subXrRegionNarrow
+    Description : Stereo: narrows a wide caption region about its centre and makes it taller
+                  by the same factor (growing away from the nearer screen edge), so the text
+                  wraps into more lines instead of spanning the field of view.
+    Inputs      : rect - region rectangle, window pixels
+    Outputs     : rect
+    Return      : void
+----------------------------------------------------------------------------*/
+static void subXrRegionNarrow(rectangle *rect)
+{
+    sdword maxWidth = (sdword)((real32)MAIN_WindowWidth * SUB_XR_MAX_WIDTH);
+    sdword width = rect->x1 - rect->x0, height = rect->y1 - rect->y0;
+    sdword centre, extra;
+
+    if (width <= maxWidth)
+    {
+        return;
+    }
+    centre = (rect->x0 + rect->x1) / 2;
+    rect->x0 = centre - maxWidth / 2;
+    rect->x1 = rect->x0 + maxWidth;
+    extra = height * width / maxWidth - height;
+    if (rect->y0 + rect->y1 > MAIN_WindowHeight)
+    {                                                       //lower half: grow upwards
+        rect->y0 = max(0, rect->y0 - extra);
+    }
+    else
+    {
+        rect->y1 = min(MAIN_WindowHeight, rect->y1 + extra);
+    }
+}
+#endif
+
 /*-----------------------------------------------------------------------------
     Name        : subRegionsRescale
     Description : Rescales all region rectangles for a new screen resolution.
@@ -558,6 +599,12 @@ void subRegionsRescale(void)
                 subRegion[index].rect.y0 = subRegion[index].defaultRect.y0 + diffY;
                 subRegion[index].rect.y1 = subRegion[index].defaultRect.y1 + diffY;
             }
+#ifdef HW_ENABLE_XR
+            if (xrStereoMode())
+            {
+                subXrRegionNarrow(&subRegion[index].rect);
+            }
+#endif
         }
     }
 }
@@ -594,6 +641,10 @@ void subStartup(void)
         if (subRegion[index].defaultRect.x1 != 0)
         {                                                   //if a region was defined
             dbgAssertOrIgnore(subRegion[index].numberCards > 0 && subRegion[index].numberCards < UWORD_Max);
+#ifdef HW_ENABLE_XR
+            // (narrowed captions take more lines than the script's maximum)
+            subRegion[index].numberCards = max(subRegion[index].numberCards, SUB_MaxLinesPerSubtitle + 1);
+#endif
             subRegion[index].card = memAlloc(sizeof(subcard) * subRegion[index].numberCards, "subTitleCards", NonVolatile);
             subRegion[index].bEnabled = TRUE;
             subRegion[index].bAborted = FALSE;

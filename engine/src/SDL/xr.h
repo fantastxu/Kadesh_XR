@@ -31,6 +31,8 @@ void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 // (3D colour masked) and shown as a HUD on the main view's frustum, xrUiFieldOfView() degrees
 // vertically, instead of the game camera's own field of view.
 int xrUiLayerPass(void);
+// Stereo mode is on (xrStartup succeeded and <data>/xr-stereo exists).
+int xrStereoMode(void);
 float xrUiFieldOfView(void);
 void xrEyeViewport(int *w, int *h);
 void xrEyeMaxSize(int *w, int *h);     // largest eye viewport: size the eye framebuffer for this

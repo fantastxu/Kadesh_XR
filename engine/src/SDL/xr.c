@@ -2035,6 +2035,11 @@ float xrUiFieldOfView(void)
     return UI_FIELD_OF_VIEW;
 }
 
+int xrStereoMode(void)
+{
+    return xrActive && stereoMode;
+}
+
 int xrUiLayerPass(void)
 {
     return inFrame && stereoFrame && eyeSceneDrawn;
