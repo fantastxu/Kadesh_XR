@@ -1,0 +1,25 @@
+WarpTo 16
+WarpStartRU 20000
+WarpFleet LightInterceptor 30
+WarpFleet HeavyInterceptor 30
+WarpFleet AttackBomber 20
+WarpFleet CloakedFighter 10
+WarpFleet LightDefender 10
+WarpFleet HeavyCorvette 15
+WarpFleet MultiGunCorvette 10
+WarpFleet LightCorvette 5
+WarpFleet RepairCorvette 4
+WarpFleet SalCapCorvette 4
+WarpFleet IonCannonFrigate 10
+WarpFleet StandardFrigate 6
+WarpFleet AdvanceSupportFrigate 4
+WarpFleet DDDFrigate 3
+WarpFleet StandardDestroyer 6
+WarpFleet MissileDestroyer 6
+WarpFleet HeavyCruiser 4
+WarpFleet Carrier 2
+WarpFleet ResourceCollector 6
+WarpFleet ResourceController 2
+WarpFleet ResearchShip 6
+WarpFleet SensorArray 1
+WarpFleet Probe 2
