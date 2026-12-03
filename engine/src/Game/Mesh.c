@@ -38,6 +38,7 @@
 #include "CRC32.h"
 #include "Hash.h"
 #include "prim3d.h"
+#include "rlmesh.h"
 
 #ifdef _MSC_VER
 #define strcasecmp _stricmp
@@ -1244,6 +1245,8 @@ void meshFree(meshdata *mesh)
 {
     sdword index, j;
 
+    rlMeshForget(mesh);
+
     for (index = 0; index < mesh->nLocalMaterials + mesh->nPublicMaterials; index++)
     {                                                       //for all materials
 //        if (mesh->localMaterial[index].texture != TR_Invalid)//if material has a texture
@@ -1963,6 +1966,11 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
 #ifdef __EMSCRIPTEN__
     meshObjectRender(object, materials, iColorScheme);
 #else
+    if (rlMeshObjectRender(object, materials, iColorScheme))
+    {   // the render layer (3B) drew it
+        return;
+    }
+    {
     sdword iPoly;
     vertexentry *vertexList;
     polyentry *polygon;
@@ -2113,6 +2121,7 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
     }
 
     rndLightingEnable(TRUE); //shader
+    }
 #endif
 }
 

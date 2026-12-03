@@ -19,6 +19,10 @@
 #include "xrmenu.h"
 #include "xrcheats.h"
 
+// render layer mesh buffers (Game/rlmesh.c; its header pulls in gl4es's GL, not GLES 3)
+int rlMeshBufferCount(void);
+long long rlMeshBufferBytes(void);
+
 #include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>
@@ -318,6 +322,9 @@ static int eyeResolution = EYE_RES_DEFAULT;
 // 4b-11b: both eyes drawn in one pass (gl4es draws each batch twice, see render.c), else one
 // pass per eye. In the XR menu for comparing; saved.
 static int singlePass = 1;
+// 3B: the render layer's own shaders and vertex buffers for the hot paths (rlayer.c), else the
+// old gl4es path. In the XR menu for comparing; saved.
+static int newRenderer = 0;
 
 // Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
 static Uint64 fpsWindowStart;
@@ -370,6 +377,7 @@ static void loadSettings(void)
             eyeResolution = v;
         }
         if (sscanf(line, "singlepass=%d", &v) == 1) singlePass = v != 0;
+        if (sscanf(line, "newrenderer=%d", &v) == 1) newRenderer = v != 0;
         if (sscanf(line, "cheatru=%d", &v) == 1) xrCheatSet(XRCHEAT_INFINITE_RU, v);
         if (sscanf(line, "cheatbuild=%d", &v) == 1) xrCheatSet(XRCHEAT_FAST_BUILD, v);
         if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
@@ -383,8 +391,8 @@ static void saveSettings(void)
 {
     FILE *f = fopen(settingsPath, "w");
     if (!f) { LOGE("can't write %s", settingsPath); return; }
-    fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n", scalePreset,
-            eyeResolution, singlePass,
+    fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n",
+            scalePreset, eyeResolution, singlePass, newRenderer,
             xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS));
     fclose(f);
 }
@@ -427,7 +435,8 @@ static void setEyeResolution(int r)
 #define MENU_RES_HEADER  (MENU_SCALE_FIRST + SCALE_PRESET_COUNT)
 #define MENU_RES_FIRST   (MENU_RES_HEADER + 1)
 #define MENU_SINGLE_PASS (MENU_RES_FIRST + EYE_RES_COUNT)   // toggle: both eyes in one pass
-#define MENU_GAME_HEADER (MENU_SINGLE_PASS + 1)
+#define MENU_NEW_RENDERER (MENU_SINGLE_PASS + 1) // toggle: render layer (3B)
+#define MENU_GAME_HEADER (MENU_NEW_RENDERER + 1)
 #define MENU_CHEATS      (MENU_GAME_HEADER + 1)     // opens the CHEATS page
 #define MENU_ITEM_COUNT  (MENU_CHEATS + 1)
 
@@ -457,6 +466,7 @@ static void saveSettings(void);
 
 int xrMenuIsOpen(void) { return menuOpen; }
 int xrSinglePassStereo(void) { return singlePass; }
+int xrNewRenderer(void) { return newRenderer; }
 int xrMenuItemCount(void) { return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : MENU_ITEM_COUNT; }
 float xrFramesPerSecond(void) { return fpsLast; }
 
@@ -564,6 +574,13 @@ void xrMenuItemGet(int i, XrMenuItem *item)
                                        : "Off: the whole scene is drawn once per eye (for comparison).";
         item->selected = singlePass;
     }
+    else if (i == MENU_NEW_RENDERER)
+    {
+        item->name = "NEW RENDERER";
+        item->description = newRenderer ? "On: ships are drawn with the new shaders and vertex buffers (3B, in progress)."
+                                        : "Off: everything is drawn through the old path (gl4es).";
+        item->selected = newRenderer;
+    }
     else if (i < MENU_GAME_HEADER)
     {
         int r = i - MENU_RES_FIRST;
@@ -632,6 +649,12 @@ static void menuItemActivate(int i)
         singlePass = !singlePass;
         saveSettings();
         LOGI("both eyes in one pass: %s", singlePass ? "on" : "off");
+    }
+    else if (i == MENU_NEW_RENDERER)
+    {
+        newRenderer = !newRenderer;
+        saveSettings();
+        LOGI("new renderer: %s", newRenderer ? "on" : "off");
     }
     else if (i >= MENU_RES_FIRST && i < MENU_SINGLE_PASS) setEyeResolution(i - MENU_RES_FIRST);
     else if (i == MENU_CHEATS)
@@ -2284,6 +2307,13 @@ int xrFrameBegin(void)
                          eyes - bg - ships - fx - bullets - trails - objects - overlays - blit,
                          perfCounts[XRCOUNT_SHIPS] / frames, perfCounts[XRCOUNT_EFFECTS] / frames,
                          perfCounts[XRCOUNT_POLYS] / frames);
+                    if (newRenderer)
+                    {   // the render layer's share (all passes, also counted in the parts above)
+                        LOGI("perf new renderer: meshes %.1f ms (objects %.0f polys %.0f per frame), buffers %d (%.1f MB)",
+                             perfTicks[XRPERF_RL_MESH] / f, perfCounts[XRCOUNT_RL_OBJECTS] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_RL_POLYS] / (double)fpsFrames, rlMeshBufferCount(),
+                             rlMeshBufferBytes() / (1024.0 * 1024.0));
+                    }
                 }
                 memset(perfTicks, 0, sizeof(perfTicks));
                 memset(perfCounts, 0, sizeof(perfCounts));

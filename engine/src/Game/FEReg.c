@@ -2031,9 +2031,19 @@ void ferDrawMenuItemSelected(rectangle *rect)
 void ferDrawPopoutArrow(rectangle *rect)
 {
     lifheader *texture;
+    GLboolean alphaWasOn;
 
     texture = ferTextureRegister(MENU_POPOUT_ARROW, none, none);
+    // like the other ferDraw callers: without the alpha test the icon's transparent
+    // pixels are drawn too and it shows as a filled square
+    alphaWasOn = glIsEnabled(GL_ALPHA_TEST);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.0f);
     ferDraw(rect->x1 - ferPopoutArrowMarginX, rect->y1 - ferPopoutArrowMarginY, texture);
+    if (!alphaWasOn)
+    {
+        glDisable(GL_ALPHA_TEST);
+    }
 }
 
 /*-----------------------------------------------------------------------------
@@ -2046,9 +2056,19 @@ void ferDrawPopoutArrow(rectangle *rect)
 void ferDrawSelectedDot(rectangle *rect)
 {
     lifheader *texture;
+    GLboolean alphaWasOn;
 
     texture = ferTextureRegister(MENU_SELECTED_DOT, none, none);
+    // like the other ferDraw callers: without the alpha test the icon's transparent
+    // pixels are drawn too and it shows as a filled square
+    alphaWasOn = glIsEnabled(GL_ALPHA_TEST);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.0f);
     ferDraw(rect->x0 + ferSelectedDotMarginX, rect->y1 - ferSelectedDotMarginY, texture);
+    if (!alphaWasOn)
+    {
+        glDisable(GL_ALPHA_TEST);
+    }
 }
 
 /*-----------------------------------------------------------------------------

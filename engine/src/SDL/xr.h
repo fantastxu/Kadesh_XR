@@ -29,6 +29,7 @@ int xrPassEye(int pass);
 // 4b-11b: draw both eyes in one pass (left eye in the left half of a double-width framebuffer,
 // right eye beside it); xrPassEndStereo() then copies both halves (instead of xrPassEnd(0/1)).
 int xrSinglePassStereo(void);
+int xrNewRenderer(void);         // XR menu NEW RENDERER (3B render layer)
 void xrPassEndStereo(void);
 void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 // Stereo UI layer: the full pass after eye passes that drew the 3D scene is drawn transparent
@@ -44,8 +45,11 @@ enum { XRPERF_EYES, XRPERF_UI, XRPERF_PRESENT, XRPERF_SIM,
        // inside the eye passes (both eyes summed): "perf eye ..." lines
        XRPERF_EYE_BG, XRPERF_EYE_SHIPS, XRPERF_EYE_EFFECTS, XRPERF_EYE_BULLETS, XRPERF_EYE_TRAILS,
        XRPERF_EYE_OBJECTS, XRPERF_EYE_OVERLAYS, XRPERF_EYE_BLIT,
+       XRPERF_RL_MESH,      // render layer mesh draws, any pass ("perf new renderer" line)
        XRPERF_COUNT };
-enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS, XRCOUNT_COUNT };  // per eye pass, summed
+enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
+       XRCOUNT_RL_OBJECTS, XRCOUNT_RL_POLYS,               // render layer, per frame
+       XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);
 void xrEyeViewport(int *w, int *h);

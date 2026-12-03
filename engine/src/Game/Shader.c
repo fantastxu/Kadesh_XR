@@ -338,6 +338,40 @@ void shDockLightColor(color c)
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : shLightingParams
+    Description : The lighting shColourSet0 applies per vertex, for the render layer's
+                  shaders: colour = min(base + sum over lights of max(0, N.dir) * diffuse, 1),
+                  then the dock light: colour * min(1.1 - dock, 1) + dock * dockColour.
+    Outputs     : base - rgb and alpha (shBaseColor, shBaseAlpha)
+                  dir - each light's direction in the current object's space
+                  diffuse - each light's diffuse times the material's
+                  dock - factor, then the dock colour (rgb)
+    Return      : number of lights
+----------------------------------------------------------------------------*/
+sdword shLightingParams(real32 base[4], real32 dir[2][3], real32 diffuse[2][3], real32 dock[4])
+{
+    udword l;
+    base[0] = shBaseColor[0];
+    base[1] = shBaseColor[1];
+    base[2] = shBaseColor[2];
+    base[3] = shBaseAlpha;
+    for (l = 0; l < lightNumLights && l < 2; l++)
+    {
+        dir[l][0] = shLight[l].inverseworldposition[0];
+        dir[l][1] = shLight[l].inverseworldposition[1];
+        dir[l][2] = shLight[l].inverseworldposition[2];
+        diffuse[l][0] = shLight[l].matdiffuse[0];
+        diffuse[l][1] = shLight[l].matdiffuse[1];
+        diffuse[l][2] = shLight[l].matdiffuse[2];
+    }
+    dock[0] = shDockFactor;
+    dock[1] = shDockScalarRed;
+    dock[2] = shDockScalarGreen;
+    dock[3] = shDockScalarBlue;
+    return (sdword)l;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : shTransformNormal
     Description : transforms and normalizes a normal by provided matrix
     Inputs      : out - output normal

@@ -1,8 +1,8 @@
 diff --git a/src/gl/fpe.c b/src/gl/fpe.c
-index 758761d0..7934ae04 100644
+index 758761d0..bc59f94d 100644
 --- a/src/gl/fpe.c
 +++ b/src/gl/fpe.c
-@@ -810,12 +810,90 @@ void APIENTRY_GL4ES fpe_glNormal3f(GLfloat nx, GLfloat ny, GLfloat nz) {
+@@ -810,12 +810,105 @@ void APIENTRY_GL4ES fpe_glNormal3f(GLfloat nx, GLfloat ny, GLfloat nz) {
      noerrorShim();
  }
  
@@ -13,6 +13,7 @@ index 758761d0..7934ae04 100644
 + * change); a projection with no mapping (2D) draws the same in both halves. */
 +#define XRST_MAX 16
 +static int xrst_active, xrst_offset, xrst_count, xrst_next, xrst_have_transient;
++static int xrst_suspended;  // the engine draws both eyes itself (its own shaders), see below
 +static GLfloat xrst_key[XRST_MAX][16], xrst_repl[XRST_MAX][16];
 +static GLfloat xrst_tkey[16], xrst_trepl[16];   // one short-lived mapping (per-object cards)
 +
@@ -20,10 +21,24 @@ index 758761d0..7934ae04 100644
 +    xrst_active = 1;
 +    xrst_offset = offsetX;
 +    xrst_count = xrst_next = xrst_have_transient = 0;
++    xrst_suspended = 0;
 +}
 +
 +void gl4es_xrStereoEnd(void) {
 +    xrst_active = 0;
++}
++
++/* While suspended, draws are issued once, as given: the engine's own shader path (render layer)
++ * sets each eye's matrix and viewport itself. The mapping table is kept. */
++void gl4es_xrStereoSuspend(int suspend) {
++    xrst_suspended = suspend;
++}
++
++/* Draw what gl4es has batched (glBegin/glEnd runs it merges) before the engine binds its own
++ * program: glUseProgram doesn't flush, so the batch would be drawn with that program. */
++void gl4es_flush(void);
++void gl4es_xrFlushPending(void) {
++    if (glstate->list.pending) gl4es_flush();
 +}
 +
 +// transient: replaces the previous transient mapping instead of taking a table slot
@@ -85,7 +100,7 @@ index 758761d0..7934ae04 100644
      realize_glenv(mode==GL_POINTS, first, count, 0, NULL, &scratch);
      LOAD_GLES(glDrawArrays);
      gles_glDrawArrays(mode, first, count);
-+    if (xrst_active) {
++    if (xrst_active && !xrst_suspended) {
 +        GLint loc = xrst_right_begin();
 +        gles_glDrawArrays(mode, first, count);
 +        xrst_right_end(loc);
@@ -93,11 +108,11 @@ index 758761d0..7934ae04 100644
      free_scratch(&scratch);
  }
  
-@@ -833,6 +911,11 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type,
+@@ -833,6 +926,11 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type,
      }
      realize_bufferIndex();
      gles_glDrawElements(mode, count, type, indices);
-+    if (xrst_active) {
++    if (xrst_active && !xrst_suspended) {
 +        GLint loc = xrst_right_begin();
 +        gles_glDrawElements(mode, count, type, indices);
 +        xrst_right_end(loc);

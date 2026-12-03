@@ -4,6 +4,7 @@
     Created June 1997 by Luke Moloney
 =============================================================================*/
 
+#include "rlayer.h"
 #include "utility.h"
 
 #include <ctype.h>
@@ -676,6 +677,7 @@ scriptEntry utyOptionsList[] =
     {"fuzzyBlobs",              scriptSetUdwordCB, &smFuzzyBlobs},
     {"InstantTransition",       scriptSetUdwordCB, &smInstantTransition},
     {"brightnessVal",           scriptSetUdwordCB, &opBrightnessVal},
+    {"newRenderer",             scriptSetUdwordCB, &rlNewRendererCfg},  // 3B render layer (no XR menu)
 
 
   {"\n[sound options]\n", scriptSetStringCB, &filecfgblankspace},
@@ -4257,7 +4259,9 @@ DONE_INTROS:
     utySet(SS2_SystemStarted);                              //!!! leave this at the end of this function
 
     // when we want to take debug screenshots directly start the singleplayer campaing
-    if (debugScreenshots)
+    // (HW_AUTOSTART: the same for automated tests, e.g. with Warp.script; on Android the
+    // debug.hw.autostart system property, see android_glue.c)
+    if (debugScreenshots || (getenv("HW_AUTOSTART") != NULL && atoi(getenv("HW_AUTOSTART")) != 0))
     {
         utySinglePlayerGameStart("", NULL);
     }

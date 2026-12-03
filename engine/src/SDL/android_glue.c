@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -99,6 +100,21 @@ static void setupPaths(void)
 
     setenv("HW_Data", dir, 0);  // keep an explicit override if one was set
     setenv("HOME", dir, 1);     // settings and saves go to <dir>/.homeworld
+    {   // debug switches as system properties (adb shell setprop ...), read at launch
+        char value[PROP_VALUE_MAX];
+        if (__system_property_get("debug.hw.rltint", value) > 0)
+        {
+            setenv("HW_RL_TINT", value, 1);     // render layer: tint what it draws (rlmesh.c)
+        }
+        if (__system_property_get("debug.hw.rlstage", value) > 0)
+        {
+            setenv("HW_RL_STAGE", value, 1);    // render layer: how far the mesh path goes (rlmesh.c)
+        }
+        if (__system_property_get("debug.hw.autostart", value) > 0)
+        {
+            setenv("HW_AUTOSTART", value, 1);   // start the campaign at once (utility.c)
+        }
+    }
     if (chdir(dir) != 0)
     {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "chdir(%s) failed", dir);

@@ -15,6 +15,7 @@ src_sdl = files(
     'render.c',
     'rglu.c',
     'rinit.c',
+    'rlayer.c',
     'screenshot.c',
     'smixer.c',
     'soundlow.c',

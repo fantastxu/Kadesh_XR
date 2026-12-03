@@ -6,6 +6,7 @@
     Copyright Relic Entertainment, Inc.  All rights reserved.
 =============================================================================*/
 
+#include "rlayer.h"
 #include "render.h"
 
 #include <float.h>
@@ -1113,6 +1114,9 @@ bool32 setupPixelFormat()
 
     useVBO = glCheckExtension("GL_ARB_vertex_buffer_object");
 
+    rlShutdown();                       // (a new context: the render layer starts over)
+    rlStartup();
+
 	return TRUE;
 }
 
@@ -1284,6 +1288,7 @@ void rndClose(void)
     Uint32 flags = SDL_WasInit(SDL_INIT_EVERYTHING);
     if (!(flags & SDL_INIT_VIDEO))
         return;
+    rlShutdown();
     if (stararray) {
         if (useVBO)
             glDeleteBuffers(1, &vboStars);
@@ -1389,6 +1394,8 @@ void gl4es_xrStereoMap(const GLfloat *key, const GLfloat *replacement, int trans
 const GLfloat *gl4es_xrStereoLookup(const GLfloat *p);
 
 static bool32 rndXrOnePass = FALSE;     // this eye pass draws both eyes
+static sdword rndXrOnePassOffset;       // ... the right eye's x offset in the eye framebuffer
+void gl4es_xrStereoSuspend(int suspend);
 static bool32 rndXrOnePassFrame = FALSE;    // ... and did so this frame (skip the eye-1 pass)
 static bool32 rndXrBackgroundProjection = FALSE;    // projections set for things at infinity
 static GLfloat rndXrDelta[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};  // left -> right eye view
@@ -1461,6 +1468,36 @@ static void rndXrStereoDeltaSet(real32 unitsPerMetre)
     {
         rndXrMatMul(rndXrMainP1, rndXrDelta, repl);
         gl4es_xrStereoMap(rndXrMainKey, repl, 0);
+    }
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrStereoRight
+    Description : For the render layer's own draws (rlayer.c), which gl4es doesn't repeat:
+                  in a one-pass stereo eye pass, the projection to use for the right eye
+                  instead of proj (proj itself if it has no mapping: 2D draws the same in both
+                  halves) and the right half's x offset.
+    Return      : TRUE in a one-pass eye pass (draw twice), else FALSE (draw once)
+----------------------------------------------------------------------------*/
+bool32 rndXrStereoRight(const GLfloat *proj, GLfloat *right, sdword *offsetX)
+{
+    const GLfloat *repl;
+    if (!rndXrOnePass)
+    {
+        return FALSE;
+    }
+    repl = gl4es_xrStereoLookup(proj);
+    memcpy(right, repl != NULL ? repl : proj, 16 * sizeof(GLfloat));
+    *offsetX = rndXrOnePassOffset;
+    return TRUE;
+}
+
+// gl4es stops (TRUE) or resumes repeating draws for the right eye
+void rndXrStereoSuspend(bool32 suspend)
+{
+    if (rndXrOnePass)
+    {
+        gl4es_xrStereoSuspend(suspend);
     }
 }
 #endif
@@ -4921,6 +4958,7 @@ static void rndRenderEyePass(sdword pass)
     if (rndXrOnePass)
     {
         rndXrMainValid = FALSE;
+        rndXrOnePassOffset = w;
         gl4es_xrStereoBegin(w);
     }
     regFunctionsDrawOnly(mrRegionDraw);

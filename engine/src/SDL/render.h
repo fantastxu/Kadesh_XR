@@ -104,6 +104,8 @@ extern bool32 rndUiLayerPass;   // stereo: this full pass is the transparent UI 
 extern sdword rndFirstFullPass; // first normal pass: per-frame work that follows the 3D view runs there
 #ifdef HW_ENABLE_XR
 extern bool32 rndXrPicking;     // XR ray picking this frame (4b-8)
+bool32 rndXrStereoRight(const GLfloat *proj, GLfloat *right, sdword *offsetX);
+void rndXrStereoSuspend(bool32 suspend);
 void rndXrPointerDraw(Camera *camera);
 void rndXrMoveReadoutDraw(Camera *camera);
 bool32 rndXrPointerWorldRay(Camera *camera, vector *origin, vector *dir);
