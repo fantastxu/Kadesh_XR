@@ -32,6 +32,13 @@ OPENXR_VERSION="1.1.63"
 OPENXR_SDK_REPO="https://github.com/KhronosGroup/OpenXR-SDK.git"
 OPENXR_SDK_COMMIT="f2448a8797c85814aa892efc1ab8707900fbcc78"  # tag release-1.1.63, 2026-09-02
 
+# Meta XR Operator (experimental OpenXR API layer + MCP server for AI agents; Meta SDK license).
+# Installed by `$METAVR tools install xroperator`; bundled into the debug APK only with
+# `scripts/build-android.sh --xr-operator`.
+METAVR="$ROOT/deps/tools/metavr/node_modules/.bin/metavr"
+XR_OPERATOR_VERSION="207.0.1"
+XR_OPERATOR_DIR="${XR_OPERATOR_DIR:-$HOME/Library/Application Support/metavr/tools/meta-xr-operator/meta-xr-operator-standalone-public-v$XR_OPERATOR_VERSION}"
+
 DEPS="$ROOT/deps"
 SYSROOT="$DEPS/sysroot"
 

@@ -16,6 +16,7 @@ build-*/
 /android/apk/build/
 /android/apk/app/build/
 /android/apk/app/libs/
+/android/apk/app/xroperator/
 /android/apk/local.properties
 /android/apk/.idea/
 *.iml
