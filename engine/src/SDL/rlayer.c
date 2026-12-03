@@ -17,7 +17,7 @@
 #include "xr.h"
 #endif
 
-unsigned int rlNewRendererCfg = 0;
+unsigned int rlNewRendererCfg = 1;
 
 #if defined(HW_ENABLE_GLES)
 

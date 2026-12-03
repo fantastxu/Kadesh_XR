@@ -324,7 +324,7 @@ static int eyeResolution = EYE_RES_DEFAULT;
 static int singlePass = 1;
 // 3B: the render layer's own shaders and vertex buffers for the hot paths (rlayer.c), else the
 // old gl4es path. In the XR menu for comparing; saved.
-static int newRenderer = 0;
+static int newRenderer = 1;
 
 // Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
 static Uint64 fpsWindowStart;
