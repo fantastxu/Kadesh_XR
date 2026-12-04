@@ -49,6 +49,7 @@ enum { XRPERF_EYES, XRPERF_UI, XRPERF_PRESENT, XRPERF_SIM,
        XRPERF_COUNT };
 enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_RL_OBJECTS, XRCOUNT_RL_POLYS,               // render layer, per frame
+       XRCOUNT_RL_QUEUED, XRCOUNT_RL_DRAWS,                // render layer batches: objects queued, groups
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

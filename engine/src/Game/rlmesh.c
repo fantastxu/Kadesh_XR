@@ -41,6 +41,7 @@
 extern sdword meshPolyMode;
 extern bool32 bFade;
 extern bool8 g_WireframeHack;
+extern bool8 g_ReplaceHack;
 extern void (*meshCurrentMaterial)(materialentry *material, sdword iColorScheme);
 extern udword rndTextureEnviron;
 extern bool32 rndTextureEnabled;
@@ -69,14 +70,13 @@ static const char *const rlmAttribs[] = {
 };
 #endif
 
-// Shader.c's lighting (shColourSet0) into vColor
+// Shader.c's lighting (shColourSet0) into vColor; the lights' directions in the object's
+// space are RLM_DIR0 and RLM_DIR1, which the shader defines before this
 #define RLM_LIGHTING_GLSL \
     "attribute vec3 aPosition;\n" \
     "attribute vec3 aNormal;\n" \
     "attribute vec2 aTexCoord;\n" \
     "uniform vec4 uBase;\n"            /* ambient part (rgb) and alpha */ \
-    "uniform vec3 uLightDir0;\n"       /* lights' directions in the object's space */ \
-    "uniform vec3 uLightDir1;\n" \
     "uniform vec3 uLightDiffuse0;\n"   /* light diffuse x material diffuse (0 if no light) */ \
     "uniform vec3 uLightDiffuse1;\n" \
     "uniform vec4 uDock;\n"            /* dock light: factor, rgb */ \
@@ -85,8 +85,8 @@ static const char *const rlmAttribs[] = {
     "void rlmLighting()\n" \
     "{\n" \
     "    vec3 c = uBase.rgb;\n" \
-    "    c += max(dot(aNormal, uLightDir0), 0.0) * uLightDiffuse0;\n" \
-    "    c += max(dot(aNormal, uLightDir1), 0.0) * uLightDiffuse1;\n" \
+    "    c += max(dot(aNormal, RLM_DIR0), 0.0) * uLightDiffuse0;\n" \
+    "    c += max(dot(aNormal, RLM_DIR1), 0.0) * uLightDiffuse1;\n" \
     "    if (uDock.x != 0.0)\n" \
     "    {\n" \
     "        c = c * min(1.1 - uDock.x, 1.0) + uDock.x * uDock.yzw;\n" \
@@ -143,6 +143,10 @@ static const char rlmFragmentShader[] =
 static const char *const rlmNativeAttribs[] = { "aPosition", "aNormal", "aTexCoord" };
 
 static const char rlmNativeVertexShader[] =
+    "uniform vec3 uLightDir0;\n"
+    "uniform vec3 uLightDir1;\n"
+    "#define RLM_DIR0 uLightDir0\n"
+    "#define RLM_DIR1 uLightDir1\n"
     RLM_LIGHTING_GLSL
     RL_NATIVE_STEREO_GLSL
     "void main()\n"
@@ -151,11 +155,39 @@ static const char rlmNativeVertexShader[] =
     "    rlStereoPosition(vec4(aPosition, 1.0));\n"
     "}\n";
 
+// stage C, batched: one draw for every instance of an object (all ships of a type), the
+// per-object values in instance attributes: model-view matrix and the lights' directions in
+// the object's space; uMVP holds the eyes' projections
+static const char *const rlmBatchAttribs[] = {
+    "aPosition", "aNormal", "aTexCoord", "aModelView", "", "", "", "aLight0", "aLight1"
+};
+enum { RLMB_MODELVIEW = 3, RLMB_LIGHT0 = 7, RLMB_LIGHT1 = 8, RLMB_FLOATS = 22 };
+
+static const char rlmBatchVertexShader[] =
+    "attribute mat4 aModelView;\n"
+    "attribute vec3 aLight0;\n"
+    "attribute vec3 aLight1;\n"
+    "#define RLM_DIR0 aLight0\n"
+    "#define RLM_DIR1 aLight1\n"
+    RLM_LIGHTING_GLSL
+    RL_NATIVE_STEREO_GLSL
+    "void main()\n"
+    "{\n"
+    "    rlmLighting();\n"
+    "    rlStereoPosition(aModelView * vec4(aPosition, 1.0));\n"
+    "}\n";
+
 static GLuint rlmProgram;
 static int rlmProgramFailed;
 static int rlmNative;               // this context draws natively (stage C)
-static GLint nMVP, nEye, nEyeBase, nBase, nLightDir0, nLightDir1, nLightDiffuse0, nLightDiffuse1, nDock;
+static rlNativeStereoUniforms nStereo;
+static GLint nBase, nLightDir0, nLightDir1, nLightDiffuse0, nLightDiffuse1, nDock;
 static GLint nTexture, nTexMode, nTint;
+static GLuint rlmBatchProgram;      // 0: no batching
+static rlNativeStereoUniforms bStereo;
+static GLint bBase, bLightDiffuse0, bLightDiffuse1, bDock, bTexture, bTexMode, bTint;
+static GLuint rlmInstanceBuffer;
+static int rlmBatchSwitch = 1;      // HW_RL_BATCH=0 (debug.hw.rlbatch): no batching
 static int rlmGeneration = -1;      // rlGeneration() the program and buffers belong to
 static GLint uMVP, uBase, uLightDir0, uLightDir1, uLightDiffuse0, uLightDiffuse1, uDock;
 static GLint uTexture, uTexMode, uTint;
@@ -178,6 +210,8 @@ typedef struct rlmEntry
     polygonobject *object;
     GLuint buffer;
     GLuint vao;                     // stage C: buffer and vao are the driver's
+    GLuint batchVao;                // stage C, batched: also the instance attributes (made on first use)
+    GLuint batchDivisor;
     sdword vertices;
     sdword nRuns;
     rlmRun *runs;
@@ -204,6 +238,7 @@ static void rlmEntryFree(rlmEntry *e, int deleteBuffer)
     if (deleteBuffer && e->vao)
     {
         rlN.DeleteVertexArrays(1, &e->vao);
+        if (e->batchVao) rlN.DeleteVertexArrays(1, &e->batchVao);
         rlN.DeleteBuffers(1, &e->buffer);
     }
     else if (deleteBuffer && e->buffer)
@@ -387,13 +422,17 @@ static bool32 rlmReady(void)
         rlmProgram = 0;
         rlmProgramFailed = 0;
         rlmNative = 0;
+        rlmBatchProgram = 0;
+        rlmInstanceBuffer = 0;
         rlmGeneration = rlGeneration();
         {
             const char *tint = getenv("HW_RL_TINT");
             const char *stage = getenv("HW_RL_STAGE");
+            const char *batch = getenv("HW_RL_BATCH");
             rlmTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
             if (stage != NULL && atoi(stage) > 0) rlmStage = atoi(stage);
-            printf("rl: mesh tint %.1f stage %d\n", rlmTint, rlmStage);
+            rlmBatchSwitch = batch == NULL || atoi(batch) != 0;
+            printf("rl: mesh tint %.1f stage %d batch %d\n", rlmTint, rlmStage, rlmBatchSwitch);
         }
     }
     if (rlmProgram == 0 && !rlmProgramFailed && !rlmNative)
@@ -406,9 +445,10 @@ static bool32 rlmReady(void)
             if (rlmProgram != 0)
             {
                 rlmNative = 1;
-                nMVP = rlNativeUniform(rlmProgram, "uMVP");
-                nEye = rlNativeUniform(rlmProgram, "uEye");
-                nEyeBase = rlNativeUniform(rlmProgram, "uEyeBase");
+                nStereo.mvp = rlNativeUniform(rlmProgram, "uMVP");
+                nStereo.eye = rlNativeUniform(rlmProgram, "uEye");
+                nStereo.eyeBase = rlNativeUniform(rlmProgram, "uEyeBase");
+                nStereo.eyeCount = rlNativeUniform(rlmProgram, "uEyeCount");
                 nBase = rlNativeUniform(rlmProgram, "uBase");
                 nLightDir0 = rlNativeUniform(rlmProgram, "uLightDir0");
                 nLightDir1 = rlNativeUniform(rlmProgram, "uLightDir1");
@@ -418,6 +458,23 @@ static bool32 rlmReady(void)
                 nTexture = rlNativeUniform(rlmProgram, "uTexture");
                 nTexMode = rlNativeUniform(rlmProgram, "uTexMode");
                 nTint = rlNativeUniform(rlmProgram, "uTint");
+                rlmBatchProgram = rlNativeProgramBuild("mesh batch", rlmBatchVertexShader, rlmFragmentShader,
+                                                       rlmBatchAttribs, (int)(sizeof(rlmBatchAttribs) / sizeof(rlmBatchAttribs[0])));
+                if (rlmBatchProgram != 0)
+                {
+                    bStereo.mvp = rlNativeUniform(rlmBatchProgram, "uMVP");
+                    bStereo.eye = rlNativeUniform(rlmBatchProgram, "uEye");
+                    bStereo.eyeBase = rlNativeUniform(rlmBatchProgram, "uEyeBase");
+                    bStereo.eyeCount = rlNativeUniform(rlmBatchProgram, "uEyeCount");
+                    bBase = rlNativeUniform(rlmBatchProgram, "uBase");
+                    bLightDiffuse0 = rlNativeUniform(rlmBatchProgram, "uLightDiffuse0");
+                    bLightDiffuse1 = rlNativeUniform(rlmBatchProgram, "uLightDiffuse1");
+                    bDock = rlNativeUniform(rlmBatchProgram, "uDock");
+                    bTexture = rlNativeUniform(rlmBatchProgram, "uTexture");
+                    bTexMode = rlNativeUniform(rlmBatchProgram, "uTexMode");
+                    bTint = rlNativeUniform(rlmBatchProgram, "uTint");
+                    rlN.GenBuffers(1, &rlmInstanceBuffer);
+                }
             }
             else
             {
@@ -556,7 +613,7 @@ static void rlmDrawC(rlmEntry *e, materialentry *materials, sdword iColorScheme,
     rlNativeBegin();
     rlN.UseProgram(rlmProgram);
     rlN.BindVertexArray(e->vao);
-    rlNativeStereoBegin(&ns, modelview, projection, nMVP, nEye, nEyeBase);
+    rlNativeStereoBegin(&ns, modelview, projection, &nStereo);
     rlN.Uniform1f(nTint, rlmTint);
 
     for (r = 0; r < e->nRuns; r++)
@@ -586,6 +643,316 @@ static void rlmDrawC(rlmEntry *e, materialentry *materials, sdword iColorScheme,
 
     rlNativeStereoEnd(&ns);
     rlNativeEnd();
+}
+
+/*-----------------------------------------------------------------------------
+    Stage C, batched (C-3). rndMainViewRenderFunction draws the plain opaque ships first,
+    before its render list loop (rndShipMeshPrepass); their objects are queued here and
+    drawn per group (polygon object, materials, colour scheme) with one instanced draw per
+    material run. The loop then skips those ships' meshes. Opaque ships first, then the
+    rest back to front, looks the same as the old back-to-front order: what's drawn after
+    them is blended with depth writes off and still depth tested.
+----------------------------------------------------------------------------*/
+typedef struct
+{
+    rlmEntry *e;
+    materialentry *materials;
+    sdword colorScheme;
+    sdword count;                   // instances
+    sdword first;                   // in the upload, while drawing
+}
+rlmGroup;
+
+typedef struct
+{
+    sdword group;
+    GLfloat data[RLMB_FLOATS];      // model-view (16), light directions (2 x 3)
+}
+rlmInstance;
+
+#define RLM_GROUP_SLOTS 1024        // open addressing, power of two
+#define RLM_SHIP_SLOTS 2048
+static int rlmBatching;             // between rlMeshBatchBegin and rlMeshBatchEnd
+static void *rlmBatchShip;          // the ship whose objects are being queued
+static GLfloat rlmBatchProjection[16];
+static int rlmBatchHaveProjection;
+static rlmGroup *rlmGroups;
+static sdword rlmNGroups, rlmGroupsAlloc;
+static sdword rlmGroupSlot[RLM_GROUP_SLOTS];     // group + 1, 0 empty
+static rlmInstance *rlmInstances;
+static sdword rlmNInstances, rlmInstancesAlloc;
+static GLfloat *rlmUpload;
+static sdword rlmUploadAlloc;
+static void *rlmShipSlot[RLM_SHIP_SLOTS];        // ships queued by the last batch
+static sdword rlmNShips;
+
+static unsigned rlmPtrHash(const void *p)
+{
+    smemsize v = (smemsize)p;
+    return (unsigned)((v >> 4) ^ (v >> 13) ^ (v >> 22));
+}
+
+bool32 rlMeshBatchBegin(void)
+{
+    if (rlmNShips != 0)
+    {   // the last batch's ships: a pass without a batch draws them all in its loop
+        memset(rlmShipSlot, 0, sizeof(rlmShipSlot));
+        rlmNShips = 0;
+    }
+    if (!rlEnabled() || !rlmReady() || !rlmNative || rlmBatchProgram == 0 || !rlmBatchSwitch || rlmStage < 3)
+    {
+        return FALSE;
+    }
+    rlmBatching = 1;
+    rlmBatchShip = NULL;
+    rlmBatchHaveProjection = 0;
+    rlmNGroups = 0;
+    rlmNInstances = 0;
+    memset(rlmGroupSlot, 0, sizeof(rlmGroupSlot));
+    return TRUE;
+}
+
+void rlMeshBatchShip(void *ship)
+{
+    rlmBatchShip = ship;
+    if (ship != NULL && rlmNShips < RLM_SHIP_SLOTS / 2)
+    {
+        unsigned h = rlmPtrHash(ship) & (RLM_SHIP_SLOTS - 1);
+        while (rlmShipSlot[h] != NULL && rlmShipSlot[h] != ship)
+        {
+            h = (h + 1) & (RLM_SHIP_SLOTS - 1);
+        }
+        if (rlmShipSlot[h] == NULL)
+        {
+            rlmShipSlot[h] = ship;
+            rlmNShips++;
+        }
+    }
+    else if (ship != NULL)
+    {
+        rlmBatchShip = NULL;            // set full: this ship draws in the loop
+    }
+}
+
+bool32 rlMeshShipBatched(void *ship)
+{
+    unsigned h;
+    if (rlmNShips == 0)
+    {
+        return FALSE;
+    }
+    h = rlmPtrHash(ship) & (RLM_SHIP_SLOTS - 1);
+    while (rlmShipSlot[h] != NULL)
+    {
+        if (rlmShipSlot[h] == ship)
+        {
+            return TRUE;
+        }
+        h = (h + 1) & (RLM_SHIP_SLOTS - 1);
+    }
+    return FALSE;
+}
+
+// a ship's object while batching: queue it if it is plain; FALSE to draw it now
+static bool32 rlmQueue(rlmEntry *e, materialentry *materials, sdword iColorScheme,
+                       const GLfloat modelview[16], const GLfloat projection[16])
+{
+    real32 base[4], dir[2][3], diffuse[2][3], dock[4];
+    sdword g;
+    unsigned h;
+    rlmInstance *inst;
+
+    if (bFade || g_WireframeHack || g_ReplaceHack)
+    {
+        return FALSE;
+    }
+    memset(dir, 0, sizeof(dir));
+    (void)shLightingParams(base, dir, diffuse, dock);
+    if (dock[0] != 0.0f)
+    {
+        return FALSE;
+    }
+    if (!rlmBatchHaveProjection)
+    {
+        memcpy(rlmBatchProjection, projection, sizeof(rlmBatchProjection));
+        rlmBatchHaveProjection = 1;
+    }
+    else if (memcmp(rlmBatchProjection, projection, sizeof(rlmBatchProjection)) != 0)
+    {
+        return FALSE;
+    }
+
+    h = (rlmPtrHash(e) ^ ((unsigned)iColorScheme * 0x9e3779b1u)) & (RLM_GROUP_SLOTS - 1);
+    for (;;)
+    {
+        g = rlmGroupSlot[h] - 1;
+        if (g < 0)
+        {
+            if (rlmNGroups >= RLM_GROUP_SLOTS / 2)
+            {
+                return FALSE;           // table full
+            }
+            if (rlmNGroups == rlmGroupsAlloc)
+            {
+                rlmGroupsAlloc = rlmGroupsAlloc ? rlmGroupsAlloc * 2 : 64;
+                rlmGroups = realloc(rlmGroups, (size_t)rlmGroupsAlloc * sizeof(rlmGroup));
+            }
+            g = rlmNGroups++;
+            rlmGroups[g].e = e;
+            rlmGroups[g].materials = materials;
+            rlmGroups[g].colorScheme = iColorScheme;
+            rlmGroups[g].count = 0;
+            rlmGroupSlot[h] = g + 1;
+            break;
+        }
+        if (rlmGroups[g].e == e && rlmGroups[g].materials == materials && rlmGroups[g].colorScheme == iColorScheme)
+        {
+            break;
+        }
+        h = (h + 1) & (RLM_GROUP_SLOTS - 1);
+    }
+
+    if (rlmNInstances == rlmInstancesAlloc)
+    {
+        rlmInstancesAlloc = rlmInstancesAlloc ? rlmInstancesAlloc * 2 : 256;
+        rlmInstances = realloc(rlmInstances, (size_t)rlmInstancesAlloc * sizeof(rlmInstance));
+    }
+    inst = &rlmInstances[rlmNInstances++];
+    inst->group = g;
+    memcpy(inst->data, modelview, 16 * sizeof(GLfloat));
+    inst->data[16] = dir[0][0]; inst->data[17] = dir[0][1]; inst->data[18] = dir[0][2];
+    inst->data[19] = dir[1][0]; inst->data[20] = dir[1][1]; inst->data[21] = dir[1][2];
+    rlmGroups[g].count++;
+    return TRUE;
+}
+
+// the instance attributes of an object's batch vertex array object, at the group's place
+static void rlmBatchVao(rlmEntry *e, GLintptr offset, GLuint divisor)
+{
+    const GLsizei stride = RLMB_FLOATS * sizeof(GLfloat);
+    int c;
+    if (e->batchVao == 0)
+    {
+        rlN.GenVertexArrays(1, &e->batchVao);
+        rlN.BindVertexArray(e->batchVao);
+        rlN.BindBuffer(GL_ARRAY_BUFFER, e->buffer);
+        rlN.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (const void *)0);
+        rlN.VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (const void *)(3 * sizeof(GLfloat)));
+        rlN.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (const void *)(6 * sizeof(GLfloat)));
+        for (c = 0; c < 3; c++)
+        {
+            rlN.EnableVertexAttribArray((GLuint)c);
+        }
+        for (c = RLMB_MODELVIEW; c <= RLMB_LIGHT1; c++)
+        {
+            rlN.EnableVertexAttribArray((GLuint)c);
+        }
+        e->batchDivisor = 0;
+    }
+    else
+    {
+        rlN.BindVertexArray(e->batchVao);
+    }
+    rlN.BindBuffer(GL_ARRAY_BUFFER, rlmInstanceBuffer);
+    for (c = 0; c < 4; c++)
+    {
+        rlN.VertexAttribPointer((GLuint)(RLMB_MODELVIEW + c), 4, GL_FLOAT, GL_FALSE, stride,
+                                (const void *)(offset + c * 4 * sizeof(GLfloat)));
+    }
+    rlN.VertexAttribPointer(RLMB_LIGHT0, 3, GL_FLOAT, GL_FALSE, stride, (const void *)(offset + 16 * sizeof(GLfloat)));
+    rlN.VertexAttribPointer(RLMB_LIGHT1, 3, GL_FLOAT, GL_FALSE, stride, (const void *)(offset + 19 * sizeof(GLfloat)));
+    if (e->batchDivisor != divisor)
+    {
+        for (c = RLMB_MODELVIEW; c <= RLMB_LIGHT1; c++)
+        {
+            rlN.VertexAttribDivisor((GLuint)c, divisor);
+        }
+        e->batchDivisor = divisor;
+    }
+}
+
+void rlMeshBatchEnd(void)
+{
+    static const GLfloat identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    rlNativeStereo ns;
+    GLint arrayBuffer = 0, unit = -1;
+    sdword i, g, r;
+#ifdef HW_ENABLE_XR
+    Uint64 start = SDL_GetPerformanceCounter();
+#endif
+
+    rlmBatching = 0;
+    rlmBatchShip = NULL;
+    if (rlmNInstances == 0)
+    {
+        return;
+    }
+
+    // instances in group order
+    for (g = 0, i = 0; g < rlmNGroups; g++)
+    {
+        rlmGroups[g].first = i;
+        i += rlmGroups[g].count;
+        rlmGroups[g].count = 0;
+    }
+    if (rlmUploadAlloc < rlmNInstances)
+    {
+        rlmUploadAlloc = rlmNInstances * 2;
+        rlmUpload = realloc(rlmUpload, (size_t)rlmUploadAlloc * RLMB_FLOATS * sizeof(GLfloat));
+    }
+    for (i = 0; i < rlmNInstances; i++)
+    {
+        rlmGroup *group = &rlmGroups[rlmInstances[i].group];
+        memcpy(&rlmUpload[(size_t)(group->first + group->count++) * RLMB_FLOATS], rlmInstances[i].data,
+               RLMB_FLOATS * sizeof(GLfloat));
+    }
+
+    rndLightingEnable(FALSE);
+    glShadeModel(GL_SMOOTH);
+    rlNativeBegin();
+    rlN.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
+    rlN.BindBuffer(GL_ARRAY_BUFFER, rlmInstanceBuffer);
+    rlN.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)rlmNInstances * RLMB_FLOATS * sizeof(GLfloat), rlmUpload, GL_STREAM_DRAW);
+    rlN.UseProgram(rlmBatchProgram);
+    rlNativeStereoBegin(&ns, identity, rlmBatchProjection, &bStereo);
+    rlN.Uniform1f(bTint, rlmTint);
+
+    for (g = 0; g < rlmNGroups; g++)
+    {
+        rlmGroup *group = &rlmGroups[g];
+        rlmEntry *e = group->e;
+        rlmBatchVao(e, (GLintptr)group->first * RLMB_FLOATS * sizeof(GLfloat), (GLuint)rlNativeStereoEyes(&ns));
+        for (r = 0; r < e->nRuns; r++)
+        {
+            rlmRun *run = &e->runs[r];
+            rlmRunParams p;
+            GLint u;
+            rlmMaterial(&group->materials[run->material], group->colorScheme, &p);
+            rlN.Uniform4fv(bBase, 1, p.base);
+            rlN.Uniform3fv(bLightDiffuse0, 1, p.diffuse[0]);
+            rlN.Uniform3fv(bLightDiffuse1, 1, p.diffuse[1]);
+            rlN.Uniform4fv(bDock, 1, p.dock);
+            rlN.Uniform1f(bTexMode, p.texMode);
+            u = rlNativeTextures();
+            if (u != unit)
+            {
+                unit = u;
+                rlN.Uniform1i(bTexture, unit);
+            }
+            rlNativeStereoDrawArraysInstanced(&ns, GL_TRIANGLES, run->first, run->count, group->count);
+        }
+    }
+
+    rlNativeStereoEnd(&ns);
+    rlN.BindVertexArray(0);
+    rlN.BindBuffer(GL_ARRAY_BUFFER, (GLuint)arrayBuffer);
+    rlNativeEnd();
+    rndLightingEnable(TRUE);
+
+#ifdef HW_ENABLE_XR
+    xrPerfAdd(XRPERF_RL_MESH, SDL_GetPerformanceCounter() - start);
+    xrPerfCount(XRCOUNT_RL_DRAWS, rlmNGroups);
+#endif
 }
 
 /*-----------------------------------------------------------------------------
@@ -619,6 +986,18 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
     glShadeModel(GL_SMOOTH);
 
     rlCurrentMatrices(modelview, projection);
+    if (rlmBatching && rlmBatchShip != NULL &&
+        rlmQueue(e, materials, iColorScheme, modelview, projection))
+    {
+        rndLightingEnable(TRUE);
+#ifdef HW_ENABLE_XR
+        xrPerfAdd(XRPERF_RL_MESH, SDL_GetPerformanceCounter() - start);
+        xrPerfCount(XRCOUNT_RL_OBJECTS, 1);
+        xrPerfCount(XRCOUNT_RL_POLYS, object->nPolygons);
+        xrPerfCount(XRCOUNT_RL_QUEUED, 1);
+#endif
+        return TRUE;
+    }
     if (rlmNative)
     {
         rlmDrawC(e, materials, iColorScheme, modelview, projection);
@@ -645,5 +1024,9 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
 const char *rlMeshMode(void)
 {
     if (!rlmNative) return "B";
+    if (rlmBatchProgram != 0 && rlmBatchSwitch)
+    {
+        return rlNativeStereoOneDraw() ? "C, eyes in one draw, batched" : "C, batched";
+    }
     return rlNativeStereoOneDraw() ? "C, eyes in one draw" : "C";
 }

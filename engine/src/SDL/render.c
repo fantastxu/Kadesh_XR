@@ -55,6 +55,7 @@
 #include "ProfileTimers.h"
 #include "ProximitySensor.h"
 #include "rglu.h"
+#include "rlmesh.h"
 #include "Region.h"
 #include "SalCapCorvette.h"
 #include "screenshot.h"
@@ -3433,6 +3434,94 @@ static enum WhetherToDraw onRenderEffect(Effect* effect) {
 #define RND_PERF_COUNT(slot, n)
 #endif
 
+/*-----------------------------------------------------------------------------
+    Name        : rndShipMeshPrepass
+    Description : Render layer batching (3B stage C-3): before the render list loop,
+                  draw the meshes of the plain opaque ships (not cloaked, fading, hit,
+                  docking, in hyperspace, or with the camera inside), queued in rlmesh.c
+                  and drawn per ship type. The loop then skips those meshes and draws the
+                  rest as before. Mirrors the ship case of the loop up to the mesh; what
+                  it computes again there (LOD, selection circle) comes out the same.
+----------------------------------------------------------------------------*/
+extern bool32 bFade;
+
+static void rndShipMeshPrepass(Camera *camera)
+{
+    Node *objnode;
+
+    if (!rlMeshBatchBegin())
+    {
+        return;
+    }
+    for (objnode = universe.RenderList.head; objnode != NULL; objnode = objnode->next)
+    {
+        SpaceObj *spaceobj = (SpaceObj *)listGetStructOfNode(objnode);
+        Ship *ship;
+        ShipStaticInfo *info;
+        ShipSinglePlayerGameInfo *ssinfo;
+        lod *level;
+        hmatrix coordMatrixForGL;
+
+        if (spaceobj->header.objtype != OBJ_ShipType)
+        {
+            continue;
+        }
+        ship = (Ship *)spaceobj;
+        info = (ShipStaticInfo *)ship->staticinfo;
+        ssinfo = ship->shipSinglePlayerGameInfo;
+        if (info->common.LOD == NULL ||
+            bitTest(ship->header.flags, SOF_Cloaked) ||
+            taskTimeElapsed - ship->targetable.flashtimer < FLASH_TIMER ||                  // hit: g_ReplaceHack
+            (ssinfo != NULL && ssinfo->shipHyperspaceState != SHIPHYPERSPACE_NONE) ||
+            (ship->dockvars.reserveddocking != -1 && ship->dockvars.dockship != NULL))      // dock light
+        {
+            continue;
+        }
+        level = lodLevelGet((void *)spaceobj, &camera->eyeposition, &ship->impactable.collInfo.collPosition);
+        if ((level->flags & LM_LODType) != LT_Mesh)
+        {
+            continue;
+        }
+
+        glPushMatrix();
+        selCircleCompute(&rndCameraMatrix, &rndProjectionMatrix, &ship->targetable);    // selCameraSpace
+        hmatMakeHMatFromMat(&coordMatrixForGL, &ship->rotatable.rotinfo.coordsys);
+        hmatPutVectIntoHMatrixCol4(spaceobj->posinfo.position, coordMatrixForGL);
+        glMultMatrixf((float *)&coordMatrixForGL);
+        shPushLightMatrix(&coordMatrixForGL);
+        if (selCameraSpace.z < 0.0f && info->scaleCap != 0.0f)
+        {
+            real32 scaleFactor = 1.0f - selCameraSpace.z * info->scaleCap;
+            glScalef(scaleFactor, scaleFactor, scaleFactor);
+        }
+#if SO_CLOOGE_SCALE
+        if (info->scaleFactor != 1.0f)
+        {
+            glScalef(info->scaleFactor, info->scaleFactor, info->scaleFactor);
+        }
+#endif
+        if (rndShipVisible(spaceobj, camera) && !rndFade(spaceobj, camera) && !bFade &&
+            !rndInsideShip(spaceobj, camera))
+        {
+            rlMeshBatchShip(ship);
+            if (ship->bindings != NULL)
+            {
+                meshRenderShipHierarchy(ship->bindings, ship->obj.currentLOD, (meshdata *)level->pData,
+                                        ship->colorScheme);
+            }
+            else
+            {
+                meshRender((meshdata *)level->pData, ship->colorScheme);
+            }
+            rlMeshBatchShip(NULL);
+        }
+        rndUnFade();
+        shPopLightMatrix();
+        glPopMatrix();
+    }
+    rlMeshBatchEnd();
+}
+
 void rndMainViewRenderFunction(Camera *camera)
 {
     Node *objnode;
@@ -3661,6 +3750,13 @@ void rndMainViewRenderFunction(Camera *camera)
     if (!noDraw)
     {   // (auto-LOD counts the polygons drawn: the eye passes only)
         alodSetPolys(0);
+    }
+
+    if (!noDraw)
+    {
+        RND_PERF_START(perfPrepass);
+        rndShipMeshPrepass(camera);
+        RND_PERF_STOP(XRPERF_EYE_SHIPS, perfPrepass);
     }
 
     objnode = universe.RenderList.head;
@@ -3904,7 +4000,11 @@ dontdraw:
                                             extern bool32 g_Points;
                                             extern bool32 g_SpecificPoly;
 #endif
-                                            if (ship->bindings != NULL)
+                                            if (rlMeshShipBatched(ship))
+                                            {
+                                                ;   // drawn already (rndShipMeshPrepass)
+                                            }
+                                            else if (ship->bindings != NULL)
                                             {
                                                 meshRenderShipHierarchy(ship->bindings,
                                                         ship->obj.currentLOD,

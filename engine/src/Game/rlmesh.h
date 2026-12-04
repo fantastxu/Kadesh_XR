@@ -12,6 +12,14 @@
 // Draw a polygon object the way meshObjectRenderLit does. Returns FALSE if the render layer
 // can't (not enabled, no program): the caller then takes the old path.
 bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdword iColorScheme);
+// Batching (stage C): rndMainViewRenderFunction draws plain opaque ships before its loop.
+// rlMeshBatchBegin returns FALSE if not available; between it and rlMeshBatchEnd (which
+// draws), the objects drawn while rlMeshBatchShip names a ship are queued where they can be;
+// rlMeshShipBatched then tells the loop whose meshes are drawn already.
+bool32 rlMeshBatchBegin(void);
+void rlMeshBatchShip(void *ship);   // NULL: no ship
+void rlMeshBatchEnd(void);
+bool32 rlMeshShipBatched(void *ship);
 // a mesh is being freed: drop its objects' buffers
 void rlMeshForget(meshdata *mesh);
 

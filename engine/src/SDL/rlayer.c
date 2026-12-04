@@ -64,8 +64,10 @@ GLint rlNativeUniform(GLuint program, const char *name) { return -1; }
 void rlNativeBegin(void) {}
 int rlNativeTextures(void) { return 0; }
 void rlNativeEnd(void) {}
-void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat mv[16], const GLfloat p[16], GLint a, GLint b, GLint c) {}
+void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat mv[16], const GLfloat p[16], const rlNativeStereoUniforms *u) {}
+int rlNativeStereoEyes(const rlNativeStereo *ns) { return 1; }
 void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count) {}
+void rlNativeStereoDrawArraysInstanced(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count, GLsizei objects) {}
 void rlNativeStereoEnd(rlNativeStereo *ns) {}
 
 #endif
@@ -472,6 +474,7 @@ int rlNativeAvailable(void)
     RL_NLOAD(rlN, BindBuffer) RL_NLOAD(rlN, BufferData) RL_NLOAD(rlN, GenVertexArrays)
     RL_NLOAD(rlN, DeleteVertexArrays) RL_NLOAD(rlN, BindVertexArray)
     RL_NLOAD(rlN, VertexAttribPointer) RL_NLOAD(rlN, EnableVertexAttribArray)
+    RL_NLOAD(rlN, VertexAttribDivisor)
     RL_NLOAD(rlN, Uniform1i) RL_NLOAD(rlN, Uniform1f) RL_NLOAD(rlN, Uniform2fv)
     RL_NLOAD(rlN, Uniform3fv) RL_NLOAD(rlN, Uniform4fv) RL_NLOAD(rlN, UniformMatrix4fv)
     RL_NLOAD(rlN, DrawArrays) RL_NLOAD(rlN, DrawArraysInstanced) RL_NLOAD(rlN, Viewport)
@@ -608,11 +611,11 @@ void rlNativeEnd(void)
 }
 
 void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat modelview[16], const GLfloat projection[16],
-                         GLint uMVP, GLint uEye, GLint uEyeBase)
+                         const rlNativeStereoUniforms *u)
 {
     rlStereo *st = &ns->st;
     rlStereoBegin(st, modelview, projection);
-    ns->uEyeBase = uEyeBase;
+    ns->uEyeBase = u->eyeBase;
     ns->oneDraw = st->twoEyes && rlNativeClip;
     ns->eye[0][0] = 1.0f; ns->eye[0][1] = 0.0f;
     ns->eye[1][0] = 1.0f; ns->eye[1][1] = 0.0f;
@@ -631,31 +634,43 @@ void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat modelview[16], const 
         rlN.Enable(GL_CLIP_DISTANCE0_EXT);
         rlN.Enable(GL_CLIP_DISTANCE1_EXT);
     }
-    rlN.UniformMatrix4fv(uMVP, 2, GL_FALSE, st->mvp[0]);
-    rlN.Uniform2fv(uEye, 2, ns->eye[0]);
-    rlN.Uniform1i(uEyeBase, 0);
+    rlN.UniformMatrix4fv(u->mvp, 2, GL_FALSE, st->mvp[0]);
+    rlN.Uniform2fv(u->eye, 2, ns->eye[0]);
+    rlN.Uniform1i(u->eyeBase, 0);
+    rlN.Uniform1i(u->eyeCount, ns->oneDraw ? 2 : 1);
 }
 
-void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count)
+int rlNativeStereoEyes(const rlNativeStereo *ns)
+{
+    return ns->oneDraw ? 2 : 1;
+}
+
+void rlNativeStereoDrawArraysInstanced(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count,
+                                       GLsizei objects)
 {
     rlStereo *st = &ns->st;
     if (ns->oneDraw)
     {
-        rlN.DrawArraysInstanced(mode, first, count, 2);
+        rlN.DrawArraysInstanced(mode, first, count, objects * 2);
     }
     else if (st->twoEyes)
     {
-        rlN.DrawArrays(mode, first, count);
+        rlN.DrawArraysInstanced(mode, first, count, objects);
         rlN.Viewport(st->viewport[0] + st->offsetX, st->viewport[1], st->viewport[2], st->viewport[3]);
         rlN.Uniform1i(ns->uEyeBase, 1);
-        rlN.DrawArrays(mode, first, count);
+        rlN.DrawArraysInstanced(mode, first, count, objects);
         rlN.Uniform1i(ns->uEyeBase, 0);
         rlN.Viewport(st->viewport[0], st->viewport[1], st->viewport[2], st->viewport[3]);
     }
     else
     {
-        rlN.DrawArrays(mode, first, count);
+        rlN.DrawArraysInstanced(mode, first, count, objects);
     }
+}
+
+void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count)
+{
+    rlNativeStereoDrawArraysInstanced(ns, mode, first, count, 1);
 }
 
 void rlNativeStereoEnd(rlNativeStereo *ns)

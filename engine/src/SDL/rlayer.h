@@ -99,10 +99,12 @@ void rlStereoEnd(rlStereo *st);
     the driver; anything else we change (viewport, clip distances) we put back.
 
     Both eyes in one draw: in a one-pass eye pass the two eyes are side by side in one
-    framebuffer. With GL_EXT_clip_cull_distance an instanced draw of two instances does
-    both: the vertex shader picks the eye by gl_InstanceID (RL_NATIVE_STEREO_GLSL), maps
-    it into its half of a viewport over both eyes and clips at the eye's edges. Without the
-    extension each eye is drawn on its own (uEyeBase selects the eye).
+    framebuffer. With GL_EXT_clip_cull_distance an instanced draw does both: each object
+    instance becomes two, the vertex shader picks the eye by gl_InstanceID % uEyeCount
+    (RL_NATIVE_STEREO_GLSL), maps it into its half of a viewport over both eyes and clips at
+    the eye's edges; per-instance attributes then advance every rlNativeStereoEyes()
+    instances (their divisor). Without the extension each eye is drawn on its own (uEyeBase
+    selects the eye).
 -----------------------------------------------------------------------------*/
 typedef struct
 {
@@ -116,6 +118,7 @@ typedef struct
     void (*BindVertexArray)(GLuint);
     void (*VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
     void (*EnableVertexAttribArray)(GLuint);
+    void (*VertexAttribDivisor)(GLuint, GLuint);
     void (*Uniform1i)(GLint, GLint);
     void (*Uniform1f)(GLint, GLfloat);
     void (*Uniform2fv)(GLint, GLsizei, const GLfloat *);
@@ -144,15 +147,17 @@ void rlNativeBegin(void);
 int  rlNativeTextures(void);
 void rlNativeEnd(void);
 
-// vertex shader part for native stereo: declares uMVP[2], uEye[2], uEyeBase and
-// rlStereoPosition(vec4 objectPosition), which sets gl_Position (and the clip distances)
+// vertex shader part for native stereo: declares uMVP[2], uEye[2], uEyeBase, uEyeCount and
+// rlStereoPosition(vec4 position), which sets gl_Position (and the clip distances);
+// position is what uMVP takes (object space, or eye space when uMVP holds projections)
 #define RL_NATIVE_STEREO_GLSL \
     "uniform mat4 uMVP[2];\n" \
     "uniform vec2 uEye[2];\n"          /* x' = x * scale + w * bias: the eye's half */ \
     "uniform int uEyeBase;\n" \
+    "uniform int uEyeCount;\n"         /* eyes per draw: instances per object */ \
     "void rlStereoPosition(vec4 position)\n" \
     "{\n" \
-    "    int eye = gl_InstanceID + uEyeBase;\n" \
+    "    int eye = uEyeBase + gl_InstanceID % uEyeCount;\n" \
     "    vec4 p = uMVP[eye] * position;\n" \
     "#ifdef RL_CLIP\n" \
     "    gl_ClipDistance[0] = p.w + p.x;\n" \
@@ -160,6 +165,12 @@ void rlNativeEnd(void);
     "#endif\n" \
     "    gl_Position = vec4(p.x * uEye[eye].x + p.w * uEye[eye].y, p.yzw);\n" \
     "}\n"
+
+typedef struct
+{
+    GLint mvp, eye, eyeBase, eyeCount;  // locations of uMVP, uEye, uEyeBase, uEyeCount
+}
+rlNativeStereoUniforms;
 
 typedef struct
 {
@@ -172,8 +183,13 @@ rlNativeStereo;
 
 // after rlNativeBegin and binding the program: matrices, eyes' mapping, viewport
 void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat modelview[16], const GLfloat projection[16],
-                         GLint uMVP, GLint uEye, GLint uEyeBase);
+                         const rlNativeStereoUniforms *u);
+// instances per object in a draw (the divisor for per-object attributes): 2 or 1
+int  rlNativeStereoEyes(const rlNativeStereo *ns);
 void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count);
+// objects: per-object attributes (divisor rlNativeStereoEyes) hold this many
+void rlNativeStereoDrawArraysInstanced(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count,
+                                       GLsizei objects);
 void rlNativeStereoEnd(rlNativeStereo *ns);   // viewport and clip distances back
 
 #endif
