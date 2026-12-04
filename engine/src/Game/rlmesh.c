@@ -10,6 +10,12 @@
     B-0: the path and its plumbing. Known gaps, all for B-1: polygons are not indexed
     (corners shared between polygons are repeated); the special modes (wireframe,
     specular, morphing) never reach here (MESH_OBJECT_RENDER picks other functions).
+
+    Two ways to draw (chosen once per GL context):
+      stage B  through gl4es (the desktop's GL 2.1 on the Mac)
+      stage C  native (gl4es builds): our program, buffer and vertex array object straight
+               in the driver, both eyes in one instanced draw (rlayer.h); materials are
+               still set through gl4es. HW_RL_NATIVE=0 (debug.hw.rlnative) keeps stage B.
 =============================================================================*/
 
 #include "rlmesh.h"
@@ -63,6 +69,32 @@ static const char *const rlmAttribs[] = {
 };
 #endif
 
+// Shader.c's lighting (shColourSet0) into vColor
+#define RLM_LIGHTING_GLSL \
+    "attribute vec3 aPosition;\n" \
+    "attribute vec3 aNormal;\n" \
+    "attribute vec2 aTexCoord;\n" \
+    "uniform vec4 uBase;\n"            /* ambient part (rgb) and alpha */ \
+    "uniform vec3 uLightDir0;\n"       /* lights' directions in the object's space */ \
+    "uniform vec3 uLightDir1;\n" \
+    "uniform vec3 uLightDiffuse0;\n"   /* light diffuse x material diffuse (0 if no light) */ \
+    "uniform vec3 uLightDiffuse1;\n" \
+    "uniform vec4 uDock;\n"            /* dock light: factor, rgb */ \
+    "varying vec4 vColor;\n" \
+    "varying vec2 vTexCoord;\n" \
+    "void rlmLighting()\n" \
+    "{\n" \
+    "    vec3 c = uBase.rgb;\n" \
+    "    c += max(dot(aNormal, uLightDir0), 0.0) * uLightDiffuse0;\n" \
+    "    c += max(dot(aNormal, uLightDir1), 0.0) * uLightDiffuse1;\n" \
+    "    if (uDock.x != 0.0)\n" \
+    "    {\n" \
+    "        c = c * min(1.1 - uDock.x, 1.0) + uDock.x * uDock.yzw;\n" \
+    "    }\n" \
+    "    vColor = vec4(min(c, vec3(1.0)), uBase.a);\n" \
+    "    vTexCoord = aTexCoord;\n" \
+    "}\n"
+
 static const char rlmVertexShader[] =
     "attribute vec3 aPosition;\n"
     "attribute vec3 aNormal;\n"
@@ -107,8 +139,23 @@ static const char rlmFragmentShader[] =
     "    gl_FragColor = vec4(mix(c.rgb, vec3(1.0, 0.0, 1.0), uTint), c.a);\n"
     "}\n";
 
+// stage C: attributes in our own vertex array object, any slots
+static const char *const rlmNativeAttribs[] = { "aPosition", "aNormal", "aTexCoord" };
+
+static const char rlmNativeVertexShader[] =
+    RLM_LIGHTING_GLSL
+    RL_NATIVE_STEREO_GLSL
+    "void main()\n"
+    "{\n"
+    "    rlmLighting();\n"
+    "    rlStereoPosition(vec4(aPosition, 1.0));\n"
+    "}\n";
+
 static GLuint rlmProgram;
 static int rlmProgramFailed;
+static int rlmNative;               // this context draws natively (stage C)
+static GLint nMVP, nEye, nEyeBase, nBase, nLightDir0, nLightDir1, nLightDiffuse0, nLightDiffuse1, nDock;
+static GLint nTexture, nTexMode, nTint;
 static int rlmGeneration = -1;      // rlGeneration() the program and buffers belong to
 static GLint uMVP, uBase, uLightDir0, uLightDir1, uLightDiffuse0, uLightDiffuse1, uDock;
 static GLint uTexture, uTexMode, uTint;
@@ -130,6 +177,7 @@ typedef struct rlmEntry
     struct rlmEntry *next;
     polygonobject *object;
     GLuint buffer;
+    GLuint vao;                     // stage C: buffer and vao are the driver's
     sdword vertices;
     sdword nRuns;
     rlmRun *runs;
@@ -153,7 +201,12 @@ static unsigned rlmHash(const polygonobject *object)
 
 static void rlmEntryFree(rlmEntry *e, int deleteBuffer)
 {
-    if (deleteBuffer && e->buffer)
+    if (deleteBuffer && e->vao)
+    {
+        rlN.DeleteVertexArrays(1, &e->vao);
+        rlN.DeleteBuffers(1, &e->buffer);
+    }
+    else if (deleteBuffer && e->buffer)
     {
         glDeleteBuffers(1, &e->buffer);
     }
@@ -268,10 +321,31 @@ static rlmEntry *rlmBuild(polygonobject *object, materialentry *materials)
         }
     }
 
-    glGenBuffers(1, &e->buffer);
-    glBindBuffer(GL_ARRAY_BUFFER, e->buffer);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)e->vertices * 8 * sizeof(GLfloat), data, GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (rlmNative)
+    {   // in the driver, behind gl4es's back: put its array buffer binding back
+        GLint arrayBuffer = 0;
+        rlN.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
+        rlN.GenBuffers(1, &e->buffer);
+        rlN.GenVertexArrays(1, &e->vao);
+        rlN.BindVertexArray(e->vao);
+        rlN.BindBuffer(GL_ARRAY_BUFFER, e->buffer);
+        rlN.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)e->vertices * 8 * sizeof(GLfloat), data, GL_STATIC_DRAW);
+        rlN.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (const void *)0);
+        rlN.VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (const void *)(3 * sizeof(GLfloat)));
+        rlN.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (const void *)(6 * sizeof(GLfloat)));
+        rlN.EnableVertexAttribArray(0);
+        rlN.EnableVertexAttribArray(1);
+        rlN.EnableVertexAttribArray(2);
+        rlN.BindVertexArray(0);
+        rlN.BindBuffer(GL_ARRAY_BUFFER, (GLuint)arrayBuffer);
+    }
+    else
+    {
+        glGenBuffers(1, &e->buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, e->buffer);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)e->vertices * 8 * sizeof(GLfloat), data, GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
     free(data);
 
     rlmBufferCount++;
@@ -312,7 +386,44 @@ static bool32 rlmReady(void)
         rlmDropAll(FALSE);
         rlmProgram = 0;
         rlmProgramFailed = 0;
+        rlmNative = 0;
         rlmGeneration = rlGeneration();
+        {
+            const char *tint = getenv("HW_RL_TINT");
+            const char *stage = getenv("HW_RL_STAGE");
+            rlmTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
+            if (stage != NULL && atoi(stage) > 0) rlmStage = atoi(stage);
+            printf("rl: mesh tint %.1f stage %d\n", rlmTint, rlmStage);
+        }
+    }
+    if (rlmProgram == 0 && !rlmProgramFailed && !rlmNative)
+    {
+        const char *native = getenv("HW_RL_NATIVE");
+        if ((native == NULL || atoi(native) != 0) && rlNativeAvailable())
+        {
+            rlmProgram = rlNativeProgramBuild("mesh", rlmNativeVertexShader, rlmFragmentShader, rlmNativeAttribs,
+                                              (int)(sizeof(rlmNativeAttribs) / sizeof(rlmNativeAttribs[0])));
+            if (rlmProgram != 0)
+            {
+                rlmNative = 1;
+                nMVP = rlNativeUniform(rlmProgram, "uMVP");
+                nEye = rlNativeUniform(rlmProgram, "uEye");
+                nEyeBase = rlNativeUniform(rlmProgram, "uEyeBase");
+                nBase = rlNativeUniform(rlmProgram, "uBase");
+                nLightDir0 = rlNativeUniform(rlmProgram, "uLightDir0");
+                nLightDir1 = rlNativeUniform(rlmProgram, "uLightDir1");
+                nLightDiffuse0 = rlNativeUniform(rlmProgram, "uLightDiffuse0");
+                nLightDiffuse1 = rlNativeUniform(rlmProgram, "uLightDiffuse1");
+                nDock = rlNativeUniform(rlmProgram, "uDock");
+                nTexture = rlNativeUniform(rlmProgram, "uTexture");
+                nTexMode = rlNativeUniform(rlmProgram, "uTexMode");
+                nTint = rlNativeUniform(rlmProgram, "uTint");
+            }
+            else
+            {
+                printf("rl: mesh: native program failed, drawing through gl4es\n");
+            }
+        }
     }
     if (rlmProgram == 0 && !rlmProgramFailed)
     {
@@ -333,51 +444,51 @@ static bool32 rlmReady(void)
         uTexture = rlUniform(rlmProgram, "uTexture");
         uTexMode = rlUniform(rlmProgram, "uTexMode");
         uTint = rlUniform(rlmProgram, "uTint");
-        {
-            const char *tint = getenv("HW_RL_TINT");
-            const char *stage = getenv("HW_RL_STAGE");
-            rlmTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
-            if (stage != NULL && atoi(stage) > 0) rlmStage = atoi(stage);
-            printf("rl: mesh tint %.1f stage %d\n", rlmTint, rlmStage);
-        }
     }
     return rlmProgram != 0;
 }
 
 /*-----------------------------------------------------------------------------
-    Name        : rlMeshObjectRender
-    Description : meshObjectRenderLit on the render layer
+    A run's material, set the way the old path does (texture, culling, blending,
+    Shader.c's material colours, through gl4es), and the shader's values for it
 ----------------------------------------------------------------------------*/
-bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdword iColorScheme)
+typedef struct
 {
-    rlmEntry *e;
+    real32 base[4], dir[2][3], diffuse[2][3], dock[4];
+    GLfloat texMode;                // 0 no texture, 1 modulate, 2 replace
+}
+rlmRunParams;
+
+static void rlmMaterial(materialentry *material, sdword iColorScheme, rlmRunParams *p)
+{
+    meshCurrentMaterial(material, iColorScheme);
+    if (bFade)
+    {
+        glEnable(GL_BLEND);
+    }
+    memset(p->dir, 0, sizeof(p->dir));
+    memset(p->diffuse, 0, sizeof(p->diffuse));
+    (void)shLightingParams(p->base, p->dir, p->diffuse, p->dock);
+    if (meshPolyMode == MPM_Texture || meshPolyMode == MPM_SmoothTexture)
+    {
+        p->texMode = rndTextureEnviron == RTE_Replace ? 2.0f : 1.0f;
+    }
+    else
+    {
+        p->texMode = 0.0f;
+    }
+}
+
+/*-----------------------------------------------------------------------------
+    Stage B: through gl4es
+----------------------------------------------------------------------------*/
+static void rlmDrawB(rlmEntry *e, materialentry *materials, sdword iColorScheme,
+                     const GLfloat modelview[16], const GLfloat projection[16])
+{
     rlStereo st;
-    GLfloat modelview[16], projection[16];
     sdword r;
     GLboolean vertexArrayWasOn;
-#ifdef HW_ENABLE_XR
-    Uint64 start = SDL_GetPerformanceCounter();
-#endif
 
-    if (!rlEnabled() || !rlmReady())
-    {
-        return FALSE;
-    }
-    e = rlmFind(object, materials);
-    if (e == NULL)
-    {
-        return TRUE;                    // nothing to draw
-    }
-    if (rlmStage < 2)
-    {
-        return FALSE;
-    }
-
-    alodIncPolys(object->nPolygons);
-    rndLightingEnable(FALSE);           // as the old path: lighting is in the colour
-    glShadeModel(GL_SMOOTH);
-
-    rlCurrentMatrices(modelview, projection);
     rlStereoBegin(&st, modelview, projection);
 
     vertexArrayWasOn = glIsEnabled(GL_VERTEX_ARRAY);
@@ -395,34 +506,15 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
     for (r = 0; r < e->nRuns; r++)
     {
         rlmRun *run = &e->runs[r];
-        real32 base[4], dir[2][3], diffuse[2][3], dock[4];
-        sdword nLights;
-        GLfloat texMode;
-
-        meshCurrentMaterial(&materials[run->material], iColorScheme);   // texture, culling, colours
-        if (bFade)
-        {
-            glEnable(GL_BLEND);
-        }
-        memset(dir, 0, sizeof(dir));
-        memset(diffuse, 0, sizeof(diffuse));
-        nLights = shLightingParams(base, dir, diffuse, dock);
-        (void)nLights;
-        rlUniform4fv(uBase, 1, base);
-        rlUniform3fv(uLightDir0, 1, dir[0]);
-        rlUniform3fv(uLightDir1, 1, dir[1]);
-        rlUniform3fv(uLightDiffuse0, 1, diffuse[0]);
-        rlUniform3fv(uLightDiffuse1, 1, diffuse[1]);
-        rlUniform4fv(uDock, 1, dock);
-        if (meshPolyMode == MPM_Texture || meshPolyMode == MPM_SmoothTexture)
-        {
-            texMode = rndTextureEnviron == RTE_Replace ? 2.0f : 1.0f;
-        }
-        else
-        {
-            texMode = 0.0f;
-        }
-        rlUniform1f(uTexMode, texMode);
+        rlmRunParams p;
+        rlmMaterial(&materials[run->material], iColorScheme, &p);
+        rlUniform4fv(uBase, 1, p.base);
+        rlUniform3fv(uLightDir0, 1, p.dir[0]);
+        rlUniform3fv(uLightDir1, 1, p.dir[1]);
+        rlUniform3fv(uLightDiffuse0, 1, p.diffuse[0]);
+        rlUniform3fv(uLightDiffuse1, 1, p.diffuse[1]);
+        rlUniform4fv(uDock, 1, p.dock);
+        rlUniform1f(uTexMode, p.texMode);
         if (rlmStage >= 3)
         {
             rlStereoDrawArrays(&st, uMVP, GL_TRIANGLES, run->first, run->count);
@@ -447,6 +539,94 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
 #endif
     rlUseProgram(0);
     rlStereoEnd(&st);
+}
+
+/*-----------------------------------------------------------------------------
+    Stage C: native. Between rlNativeBegin and rlNativeEnd the game's material calls
+    still go through gl4es; none of them draws (nothing is batched: rlNativeBegin drew
+    it), so gl4es never sees our program or vertex array object bound.
+----------------------------------------------------------------------------*/
+static void rlmDrawC(rlmEntry *e, materialentry *materials, sdword iColorScheme,
+                     const GLfloat modelview[16], const GLfloat projection[16])
+{
+    rlNativeStereo ns;
+    sdword r;
+    GLint unit = -1;
+
+    rlNativeBegin();
+    rlN.UseProgram(rlmProgram);
+    rlN.BindVertexArray(e->vao);
+    rlNativeStereoBegin(&ns, modelview, projection, nMVP, nEye, nEyeBase);
+    rlN.Uniform1f(nTint, rlmTint);
+
+    for (r = 0; r < e->nRuns; r++)
+    {
+        rlmRun *run = &e->runs[r];
+        rlmRunParams p;
+        GLint u;
+        rlmMaterial(&materials[run->material], iColorScheme, &p);
+        rlN.Uniform4fv(nBase, 1, p.base);
+        rlN.Uniform3fv(nLightDir0, 1, p.dir[0]);
+        rlN.Uniform3fv(nLightDir1, 1, p.dir[1]);
+        rlN.Uniform3fv(nLightDiffuse0, 1, p.diffuse[0]);
+        rlN.Uniform3fv(nLightDiffuse1, 1, p.diffuse[1]);
+        rlN.Uniform4fv(nDock, 1, p.dock);
+        rlN.Uniform1f(nTexMode, p.texMode);
+        u = rlNativeTextures();
+        if (u != unit)
+        {
+            unit = u;
+            rlN.Uniform1i(nTexture, unit);
+        }
+        if (rlmStage >= 3)
+        {
+            rlNativeStereoDrawArrays(&ns, GL_TRIANGLES, run->first, run->count);
+        }
+    }
+
+    rlNativeStereoEnd(&ns);
+    rlNativeEnd();
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rlMeshObjectRender
+    Description : meshObjectRenderLit on the render layer
+----------------------------------------------------------------------------*/
+bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdword iColorScheme)
+{
+    rlmEntry *e;
+    GLfloat modelview[16], projection[16];
+#ifdef HW_ENABLE_XR
+    Uint64 start = SDL_GetPerformanceCounter();
+#endif
+
+    if (!rlEnabled() || !rlmReady())
+    {
+        return FALSE;
+    }
+    e = rlmFind(object, materials);
+    if (e == NULL)
+    {
+        return TRUE;                    // nothing to draw
+    }
+    if (rlmStage < 2)
+    {
+        return FALSE;
+    }
+
+    alodIncPolys(object->nPolygons);
+    rndLightingEnable(FALSE);           // as the old path: lighting is in the colour
+    glShadeModel(GL_SMOOTH);
+
+    rlCurrentMatrices(modelview, projection);
+    if (rlmNative)
+    {
+        rlmDrawC(e, materials, iColorScheme, modelview, projection);
+    }
+    else
+    {
+        rlmDrawB(e, materials, iColorScheme, modelview, projection);
+    }
 
     if (bFade)
     {
@@ -460,4 +640,10 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
     xrPerfCount(XRCOUNT_RL_POLYS, object->nPolygons);
 #endif
     return TRUE;
+}
+
+const char *rlMeshMode(void)
+{
+    if (!rlmNative) return "B";
+    return rlNativeStereoOneDraw() ? "C, eyes in one draw" : "C";
 }

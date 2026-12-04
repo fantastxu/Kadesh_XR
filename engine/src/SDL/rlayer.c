@@ -11,6 +11,9 @@
 #include <string.h>
 
 #include <SDL2/SDL.h>
+#if defined(HW_USE_GL4ES)
+#include <dlfcn.h>
+#endif
 
 #include "render.h"
 #ifdef HW_ENABLE_XR
@@ -46,7 +49,28 @@ void rlStereoBegin(rlStereo *st, const GLfloat mv[16], const GLfloat p[16]) {}
 void rlStereoDrawArrays(rlStereo *st, GLint uMVP, GLenum mode, GLint first, GLsizei count) {}
 void rlStereoEnd(rlStereo *st) {}
 
-#else
+#endif
+
+/*-----------------------------------------------------------------------------
+    Stage C: native drawing (gl4es builds; elsewhere not available)
+-----------------------------------------------------------------------------*/
+#if !defined(HW_USE_GL4ES)
+
+rlNativeGL rlN;
+int rlNativeAvailable(void) { return 0; }
+int rlNativeStereoOneDraw(void) { return 0; }
+GLuint rlNativeProgramBuild(const char *name, const char *vs, const char *fs, const char *const *a, int n) { return 0; }
+GLint rlNativeUniform(GLuint program, const char *name) { return -1; }
+void rlNativeBegin(void) {}
+int rlNativeTextures(void) { return 0; }
+void rlNativeEnd(void) {}
+void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat mv[16], const GLfloat p[16], GLint a, GLint b, GLint c) {}
+void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count) {}
+void rlNativeStereoEnd(rlNativeStereo *ns) {}
+
+#endif
+
+#if !defined(HW_ENABLE_GLES)
 
 /*-----------------------------------------------------------------------------
     GL 2.0 entry points. gl4es exports them (GL_GLEXT_PROTOTYPES in glinc.h); on the
@@ -386,5 +410,267 @@ void rlStereoEnd(rlStereo *st)
 #endif
     st->twoEyes = 0;
 }
+
+/*-----------------------------------------------------------------------------
+    Stage C: native drawing
+-----------------------------------------------------------------------------*/
+#if defined(HW_USE_GL4ES)
+
+#ifndef GL_CLIP_DISTANCE0_EXT
+#define GL_CLIP_DISTANCE0_EXT 0x3000
+#define GL_CLIP_DISTANCE1_EXT 0x3001
+#endif
+
+// gl4es patch (scripts/patches/gl4es-xr-stereo.patch)
+int gl4es_xrNativeTextures(void);
+void gl4es_xrNativeEnd(void);
+
+rlNativeGL rlN;
+static int rlNativeLoaded = -1;     // -1 not tried
+static int rlNativeClip;
+
+// shader building, only here
+static struct
+{
+    GLuint (*CreateShader)(GLenum);
+    void (*ShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
+    void (*CompileShader)(GLuint);
+    void (*GetShaderiv)(GLuint, GLenum, GLint *);
+    void (*GetShaderInfoLog)(GLuint, GLsizei, GLsizei *, GLchar *);
+    void (*DeleteShader)(GLuint);
+    GLuint (*CreateProgram)(void);
+    void (*AttachShader)(GLuint, GLuint);
+    void (*BindAttribLocation)(GLuint, GLuint, const GLchar *);
+    void (*LinkProgram)(GLuint);
+    void (*GetProgramiv)(GLuint, GLenum, GLint *);
+    void (*GetProgramInfoLog)(GLuint, GLsizei, GLsizei *, GLchar *);
+    void (*DeleteProgram)(GLuint);
+    GLint (*GetUniformLocation)(GLuint, const GLchar *);
+    const GLubyte *(*GetString)(GLenum);
+}
+rlNS;
+
+int rlNativeAvailable(void)
+{
+    void *lib;
+    int ok = 1;
+    if (rlNativeLoaded >= 0)
+    {
+        return rlNativeLoaded;
+    }
+    rlNativeLoaded = 0;
+    lib = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
+    if (lib == NULL)
+    {
+        printf("rl: native: dlopen libGLESv2.so failed: %s\n", dlerror());
+        return 0;
+    }
+#define RL_NLOAD(table, field) \
+    *(void **)&table.field = dlsym(lib, "gl" #field); \
+    if (table.field == NULL) { printf("rl: native: missing gl%s\n", #field); ok = 0; }
+    RL_NLOAD(rlN, UseProgram) RL_NLOAD(rlN, GenBuffers) RL_NLOAD(rlN, DeleteBuffers)
+    RL_NLOAD(rlN, BindBuffer) RL_NLOAD(rlN, BufferData) RL_NLOAD(rlN, GenVertexArrays)
+    RL_NLOAD(rlN, DeleteVertexArrays) RL_NLOAD(rlN, BindVertexArray)
+    RL_NLOAD(rlN, VertexAttribPointer) RL_NLOAD(rlN, EnableVertexAttribArray)
+    RL_NLOAD(rlN, Uniform1i) RL_NLOAD(rlN, Uniform1f) RL_NLOAD(rlN, Uniform2fv)
+    RL_NLOAD(rlN, Uniform3fv) RL_NLOAD(rlN, Uniform4fv) RL_NLOAD(rlN, UniformMatrix4fv)
+    RL_NLOAD(rlN, DrawArrays) RL_NLOAD(rlN, DrawArraysInstanced) RL_NLOAD(rlN, Viewport)
+    RL_NLOAD(rlN, Enable) RL_NLOAD(rlN, Disable) RL_NLOAD(rlN, GetIntegerv)
+    RL_NLOAD(rlNS, CreateShader) RL_NLOAD(rlNS, ShaderSource) RL_NLOAD(rlNS, CompileShader)
+    RL_NLOAD(rlNS, GetShaderiv) RL_NLOAD(rlNS, GetShaderInfoLog) RL_NLOAD(rlNS, DeleteShader)
+    RL_NLOAD(rlNS, CreateProgram) RL_NLOAD(rlNS, AttachShader) RL_NLOAD(rlNS, BindAttribLocation)
+    RL_NLOAD(rlNS, LinkProgram) RL_NLOAD(rlNS, GetProgramiv) RL_NLOAD(rlNS, GetProgramInfoLog)
+    RL_NLOAD(rlNS, DeleteProgram) RL_NLOAD(rlNS, GetUniformLocation) RL_NLOAD(rlNS, GetString)
+#undef RL_NLOAD
+    if (!ok)
+    {
+        return 0;
+    }
+    {
+        const char *ext = (const char *)rlNS.GetString(GL_EXTENSIONS);
+        rlNativeClip = ext != NULL && strstr(ext, "GL_EXT_clip_cull_distance") != NULL;
+    }
+    rlNativeLoaded = 1;
+    printf("rl: native drawing available (both eyes in one draw: %s)\n", rlNativeClip ? "yes" : "no");
+    return 1;
+}
+
+int rlNativeStereoOneDraw(void)
+{
+    return rlNativeAvailable() && rlNativeClip;
+}
+
+static GLuint rlNativeCompile(const char *name, GLenum type, const char *source)
+{
+    static const char vertexHeader[] =
+        "#version 300 es\n#define attribute in\n#define varying out\n";
+    static const char vertexHeaderClip[] =
+        "#version 300 es\n#extension GL_EXT_clip_cull_distance : require\n#define RL_CLIP 1\n"
+        "#define attribute in\n#define varying out\n";
+    static const char fragmentHeader[] =
+        "#version 300 es\nprecision mediump float;\n#define varying in\n"
+        "#define texture2D texture\n#define gl_FragColor rlFragColor\nout vec4 rlFragColor;\n";
+    const char *parts[2];
+    GLint ok = 0;
+    GLuint shader = rlNS.CreateShader(type);
+    if (shader == 0)
+    {
+        printf("rl: %s: native glCreateShader failed\n", name);
+        return 0;
+    }
+    parts[0] = type == GL_VERTEX_SHADER ? (rlNativeClip ? vertexHeaderClip : vertexHeader) : fragmentHeader;
+    parts[1] = source;
+    rlNS.ShaderSource(shader, 2, parts, NULL);
+    rlNS.CompileShader(shader);
+    rlNS.GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok)
+    {
+        char log[2048];
+        log[0] = 0;
+        rlNS.GetShaderInfoLog(shader, sizeof(log), NULL, log);
+        printf("rl: %s: native %s shader failed to compile:\n%s\n", name,
+               type == GL_VERTEX_SHADER ? "vertex" : "fragment", log);
+        rlNS.DeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+GLuint rlNativeProgramBuild(const char *name, const char *vertexSource, const char *fragmentSource,
+                            const char *const *attribs, int attribCount)
+{
+    GLuint vs, fs, program;
+    GLint ok = 0;
+    int i;
+
+    if (!rlNativeAvailable())
+    {
+        return 0;
+    }
+    vs = rlNativeCompile(name, GL_VERTEX_SHADER, vertexSource);
+    fs = vs ? rlNativeCompile(name, GL_FRAGMENT_SHADER, fragmentSource) : 0;
+    if (!vs || !fs)
+    {
+        if (vs) rlNS.DeleteShader(vs);
+        return 0;
+    }
+    program = rlNS.CreateProgram();
+    rlNS.AttachShader(program, vs);
+    rlNS.AttachShader(program, fs);
+    for (i = 0; i < attribCount; i++)
+    {
+        if (attribs[i] != NULL && attribs[i][0] != 0)
+        {
+            rlNS.BindAttribLocation(program, (GLuint)i, attribs[i]);
+        }
+    }
+    rlNS.LinkProgram(program);
+    rlNS.DeleteShader(vs);
+    rlNS.DeleteShader(fs);
+    rlNS.GetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok)
+    {
+        char log[2048];
+        log[0] = 0;
+        rlNS.GetProgramInfoLog(program, sizeof(log), NULL, log);
+        printf("rl: %s: native program failed to link:\n%s\n", name, log);
+        rlNS.DeleteProgram(program);
+        return 0;
+    }
+    printf("rl: built native program %s\n", name);
+    return program;
+}
+
+GLint rlNativeUniform(GLuint program, const char *name)
+{
+    GLint location = rlNS.GetUniformLocation(program, name);
+    if (location < 0)
+    {
+        printf("rl: native uniform %s not found\n", name);
+    }
+    return location;
+}
+
+void rlNativeBegin(void)
+{
+    gl4es_xrFlushPending();
+}
+
+int rlNativeTextures(void)
+{
+    return gl4es_xrNativeTextures();
+}
+
+void rlNativeEnd(void)
+{
+    rlN.BindVertexArray(0);
+    gl4es_xrNativeEnd();
+}
+
+void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat modelview[16], const GLfloat projection[16],
+                         GLint uMVP, GLint uEye, GLint uEyeBase)
+{
+    rlStereo *st = &ns->st;
+    rlStereoBegin(st, modelview, projection);
+    ns->uEyeBase = uEyeBase;
+    ns->oneDraw = st->twoEyes && rlNativeClip;
+    ns->eye[0][0] = 1.0f; ns->eye[0][1] = 0.0f;
+    ns->eye[1][0] = 1.0f; ns->eye[1][1] = 0.0f;
+    if (!st->twoEyes)
+    {
+        memcpy(st->mvp[1], st->mvp[0], sizeof(st->mvp[0]));
+    }
+    else if (ns->oneDraw)
+    {   // a viewport over both eyes; eye e's NDC x maps into its own part:
+        // x' = x * w / W + ((w + 2 e offset) / W - 1)
+        GLfloat w = (GLfloat)st->viewport[2], W = (GLfloat)(st->offsetX + st->viewport[2]);
+        ns->eye[0][0] = ns->eye[1][0] = w / W;
+        ns->eye[0][1] = w / W - 1.0f;
+        ns->eye[1][1] = (w + 2.0f * (GLfloat)st->offsetX) / W - 1.0f;
+        rlN.Viewport(st->viewport[0], st->viewport[1], st->offsetX + st->viewport[2], st->viewport[3]);
+        rlN.Enable(GL_CLIP_DISTANCE0_EXT);
+        rlN.Enable(GL_CLIP_DISTANCE1_EXT);
+    }
+    rlN.UniformMatrix4fv(uMVP, 2, GL_FALSE, st->mvp[0]);
+    rlN.Uniform2fv(uEye, 2, ns->eye[0]);
+    rlN.Uniform1i(uEyeBase, 0);
+}
+
+void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count)
+{
+    rlStereo *st = &ns->st;
+    if (ns->oneDraw)
+    {
+        rlN.DrawArraysInstanced(mode, first, count, 2);
+    }
+    else if (st->twoEyes)
+    {
+        rlN.DrawArrays(mode, first, count);
+        rlN.Viewport(st->viewport[0] + st->offsetX, st->viewport[1], st->viewport[2], st->viewport[3]);
+        rlN.Uniform1i(ns->uEyeBase, 1);
+        rlN.DrawArrays(mode, first, count);
+        rlN.Uniform1i(ns->uEyeBase, 0);
+        rlN.Viewport(st->viewport[0], st->viewport[1], st->viewport[2], st->viewport[3]);
+    }
+    else
+    {
+        rlN.DrawArrays(mode, first, count);
+    }
+}
+
+void rlNativeStereoEnd(rlNativeStereo *ns)
+{
+    rlStereo *st = &ns->st;
+    if (ns->oneDraw)
+    {
+        rlN.Disable(GL_CLIP_DISTANCE0_EXT);
+        rlN.Disable(GL_CLIP_DISTANCE1_EXT);
+        rlN.Viewport(st->viewport[0], st->viewport[1], st->viewport[2], st->viewport[3]);
+    }
+    ns->oneDraw = 0;
+    rlStereoEnd(st);
+}
+
+#endif
 
 #endif

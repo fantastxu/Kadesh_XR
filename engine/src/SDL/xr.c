@@ -21,6 +21,7 @@
 
 // render layer mesh buffers (Game/rlmesh.c; its header pulls in gl4es's GL, not GLES 3)
 int rlMeshBufferCount(void);
+const char *rlMeshMode(void);
 long long rlMeshBufferBytes(void);
 
 #include <android/log.h>
@@ -2309,8 +2310,8 @@ int xrFrameBegin(void)
                          perfCounts[XRCOUNT_POLYS] / frames);
                     if (newRenderer)
                     {   // the render layer's share (all passes, also counted in the parts above)
-                        LOGI("perf new renderer: meshes %.1f ms (objects %.0f polys %.0f per frame), buffers %d (%.1f MB)",
-                             perfTicks[XRPERF_RL_MESH] / f, perfCounts[XRCOUNT_RL_OBJECTS] / (double)fpsFrames,
+                        LOGI("perf new renderer (%s): meshes %.1f ms (objects %.0f polys %.0f per frame), buffers %d (%.1f MB)",
+                             rlMeshMode(), perfTicks[XRPERF_RL_MESH] / f, perfCounts[XRCOUNT_RL_OBJECTS] / (double)fpsFrames,
                              perfCounts[XRCOUNT_RL_POLYS] / (double)fpsFrames, rlMeshBufferCount(),
                              rlMeshBufferBytes() / (1024.0 * 1024.0));
                     }

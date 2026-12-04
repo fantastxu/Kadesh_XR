@@ -85,4 +85,95 @@ void rlStereoBegin(rlStereo *st, const GLfloat modelview[16], const GLfloat proj
 void rlStereoDrawArrays(rlStereo *st, GLint uMVP, GLenum mode, GLint first, GLsizei count);
 void rlStereoEnd(rlStereo *st);
 
+/*-----------------------------------------------------------------------------
+    Stage C: native drawing (gl4es builds). The driver's GLES 3 entry points, called
+    directly, for our own programs, buffers and vertex array objects; gl4es keeps the rest
+    of the GL state, and the game keeps setting it through gl4es (blending, culling,
+    depth, texture binds):
+      rlNativeBegin       draws what gl4es has batched (the driver state is then what
+                          gl4es believes it is)
+      rlNativeTextures    binds in the driver the textures the game bound through gl4es
+                          (gl4es defers that to its next draw); returns the active unit
+      rlNativeEnd         vertex array object 0 and gl4es's program back
+    In between, only our program and vertex array object may differ from gl4es's view of
+    the driver; anything else we change (viewport, clip distances) we put back.
+
+    Both eyes in one draw: in a one-pass eye pass the two eyes are side by side in one
+    framebuffer. With GL_EXT_clip_cull_distance an instanced draw of two instances does
+    both: the vertex shader picks the eye by gl_InstanceID (RL_NATIVE_STEREO_GLSL), maps
+    it into its half of a viewport over both eyes and clips at the eye's edges. Without the
+    extension each eye is drawn on its own (uEyeBase selects the eye).
+-----------------------------------------------------------------------------*/
+typedef struct
+{
+    void (*UseProgram)(GLuint);
+    void (*GenBuffers)(GLsizei, GLuint *);
+    void (*DeleteBuffers)(GLsizei, const GLuint *);
+    void (*BindBuffer)(GLenum, GLuint);
+    void (*BufferData)(GLenum, GLsizeiptr, const void *, GLenum);
+    void (*GenVertexArrays)(GLsizei, GLuint *);
+    void (*DeleteVertexArrays)(GLsizei, const GLuint *);
+    void (*BindVertexArray)(GLuint);
+    void (*VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
+    void (*EnableVertexAttribArray)(GLuint);
+    void (*Uniform1i)(GLint, GLint);
+    void (*Uniform1f)(GLint, GLfloat);
+    void (*Uniform2fv)(GLint, GLsizei, const GLfloat *);
+    void (*Uniform3fv)(GLint, GLsizei, const GLfloat *);
+    void (*Uniform4fv)(GLint, GLsizei, const GLfloat *);
+    void (*UniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
+    void (*DrawArrays)(GLenum, GLint, GLsizei);
+    void (*DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
+    void (*Viewport)(GLint, GLint, GLsizei, GLsizei);
+    void (*Enable)(GLenum);
+    void (*Disable)(GLenum);
+    void (*GetIntegerv)(GLenum, GLint *);
+}
+rlNativeGL;
+
+extern rlNativeGL rlN;              // valid when rlNativeAvailable()
+
+int  rlNativeAvailable(void);       // driver entry points loaded
+int  rlNativeStereoOneDraw(void);   // GL_EXT_clip_cull_distance: both eyes in one draw
+// a GLSL ES 3.00 program built in the driver (vertex shaders get RL_CLIP defined, and the
+// extension enabled, when both eyes are drawn in one draw); attribs as rlProgramBuild
+GLuint rlNativeProgramBuild(const char *name, const char *vertexSource, const char *fragmentSource,
+                            const char *const *attribs, int attribCount);
+GLint rlNativeUniform(GLuint program, const char *name);
+void rlNativeBegin(void);
+int  rlNativeTextures(void);
+void rlNativeEnd(void);
+
+// vertex shader part for native stereo: declares uMVP[2], uEye[2], uEyeBase and
+// rlStereoPosition(vec4 objectPosition), which sets gl_Position (and the clip distances)
+#define RL_NATIVE_STEREO_GLSL \
+    "uniform mat4 uMVP[2];\n" \
+    "uniform vec2 uEye[2];\n"          /* x' = x * scale + w * bias: the eye's half */ \
+    "uniform int uEyeBase;\n" \
+    "void rlStereoPosition(vec4 position)\n" \
+    "{\n" \
+    "    int eye = gl_InstanceID + uEyeBase;\n" \
+    "    vec4 p = uMVP[eye] * position;\n" \
+    "#ifdef RL_CLIP\n" \
+    "    gl_ClipDistance[0] = p.w + p.x;\n" \
+    "    gl_ClipDistance[1] = p.w - p.x;\n" \
+    "#endif\n" \
+    "    gl_Position = vec4(p.x * uEye[eye].x + p.w * uEye[eye].y, p.yzw);\n" \
+    "}\n"
+
+typedef struct
+{
+    rlStereo st;
+    int oneDraw;                    // both eyes in one instanced draw
+    GLfloat eye[2][2];              // uEye
+    GLint uEyeBase;
+}
+rlNativeStereo;
+
+// after rlNativeBegin and binding the program: matrices, eyes' mapping, viewport
+void rlNativeStereoBegin(rlNativeStereo *ns, const GLfloat modelview[16], const GLfloat projection[16],
+                         GLint uMVP, GLint uEye, GLint uEyeBase);
+void rlNativeStereoDrawArrays(rlNativeStereo *ns, GLenum mode, GLint first, GLsizei count);
+void rlNativeStereoEnd(rlNativeStereo *ns);   // viewport and clip distances back
+
 #endif

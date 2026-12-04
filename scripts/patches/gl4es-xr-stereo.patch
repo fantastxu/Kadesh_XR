@@ -1,8 +1,8 @@
 diff --git a/src/gl/fpe.c b/src/gl/fpe.c
-index 758761d0..bc59f94d 100644
+index 758761d0..a8124094 100644
 --- a/src/gl/fpe.c
 +++ b/src/gl/fpe.c
-@@ -810,12 +810,105 @@ void APIENTRY_GL4ES fpe_glNormal3f(GLfloat nx, GLfloat ny, GLfloat nz) {
+@@ -810,12 +810,121 @@ void APIENTRY_GL4ES fpe_glNormal3f(GLfloat nx, GLfloat ny, GLfloat nz) {
      noerrorShim();
  }
  
@@ -39,6 +39,22 @@ index 758761d0..bc59f94d 100644
 +void gl4es_flush(void);
 +void gl4es_xrFlushPending(void) {
 +    if (glstate->list.pending) gl4es_flush();
++}
++
++/* Native draws: the engine draws with its own program and vertex array object straight
++ * through the driver, sampling the textures the game bound through gl4es. gl4es defers
++ * binding them (and their parameters, mipmaps) to its next draw: do that now, as a draw
++ * would. Returns the active texture unit, where the 2D texture now is. */
++void realize_textures(int drawing);
++int gl4es_xrNativeTextures(void) {
++    realize_textures(1);
++    return glstate->texture.active;
++}
++
++/* After native draws: put back in the driver the program gl4es believes is current. */
++void gl4es_xrNativeEnd(void) {
++    LOAD_GLES2(glUseProgram);
++    gles_glUseProgram(glstate->gleshard->program);
 +}
 +
 +// transient: replaces the previous transient mapping instead of taking a table slot
@@ -108,7 +124,7 @@ index 758761d0..bc59f94d 100644
      free_scratch(&scratch);
  }
  
-@@ -833,6 +926,11 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type,
+@@ -833,6 +942,11 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type,
      }
      realize_bufferIndex();
      gles_glDrawElements(mode, count, type, indices);

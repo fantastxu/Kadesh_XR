@@ -16,6 +16,7 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
 void rlMeshForget(meshdata *mesh);
 
 int rlMeshBufferCount(void);
+const char *rlMeshMode(void);       // for the perf log: which stage draws
 long long rlMeshBufferBytes(void);
 
 #endif
