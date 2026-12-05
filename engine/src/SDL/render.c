@@ -56,6 +56,7 @@
 #include "ProximitySensor.h"
 #include "rglu.h"
 #include "rlmesh.h"
+#include "rlpart.h"
 #include "Region.h"
 #include "SalCapCorvette.h"
 #include "screenshot.h"
@@ -3757,6 +3758,7 @@ void rndMainViewRenderFunction(Camera *camera)
         RND_PERF_START(perfPrepass);
         rndShipMeshPrepass(camera);
         RND_PERF_STOP(XRPERF_EYE_SHIPS, perfPrepass);
+        rlPartDefer(TRUE);      // sprites and trails queued until something else draws (rlpart.c)
     }
 
     objnode = universe.RenderList.head;
@@ -4377,6 +4379,11 @@ renderDefault:
                 dbgFatalf(DBG_Loc, "Undefined object type %d", spaceobj->header.objtype);
         }
         objnode = objnode->next;
+    }
+    {
+        RND_PERF_START(perfFlush);
+        rlPartDefer(FALSE);
+        RND_PERF_STOP(XRPERF_EYE_EFFECTS, perfFlush);
     }
 
     //

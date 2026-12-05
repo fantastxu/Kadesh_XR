@@ -46,10 +46,13 @@ enum { XRPERF_EYES, XRPERF_UI, XRPERF_PRESENT, XRPERF_SIM,
        XRPERF_EYE_BG, XRPERF_EYE_SHIPS, XRPERF_EYE_EFFECTS, XRPERF_EYE_BULLETS, XRPERF_EYE_TRAILS,
        XRPERF_EYE_OBJECTS, XRPERF_EYE_OVERLAYS, XRPERF_EYE_BLIT,
        XRPERF_RL_MESH,      // render layer mesh draws, any pass ("perf new renderer" line)
+       XRPERF_RL_PART,      // render layer particle draws (rlpart.c), any pass
        XRPERF_COUNT };
 enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_RL_OBJECTS, XRCOUNT_RL_POLYS,               // render layer, per frame
        XRCOUNT_RL_QUEUED, XRCOUNT_RL_DRAWS,                // render layer batches: objects queued, groups
+       XRCOUNT_PART_QUADS, XRCOUNT_PART_LINES, XRCOUNT_PART_FLUSHES, XRCOUNT_PART_DRAWS,  // render layer sprites, trail lines
+       XRCOUNT_PART_OLD,                                   // billboards drawn the old way
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

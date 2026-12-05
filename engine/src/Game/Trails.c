@@ -32,6 +32,13 @@
 #include "Tactics.h"
 #include "Teams.h"
 #include "Universe.h"
+#include "rlpart.h"
+
+#include <string.h>
+
+// render layer (rlpart.c): most points of a trail handed over at once
+#define TRAIL_RL_MAX_POINTS     64
+extern bool32 rndAdditiveBlending;
 
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
@@ -1717,12 +1724,53 @@ void trailLineSequence(sdword LOD, sdword n, vector vectors[], color* segmentArr
     ubyte alpha;
 
     alpha = 163;
-    glEnable(GL_BLEND);
 
     if (usingShader)
     {
         alpha = (ubyte)((real32)alpha * meshFadeAlpha);
     }
+
+    if (n >= 2 && n <= TRAIL_RL_MAX_POINTS && rlPartBegin())
+    {   // render layer: the strip as line pairs, queued (rlpart.c)
+        real32 points[2 * TRAIL_RL_MAX_POINTS][3];
+        ubyte colors[TRAIL_RL_MAX_POINTS][4], pairColors[2 * TRAIL_RL_MAX_POINTS][4];
+        real32 lineWidth = 1.0f;
+        sdword k = 0;
+        for (i = 0; i < n; i++)
+        {   // once per point, as the old path (random colour jitter)
+            c = trailSurpriseColorAdjust(i, n, segmentArray[i+(i==0)]);
+            colors[i][0] = colRed(c);
+            colors[i][1] = colGreen(c);
+            colors[i][2] = colBlue(c);
+            colors[i][3] = alpha;
+        }
+        for (i = 0; i + 1 < n; i++)
+        {
+            sdword j;
+            for (j = i; j <= i + 1; j++, k++)
+            {
+                points[k][0] = vectors[j].x;
+                points[k][1] = vectors[j].y;
+                points[k][2] = vectors[j].z;
+                memcpy(pairColors[k], colors[j], 4);
+            }
+        }
+        if (LOD == 3)
+        {
+            lineWidth = 2.0f;
+        }
+        else
+        {
+            glGetFloatv(GL_LINE_WIDTH, &lineWidth);
+        }
+        rlPartLines((const real32 (*)[3])points, (const ubyte (*)[4])pairColors, k,
+                    rndAdditiveBlending ? 2 : 1, lineWidth);
+        rlPartEnd();
+        glDisable(GL_BLEND);
+        return;
+    }
+
+    glEnable(GL_BLEND);
 
     if (LOD == 3)
     {
@@ -1828,6 +1876,51 @@ void mistrailDraw(vector* current, missiletrail* trail, sdword LOD, sdword teamI
 
     rndAdditiveBlends(TRUE);
     glEnable(GL_BLEND);
+
+    if (rlPartBegin())
+    {   // render layer: the same lines, queued (rlpart.c)
+        real32 points[TRAIL_RL_MAX_POINTS][3];
+        ubyte colors[TRAIL_RL_MAX_POINTS][4];
+        real32 lineWidth = 1.0f;
+        sdword k = 0;
+        glGetFloatv(GL_LINE_WIDTH, &lineWidth);
+        for (count = 1; count < trail->nLength; count++)
+        {
+            vector *b = &trail->segments[index].position;
+            color c0, c1 = segmentArray[count];
+            ubyte alpha = (ubyte)(sdword)(255.0f * (1.0f - ((real32)count / (real32)trail->nLength)));
+            if (count == 1)
+            {
+                prevColor = segmentArray[count];
+            }
+            c0 = prevColor;
+            if (k + 2 > TRAIL_RL_MAX_POINTS)
+            {
+                rlPartLines((const real32 (*)[3])points, (const ubyte (*)[4])colors, k, 2, lineWidth);
+                k = 0;
+            }
+            points[k][0] = lastVector->x; points[k][1] = lastVector->y; points[k][2] = lastVector->z;
+            colors[k][0] = colRed(c0); colors[k][1] = colGreen(c0); colors[k][2] = colBlue(c0); colors[k][3] = alpha;
+            k++;
+            points[k][0] = b->x; points[k][1] = b->y; points[k][2] = b->z;
+            colors[k][0] = colRed(c1); colors[k][1] = colGreen(c1); colors[k][2] = colBlue(c1); colors[k][3] = alpha;
+            k++;
+            prevColor = segmentArray[count];
+
+            lastVector = b;
+            index = index <= 1 ? trailStatic->nSegments - 1: index - 1;
+            if (index == trail->iHead)
+            {
+                break;
+            }
+        }
+        rlPartLines((const real32 (*)[3])points, (const ubyte (*)[4])colors, k, 2, lineWidth);
+        rlPartEnd();
+        rndLightingEnable(TRUE);
+        glDisable(GL_BLEND);
+        rndAdditiveBlends(FALSE);
+        return;
+    }
 
     for (count = 1; count < trail->nLength; count++)
     {

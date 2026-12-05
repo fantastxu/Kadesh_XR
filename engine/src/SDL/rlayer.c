@@ -314,6 +314,7 @@ GLint rlUniform(GLuint program, const char *name)
 
 #if defined(HW_USE_GL4ES)
 void gl4es_xrFlushPending(void);    // gl4es patch (scripts/patches/gl4es-xr-stereo.patch)
+extern void (*gl4es_xrBeforeDraw)(void);    // gl4es patch: set while the render layer has draws queued
 #endif
 
 void rlUseProgram(GLuint program)
@@ -321,6 +322,7 @@ void rlUseProgram(GLuint program)
 #if defined(HW_USE_GL4ES)
     // gl4es batches glBegin/glEnd runs and draws them at the next call that flushes; its
     // glUseProgram doesn't, so a pending batch would be drawn with our program
+    if (gl4es_xrBeforeDraw) gl4es_xrBeforeDraw();
     gl4es_xrFlushPending();
 #endif
     p_glUseProgram(program);
@@ -596,6 +598,10 @@ GLint rlNativeUniform(GLuint program, const char *name)
 
 void rlNativeBegin(void)
 {
+    if (gl4es_xrBeforeDraw)
+    {   // queued render layer draws (particles) come first
+        gl4es_xrBeforeDraw();
+    }
     gl4es_xrFlushPending();
 }
 

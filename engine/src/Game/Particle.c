@@ -30,6 +30,10 @@
 #include "Universe.h"
 #include "AutoLOD.h"
 #include "Shader.h"
+#include "rlpart.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
@@ -332,6 +336,8 @@ void partSetDefaults(void)
         else if ((r) > 1.0f) r = 1.0f;
 
 static hmatrix particleHMatrix;
+extern bool32 rndAdditiveBlending;
+
 static matrix  shiprotmatrix;
 static vector  shipposition;
 static vector  *partEffectVelocity;              //retained pointer to velocity of effect which spawned said particles
@@ -688,6 +694,83 @@ void partBindAlternate(trhandle tex)
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : partBillboardBatched
+    Description : one sprite of partRenderBillSystem for the render layer (rlpart.c):
+                  the same corners, texture coordinates, colours and blending as the
+                  old path, but the corners computed here in eye space, and the blending
+                  and the bias pass passed along instead of drawn
+    Inputs      : additive - the additive blending state, carried from sprite to sprite
+                  filtered - texture partFilter was last called for
+----------------------------------------------------------------------------*/
+static void partBillboardBatched(particle *p, vector pos, bool32 isWorldspace, trhandle currentTex,
+                                 trhandle tex, udword uv[2][2], udword texWidth, udword texHeight,
+                                 bool32 *additive, trhandle *filtered)
+{
+    hvector world, eye;
+    real32 centre[3], corners[4][2], uvs[4][2];
+    real32 sx = p->scale * 0.5f, sy = p->scale * 0.5f;
+    real32 cosTheta = 1.0f, sinTheta = 0.0f;
+    bool32 blend = p->icolor[3] != 1.0f, alphaTexture;
+    sdword biasMode = 0;
+    texreg *reg;
+    sdword i;
+
+    if (!isWorldspace)
+    {   // as partBillboardEnable: object -> world
+        vector v;
+        vecSubFrom(pos, shipposition);
+        matMultiplyMatByVec(&v, &shiprotmatrix, &pos);
+        vecAdd(pos, v, shipposition);
+    }
+    world.x = pos.x;
+    world.y = pos.y;
+    world.z = pos.z;
+    world.w = 1.0f;
+    hmatMultiplyHMatByHVec(&eye, &rndCameraMatrix, &world);    // as rndBillboardEnable
+    centre[0] = eye.x;
+    centre[1] = eye.y;
+    centre[2] = eye.z;
+
+    if (p->rot != 0.0f)
+    {
+        cosTheta = (real32)cos((real64)p->rot);
+        sinTheta = (real32)sin((real64)p->rot);
+    }
+    for (i = 0; i < 4; i++)
+    {   // strip order: (-,-) (+,-) (-,+) (+,+)
+        real32 x = (i & 1) ? sx : -sx, y = (i & 2) ? sy : -sy;
+        corners[i][0] = x * cosTheta - y * sinTheta;
+        corners[i][1] = x * sinTheta + y * cosTheta;
+        uvs[i][0] = TEXX(uv[(i & 1) ? 1 : 0][0]);
+        uvs[i][1] = TEXY(uv[(i & 2) ? 1 : 0][1]);
+    }
+
+    trMakeCurrent(currentTex);
+    reg = trStructureGet(tex);
+    alphaTexture = bitTest(reg->flags, TRF_Alpha) ? TRUE : FALSE;
+    if (alphaTexture)
+    {
+        blend = TRUE;
+        glDisable(GL_ALPHA_TEST);
+        *additive = bitTest(p->flags, PART_ADDITIVE) ? TRUE : FALSE;
+    }
+    if (*filtered != currentTex)
+    {   // a texture parameter: once per texture is enough
+        partFilter(TRUE);
+        *filtered = currentTex;
+    }
+    if ((p->bias[0] + p->bias[1] + p->bias[2]) > 0.0f)
+    {   // the old path's second pass; partBindAlternate whitens only alpha textures
+        biasMode = alphaTexture ? 1 : 2;
+    }
+    rlPartQuad(centre, corners, uvs, p->icolor, p->bias, biasMode, !blend ? 0 : *additive ? 2 : 1);
+    if (biasMode != 0)
+    {   // left on by the second pass
+        *additive = TRUE;
+    }
+}
+
+/*-----------------------------------------------------------------------------
     Name        : partRenderBillSystem
     Description : render a billboard system
     Inputs      : n - number of particles
@@ -719,6 +802,8 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
     real32 saturatedBias[3] = {0.0, 0.0, 0.0};
     real32 tmpColors[4] = {0.0, 0.0, 0.0, 0.0};
     sdword blended;
+    bool32 batched = FALSE, additive;
+    trhandle filtered = TR_Invalid;
 
     slices = bpart->slices;
     partMat = bpart->partMat;
@@ -740,6 +825,7 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
         texWidth = reg->diskWidth;
         texHeight = reg->diskHeight;
         rndTextureEnable(TRUE);
+        batched = rlPartBegin();
 /*
         trMakeCurrent(tex);
         if (bitTest(reg->flags, TRF_Alpha))
@@ -751,6 +837,7 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
 */
     }
 
+    additive = rndAdditiveBlending;
     for (i = hits = 0; i < n; i++, p++)
     {
         if (p->lifespan < 0.0f || p->waitspan > 0.0f)
@@ -764,12 +851,20 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
         {
             vecAddTo(pos, particleTranslation);
         }
-        partBillboardEnable(&pos, isWorldspace);
-
         if (p->tstruct == NULL && p->tex != TR_Invalid)
         {
             currentTex = p->tex;
         }
+        if (batched)
+        {
+            partBillboardBatched(p, pos, isWorldspace, currentTex, tex, uv, texWidth, texHeight,
+                                 &additive, &filtered);
+            continue;
+        }
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_PART_OLD, 1);
+#endif
+        partBillboardEnable(&pos, isWorldspace);
 
         handleIllum(p);
 
@@ -911,6 +1006,14 @@ AGAIN1:
         }
 
         partBillboardDisable();
+    }
+    if (batched)
+    {
+        if (hits != 0)
+        {   // where the old path leaves the model-view matrix (rndBillboardDisable)
+            glLoadMatrixf((GLfloat *)&rndCameraMatrix);
+        }
+        rlPartEnd();
     }
     rndTextureEnable(FALSE);
     glEnable(GL_CULL_FACE);
@@ -1499,6 +1602,8 @@ udword partRenderLineSystem(udword n, particle *p, udword flags)
     vector pos;
     bool32 texEnabled, lightEnabled;
     bool32 alpha = FALSE;
+    bool32 batched, blendOn;
+    real32 lastScale = -1.0f;
 
     if (bitTest(flags, PART_ALPHA))
     {
@@ -1509,6 +1614,8 @@ udword partRenderLineSystem(udword n, particle *p, udword flags)
 
     texEnabled = rndTextureEnable(FALSE);
     lightEnabled = rndLightingEnable(FALSE);
+    batched = rlPartBegin();
+    blendOn = glIsEnabled(GL_BLEND);
 
     for (i = hits = 0; i < n; i++, p++)
     {
@@ -1519,19 +1626,23 @@ udword partRenderLineSystem(udword n, particle *p, udword flags)
         if (p->waitspan > 0.0f)
             continue;
 
-        handleIllum(p);
-
-        if (bitTest(p->flags, PART_ADDITIVE))
+        if (!batched)
         {
-            rndAdditiveBlends(TRUE);
-        }
-        else
-        {
-            rndAdditiveBlends(FALSE);
-        }
+            handleIllum(p);
 
-        glLineWidth(p->scale);
-        glBegin(GL_LINES);
+            if (bitTest(p->flags, PART_ADDITIVE))
+            {
+                rndAdditiveBlends(TRUE);
+            }
+            else
+            {
+                rndAdditiveBlends(FALSE);
+            }
+
+            glLineWidth(p->scale);
+            glBegin(GL_LINES);
+        }
+        lastScale = p->scale;
 
         pos = p->position;
         if (bitTest(flags, PART_WORLDSPACE))
@@ -1563,6 +1674,23 @@ udword partRenderLineSystem(udword n, particle *p, udword flags)
             vecAddTo(pos, rv);
         }
 
+        if (batched)
+        {   // render layer (rlpart.c): the same line, queued
+            real32 points[2][3];
+            ubyte colors[2][4];
+            sdword k;
+            points[0][0] = p->position.x; points[0][1] = p->position.y; points[0][2] = p->position.z;
+            points[1][0] = pos.x; points[1][1] = pos.y; points[1][2] = pos.z;
+            for (k = 0; k < 4; k++)
+            {
+                real32 c = (k < 3 || alpha) ? p->icolor[k] : 1.0f;
+                colors[0][k] = colors[1][k] = (ubyte)(c <= 0.0f ? 0 : c >= 1.0f ? 255 : (sdword)(c * 255.0f + 0.5f));
+            }
+            rlPartLines((const real32 (*)[3])points, (const ubyte (*)[4])colors, 2,
+                        !blendOn ? 0 : bitTest(p->flags, PART_ADDITIVE) ? 2 : 1, p->scale);
+            continue;
+        }
+
         if (alpha)
         {
             glColor4f(p->icolor[0], p->icolor[1], p->icolor[2], p->icolor[3]);
@@ -1579,6 +1707,14 @@ udword partRenderLineSystem(udword n, particle *p, udword flags)
         }
 
         glEnd();
+    }
+    if (batched)
+    {
+        rlPartEnd();
+        if (lastScale >= 0.0f)
+        {   // where the old path leaves it
+            glLineWidth(lastScale);
+        }
     }
 
     if (alpha)
