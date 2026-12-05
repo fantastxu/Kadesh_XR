@@ -5568,8 +5568,8 @@ int mrPointOnMainView(int x, int y)
 {
     regionhandle reg;
 
-    if (ghMainRegion == NULL)
-    {
+    if (ghMainRegion == NULL || !gameIsRunning)
+    {                                                       //front end menus (no game yet): all panel
         return FALSE;
     }
     reg = mrMouseRegionAt(&regRootRegion, x, y);
