@@ -78,7 +78,10 @@
 
 #define SOUND_STREAM_BUFFER_SIZE	(8 * 1024)		// this seems to be some magic number, acts poorly if increased to 16
 #define SOUND_STREAM_DSBUFFER_SIZE	(SOUND_STREAM_BUFFER_SIZE * 2)
-#define SOUND_STREAM_SLEEP			0L
+// Stream thread poll interval in ms. It used to be 0, a yield loop that kept a core
+// busy all the time, also with the app in the background (drained a sleeping Quest).
+#define SOUND_STREAM_SLEEP			2L
+#define SOUND_STREAM_IDLE_SLEEP		50L		// paused or stopped: nothing to feed
 
 #define SOUND_STREAM_FREE		0
 #define SOUND_STREAM_INUSE		1

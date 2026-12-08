@@ -1369,7 +1369,8 @@ Recover:
 		}
 
                 // TODO: Use semaphores !
-                SDL_Delay(SOUND_STREAM_SLEEP);
+                SDL_Delay((streamer.status == SOUND_PAUSED || streamer.status == SOUND_STOPPED)
+                          ? SOUND_STREAM_IDLE_SLEEP : SOUND_STREAM_SLEEP);
 	}
 	
 	/* clean up all the streams */
