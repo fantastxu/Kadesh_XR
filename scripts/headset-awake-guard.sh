@@ -29,6 +29,13 @@ log() {
 
 case "$1" in
 start)
+    # A headset that was off (e.g. died) shows up on adb while still booting, and
+    # "am broadcast" fails before boot_completed. Wait for it (at most ~2 min).
+    tries=0
+    while [ "$(getprop sys.boot_completed)" != 1 ] && [ $tries -lt 60 ]; do
+        sleep 2
+        tries=$((tries + 1))
+    done
     am broadcast -a com.oculus.vrpowermanager.prox_close >/dev/null
     if running; then
         echo "guard already running (pid $(cat $PIDFILE)), prox_close re-sent"
