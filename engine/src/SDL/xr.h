@@ -53,6 +53,7 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_RL_QUEUED, XRCOUNT_RL_DRAWS,                // render layer batches: objects queued, groups
        XRCOUNT_PART_QUADS, XRCOUNT_PART_LINES, XRCOUNT_PART_FLUSHES, XRCOUNT_PART_DRAWS,  // render layer sprites, trail lines
        XRCOUNT_PART_OLD,                                   // billboards drawn the old way
+       XRCOUNT_PART_MESH_TRIS, XRCOUNT_PART_MESH_OLD,      // mesh particles: triangles queued, objects drawn the old way
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

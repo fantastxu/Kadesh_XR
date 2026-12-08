@@ -1,9 +1,10 @@
 /*=============================================================================
     Name    : rlpart.c
     Purpose : Render layer (3B stage C) particles and trails. The old paths draw each
-              billboard sprite, and each trail, on its own through gl4es: one driver
-              draw each. Here the game hands over sprites (corners in eye space) and
-              lines (transformed to eye space here) and they are queued; what shares a
+              billboard sprite, mesh particle and trail on its own through gl4es: one
+              driver draw each. Here the game hands over sprites (corners in eye space),
+              mesh particles' triangles and lines (transformed to eye space here) and
+              they are queued; what shares a
               texture, alpha test, primitive, line width and depth writing becomes one
               native draw, both eyes at once (rlayer.h).
 
@@ -155,6 +156,7 @@ typedef struct
     GLenum primitive;               // GL_TRIANGLES or GL_LINES
     GLfloat lineWidth;
     GLint depthMask;
+    GLint cull;                     // back faces culled (mesh particles; sprites and lines never)
 }
 rlpState;
 
@@ -236,7 +238,7 @@ static bool32 rlpReady(void)
     return TRUE;
 }
 
-bool32 rlPartBegin(void)
+static bool32 rlpBegin(bool32 mesh)
 {
     GLfloat projection[16];
     GLboolean depthTest;
@@ -245,8 +247,8 @@ bool32 rlPartBegin(void)
     {
         return FALSE;
     }
-    if (glIsEnabled(GL_LIGHTING) || glIsEnabled(GL_FOG))
-    {   // lit sprites, fog: not in the shader
+    if (!mesh && (glIsEnabled(GL_LIGHTING) || glIsEnabled(GL_FOG)))
+    {   // lit sprites, fog: not in the shader (mesh particles check each material run)
         return FALSE;
     }
     glGetFloatv(GL_PROJECTION_MATRIX, projection);
@@ -261,16 +263,21 @@ bool32 rlPartBegin(void)
     return TRUE;
 }
 
+bool32 rlPartBegin(void)
+{
+    return rlpBegin(FALSE);
+}
+
+
 static GLubyte rlpByte(real32 c)
 {
     return c <= 0.0f ? 0 : c >= 1.0f ? 255 : (GLubyte)(c * 255.0f + 0.5f);
 }
 
-// room for n more vertices in a run with this state (the GL state now: texture, alpha test, depth writes)
-static rlpVertex *rlpAdd(sdword n, bool32 textured, GLenum primitive, GLfloat lineWidth)
+// the GL state now: texture, alpha test, depth writes
+static void rlpStateNow(rlpState *s_, bool32 textured, GLenum primitive, GLfloat lineWidth)
 {
     rlpState s;
-    rlpVertex *v;
     GLboolean depthMask = GL_TRUE;
 
     memset(&s, 0, sizeof(s));
@@ -293,6 +300,14 @@ static rlpVertex *rlpAdd(sdword n, bool32 textured, GLenum primitive, GLfloat li
     s.lineWidth = primitive == GL_LINES ? lineWidth : 0.0f;
     glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
     s.depthMask = depthMask ? 1 : 0;
+    *s_ = s;
+}
+
+// room for n more vertices in a run with this state
+static rlpVertex *rlpAddState(sdword n, const rlpState *state)
+{
+    rlpVertex *v;
+    const rlpState s = *state;
 
     if (rlpNRuns == 0 || memcmp(&rlpRuns[rlpNRuns - 1].state, &s, sizeof(s)) != 0)
     {
@@ -324,6 +339,14 @@ static rlpVertex *rlpAdd(sdword n, bool32 textured, GLenum primitive, GLfloat li
     rlpNVertices += n;
     rlpRuns[rlpNRuns - 1].count += n;
     return v;
+}
+
+// room for n more vertices in a run with the GL state now
+static rlpVertex *rlpAdd(sdword n, bool32 textured, GLenum primitive, GLfloat lineWidth)
+{
+    rlpState s;
+    rlpStateNow(&s, textured, primitive, lineWidth);
+    return rlpAddState(n, &s);
 }
 
 void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32 uv[4][2],
@@ -396,6 +419,112 @@ void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, 
 #endif
 }
 
+/*-----------------------------------------------------------------------------
+    Mesh particles. partRenderMeshSystem sets rlPartMeshCapture around its mesh draws;
+    meshObjectRender and meshMorphedObjectRender then set each material run's state as
+    always (through gl4es: no drawing) and hand it here. A run goes into the queue if
+    what it draws is the queue's: lighting, fog and specular off, texture environment
+    modulate, blending off or one of the two blend functions rndAdditiveBlends sets. Its
+    triangles are transformed to eye space here.
+-----------------------------------------------------------------------------*/
+bool32 rlPartMeshCapture;
+
+bool32 rlPartMeshBegin(void)
+{
+    return rlpBegin(TRUE);
+}
+
+bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords)
+{
+    extern udword rndTextureEnviron;
+    rlpState s;
+    GLint src = GL_ONE, dst = GL_ZERO;
+    GLfloat c[4];
+    bool32 textured;
+
+    if (glIsEnabled(GL_LIGHTING) || glIsEnabled(GL_FOG))
+    {
+        return FALSE;
+    }
+    textured = glIsEnabled(GL_TEXTURE_2D);
+    if (textured && (!texCoords || rndTextureEnviron != GL_MODULATE))
+    {   // no texture coordinates per vertex (the current one for all), other environments
+        return FALSE;
+    }
+    run->blend = 0;
+    if (glIsEnabled(GL_BLEND))
+    {
+        glGetIntegerv(GL_BLEND_SRC, &src);
+        glGetIntegerv(GL_BLEND_DST, &dst);
+        if (src != GL_SRC_ALPHA || (dst != GL_ONE && dst != GL_ONE_MINUS_SRC_ALPHA))
+        {
+            return FALSE;
+        }
+        run->blend = dst == GL_ONE ? 2 : 1;
+    }
+    rlpStateNow(&s, textured, GL_TRIANGLES, 0.0f);
+    s.cull = glIsEnabled(GL_CULL_FACE) ? 1 : 0;
+    run->texture = s.texture;
+    run->alphaFunc = s.alphaFunc;
+    run->alphaRef = s.alphaRef;
+    run->depthMask = s.depthMask;
+    run->cull = s.cull;
+    run->untextured = textured ? 0 : 1;
+    glGetFloatv(GL_CURRENT_COLOR, c);
+    run->color[0] = rlpByte(c[0]);
+    run->color[1] = rlpByte(c[1]);
+    run->color[2] = rlpByte(c[2]);
+    run->color[3] = rlpByte(c[3]);
+    glGetFloatv(GL_MODELVIEW_MATRIX, run->modelview);
+    return TRUE;
+}
+
+void rlPartMeshTriangles(const rlPartMeshRun *run, const real32 (*positions)[3], const real32 (*uv)[2], sdword n)
+{
+    const GLfloat *m = run->modelview;
+    rlpState s;
+    rlpVertex *v, proto;
+    sdword i;
+
+    if (n <= 0)
+    {
+        return;
+    }
+    memset(&s, 0, sizeof(s));
+    s.texture = run->texture;
+    s.alphaFunc = run->alphaFunc;
+    s.alphaRef = run->alphaRef;
+    s.primitive = GL_TRIANGLES;
+    s.depthMask = run->depthMask;
+    s.cull = run->cull;
+
+    memset(&proto, 0, sizeof(proto));
+    proto.r = run->color[0];
+    proto.g = run->color[1];
+    proto.b = run->color[2];
+    proto.a = run->color[3];
+    proto.blend = run->blend;
+    proto.untextured = run->untextured;
+
+    v = rlpAddState(n, &s);
+    for (i = 0; i < n; i++, v++)
+    {
+        const real32 *p = positions[i];
+        *v = proto;
+        v->x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+        v->y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+        v->z = m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14];
+        if (uv != NULL)
+        {
+            v->u = uv[i][0];
+            v->v = uv[i][1];
+        }
+    }
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_PART_MESH_TRIS, n / 3);
+#endif
+}
+
 void rlPartEnd(void)
 {
     if (!rlpDeferred)
@@ -422,7 +551,7 @@ void rlPartFlush(void)
 {
     static const GLfloat identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     rlNativeStereo ns;
-    GLint arrayBuffer = 0, unit = -1, texture = -1, depthMask = -1;
+    GLint arrayBuffer = 0, unit = -1, texture = -1, depthMask = -1, cull = 0;
     GLint textureWas = 0, blendSrc = GL_ONE, blendDst = GL_ZERO;
     GLboolean blendWas, cullWas, depthTestWas, depthMaskWas = GL_TRUE;
     GLfloat lineWidthWas = 1.0f, lineWidth = -1.0f;
@@ -506,6 +635,11 @@ void rlPartFlush(void)
                 unit = u;
                 rlN.Uniform1i(rlpUTexture, unit);
             }
+        }
+        if (s->cull != cull)
+        {
+            cull = s->cull;
+            if (cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
         }
         if (s->depthMask != depthMask)
         {

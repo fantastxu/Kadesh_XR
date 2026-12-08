@@ -24,6 +24,25 @@ void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32
 // point, blendMode as for sprites; drawn with the depth writing and alpha test on now.
 void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
                  real32 lineWidth);
+// Mesh particles (partRenderMeshSystem). It sets rlPartMeshCapture, after
+// rlPartMeshBegin returned TRUE, around its mesh draws; meshObjectRender and
+// meshMorphedObjectRender then hand each material run to the queue: rlPartMeshRunState
+// takes the GL state now (FALSE: not the queue's, the object is drawn the old way) and
+// rlPartMeshTriangles queues triangles in the model-view's space (n vertices, uv NULL
+// if untextured).
+typedef struct
+{
+    sdword texture, alphaFunc, depthMask, cull;
+    real32 alphaRef;
+    real32 modelview[16];
+    ubyte color[4];
+    ubyte blend, untextured;
+}
+rlPartMeshRun;
+extern bool32 rlPartMeshCapture;
+bool32 rlPartMeshBegin(void);
+bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords);
+void rlPartMeshTriangles(const rlPartMeshRun *run, const real32 (*positions)[3], const real32 (*uv)[2], sdword n);
 // End of the system or trail: draws what is queued, unless deferred.
 void rlPartEnd(void);
 // Deferred (rndMainViewRenderFunction, over its render list): the queue carries over and

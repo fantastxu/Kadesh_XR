@@ -39,6 +39,10 @@
 #include "Hash.h"
 #include "prim3d.h"
 #include "rlmesh.h"
+#include "rlpart.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #ifdef _MSC_VER
 #define strcasecmp _stricmp
@@ -1583,6 +1587,99 @@ void meshMorphedSpecColour(vector* normal, real32* m, real32* minv)
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : meshPartQueue
+    Description : Mesh particles on the render layer (rlPartMeshCapture, set by
+                  partRenderMeshSystem): sets each material run's state as the old path
+                  does, then queues the triangles instead of drawing them.
+    Inputs      : object1 - object to render
+                  object2 - morph target, or NULL (then uvPolys and frac are unused)
+                  uvPolys - texture coordinates of a morphed object
+                  materials, frac, iColorScheme - as meshObjectRender, meshMorphedObjectRender
+    Outputs     :
+    Return      : FALSE if a run's state isn't one the queue draws: nothing queued, the
+                  caller draws the object the old way.
+----------------------------------------------------------------------------*/
+#define MESH_PART_RUNS 8
+void meshLerpVerts(vector* c, vertexentry* a, vertexentry* b, real32 frac);
+static bool32 meshPartQueue(polygonobject *object1, polygonobject *object2, polyentry *uvPolys,
+                            materialentry *materials, real32 frac, sdword iColorScheme)
+{
+    static real32 (*positions)[3], (*uvs)[2];
+    static sdword nAlloc;
+    rlPartMeshRun runs[MESH_PART_RUNS];
+    sdword runFirst[MESH_PART_RUNS + 1];
+    bool32 runUV[MESH_PART_RUNS];
+    sdword nRuns = 0, iRun, iPoly, n, currentMaterial = -1;
+    polyentry *polygon;
+    vertexentry *vertexList1 = object1->pVertexList;
+    vertexentry *vertexList2 = object2 != NULL ? object2->pVertexList : NULL;
+
+    if (g_WireframeHack || g_SpecHack || g_SpecificPoly || bFade)
+    {
+        return FALSE;
+    }
+    // the runs' states, as the old path sets them
+    polygon = object1->pPolygonList;
+    for (iPoly = 0; iPoly < object1->nPolygons; iPoly++, polygon++)
+    {
+        if (polygon->iMaterial != currentMaterial)
+        {
+            if (nRuns == MESH_PART_RUNS)
+            {
+                return FALSE;
+            }
+            currentMaterial = polygon->iMaterial;
+            meshCurrentMaterial(&materials[currentMaterial], iColorScheme);
+            runUV[nRuns] = meshPolyMode == MPM_Texture || meshPolyMode == MPM_SmoothTexture;
+            if (!rlPartMeshRunState(&runs[nRuns], runUV[nRuns]))
+            {
+                return FALSE;
+            }
+            runFirst[nRuns++] = iPoly;
+        }
+    }
+    runFirst[nRuns] = object1->nPolygons;
+
+    if (object1->nPolygons * 3 > nAlloc)
+    {
+        nAlloc = object1->nPolygons * 3;
+        positions = realloc(positions, (size_t)nAlloc * sizeof(*positions));
+        uvs = realloc(uvs, (size_t)nAlloc * sizeof(*uvs));
+    }
+    alodIncPolys(object1->nPolygons);
+    for (iRun = 0; iRun < nRuns; iRun++)
+    {
+        n = 0;
+        for (iPoly = runFirst[iRun]; iPoly < runFirst[iRun + 1]; iPoly++)
+        {
+            const polyentry *p = &object1->pPolygonList[iPoly];
+            const polyentry *t = object2 != NULL ? &uvPolys[iPoly] : p;
+            const uword iV[3] = { p->iV0, p->iV1, p->iV2 };
+            int k;
+            for (k = 0; k < 3; k++, n++)
+            {
+                if (object2 != NULL)
+                {
+                    meshLerpVerts((vector *)positions[n], &vertexList1[iV[k]], &vertexList2[iV[k]], frac);
+                }
+                else
+                {
+                    positions[n][0] = vertexList1[iV[k]].x;
+                    positions[n][1] = vertexList1[iV[k]].y;
+                    positions[n][2] = vertexList1[iV[k]].z;
+                }
+            }
+            uvs[n - 3][0] = t->s0; uvs[n - 3][1] = t->t0;
+            uvs[n - 2][0] = t->s1; uvs[n - 2][1] = t->t1;
+            uvs[n - 1][0] = t->s2; uvs[n - 1][1] = t->t2;
+        }
+        rlPartMeshTriangles(&runs[iRun], (const real32 (*)[3])positions,
+                            runUV[iRun] ? (const real32 (*)[2])uvs : NULL, n);
+    }
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : meshObjectRender
     Description : Render a single polygon object (part of a meshdata structure)
     Inputs      : object - object to render
@@ -1676,6 +1773,16 @@ void meshObjectRender(polygonobject *object, materialentry *materials, sdword iC
     sdword lightOn;
     bool32 enableBlend;
 
+    if (rlPartMeshCapture && meshPartQueue(object, NULL, NULL, materials, 0.0f, iColorScheme))
+    {
+        return;
+    }
+#ifdef HW_ENABLE_XR
+    if (rlPartMeshCapture)
+    {
+        xrPerfCount(XRCOUNT_PART_MESH_OLD, 1);
+    }
+#endif
     glShadeModel(mode);
 
     enableBlend = bFade;
@@ -2353,6 +2460,17 @@ void meshMorphedObjectRender(
 
     dbgAssertOrIgnore(object1->nVertices == object2->nVertices);
     dbgAssertOrIgnore(object1->nPolygons == object2->nPolygons);
+
+    if (rlPartMeshCapture && meshPartQueue(object1, object2, uvPolys, materials, frac, iColorScheme))
+    {
+        return;
+    }
+#ifdef HW_ENABLE_XR
+    if (rlPartMeshCapture)
+    {
+        xrPerfCount(XRCOUNT_PART_MESH_OLD, 1);
+    }
+#endif
     glShadeModel(mode);
 
     if (g_SpecHack)

@@ -1364,6 +1364,7 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
     real32 frac;
     trhandle currentTex = tex;
     bool32 hsColor;
+    bool32 queued;
     extern bool8 g_SpecHack;
 
     glColor3ub(200,200,200);
@@ -1379,6 +1380,8 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
     }
 
     rndTextureEnvironment(RTE_Modulate);
+    // the render layer queues each mesh run it can draw (meshPartQueue in Mesh.c)
+    queued = rlPartMeshBegin();
 
     for (i = hits = 0; i < n; i++, p++)
     {
@@ -1513,6 +1516,7 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
                 }
             }
 
+            rlPartMeshCapture = queued;
             if (p->mstruct == NULL)
             {                                               //if no morph animation
                 if (currentTex != TR_Invalid)
@@ -1534,10 +1538,14 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
               /* it will catch stuff like 0x9cce2641ffffffff on 64-bit... but source of 32/64 should really be found and fixed */
               if ( (0xffffffff == ((memsize)mesh & 0xffffffff)) || (0x7fffffff == ((memsize)mesh & 0x7fffffff))) {
                 dbgMessagef("partRenderMeshSystem: Got mesh with suspected flag: %d",mesh);
+                rlPartMeshCapture = FALSE;
+                if (queued) rlPartEnd();
                 return 0; //kill the render system
               }
               if ( (0xffffffff == ((memsize)mesh2 & 0xffffffff)) || (0x7fffffff == ((memsize)mesh2 & 0x7fffffff))) {
                 dbgMessagef("partRenderMeshSystem: Got mesh2 with suspected flag: %d",mesh2);
+                rlPartMeshCapture = FALSE;
+                if (queued) rlPartEnd();
                 return 0; //kill the render system
               }
                 frac = p->meshFrame - (real32)((sdword)p->meshFrame);
@@ -1557,6 +1565,7 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
                 }
                 glDisable(GL_NORMALIZE);
             }
+            rlPartMeshCapture = FALSE;
 
             if (bitTest(p->flags, PART_PSEUDOBILLBOARD))
             {
@@ -1576,6 +1585,10 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
         glPopMatrix();
     }
 
+    if (queued)
+    {
+        rlPartEnd();
+    }
     shSetExponent(0, -1.0f);
     meshSetSpecular(-1, 0, 0, 0, 0);
 
