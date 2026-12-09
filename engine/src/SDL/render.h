@@ -121,6 +121,7 @@ void rndXrCursorDraw(Camera *camera);
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context
 extern bool8  rndFogOn;
 extern hmatrix rndCameraMatrix;
+void rndViewEyePosition(vector *out);   // where the view being drawn is seen from (world)
 extern hmatrix rndProjectionMatrix;
 extern bool32 rndNormalization;
 extern bool32 rndTakeScreenshot;

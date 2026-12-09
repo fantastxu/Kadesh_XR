@@ -2606,9 +2606,10 @@ void meshMorphedObjectRender(
             case MPM_Flat:
                 dbgAssertOrIgnore(polygon->iFaceNormal != UWORD_Max);
                 if (mode != GL_FLAT)
-                {
+                {   // no glShadeModel here: not allowed between glBegin and glEnd
+                    // (desktop GL ignores it; gl4es broke the batch, and the first
+                    // material run of a morphed mesh went missing: gaps in ion beams)
                     mode = GL_FLAT;
-                    glShadeModel(mode);
                 }
 
                 meshLerpNormal(&normal, &normalList1[polygon->iFaceNormal], &normalList2[polygon->iFaceNormal], frac);
@@ -2628,9 +2629,10 @@ void meshMorphedObjectRender(
             case MPM_Texture:
                 dbgAssertOrIgnore(polygon->iFaceNormal != UWORD_Max);
                 if (mode != GL_FLAT)
-                {
+                {   // no glShadeModel here: not allowed between glBegin and glEnd
+                    // (desktop GL ignores it; gl4es broke the batch, and the first
+                    // material run of a morphed mesh went missing: gaps in ion beams)
                     mode = GL_FLAT;
-                    glShadeModel(mode);
                 }
 
                 meshLerpNormal(&normal, &normalList1[polygon->iFaceNormal], &normalList2[polygon->iFaceNormal], frac);
@@ -2654,9 +2656,10 @@ void meshMorphedObjectRender(
             case MPM_Smooth:
                 dbgAssertOrIgnore(vertexList1[polygon->iV0].iVertexNormal != UWORD_Max);
                 if (mode != GL_SMOOTH)
-                {
+                {   // no glShadeModel here: not allowed between glBegin and glEnd
+                    // (desktop GL ignores it; gl4es broke the batch, and the first
+                    // material run of a morphed mesh went missing: gaps in ion beams)
                     mode = GL_SMOOTH;
-                    glShadeModel(mode);
                 }
 
                 meshLerpNormal(&normal, &normalList1[vertexList1[polygon->iV0].iVertexNormal],
@@ -2685,9 +2688,10 @@ void meshMorphedObjectRender(
                 break;
             case MPM_SmoothTexture:
                 if (mode != GL_SMOOTH)
-                {
+                {   // no glShadeModel here: not allowed between glBegin and glEnd
+                    // (desktop GL ignores it; gl4es broke the batch, and the first
+                    // material run of a morphed mesh went missing: gaps in ion beams)
                     mode = GL_SMOOTH;
-                    glShadeModel(mode);
                 }
 
                 dbgAssertOrIgnore(vertexList1[polygon->iV0].iVertexNormal != UWORD_Max);

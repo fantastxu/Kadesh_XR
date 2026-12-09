@@ -219,6 +219,28 @@ bool32 rndTextureEnabled     = FALSE;
 
 //data for billboard geometry
 hmatrix rndCameraMatrix;
+
+/*-----------------------------------------------------------------------------
+    Name        : rndViewEyePosition
+    Description : The world position the view being drawn is seen from: in a stereo eye
+                  pass the eye (from rndCameraMatrix, which holds the eye's view), else the
+                  main camera's eye. For things built to face the viewer (pseudo-billboard
+                  mesh particles): facing the game camera instead turns them edge-on to the
+                  real eye in the headset.
+    Outputs     : out - the position
+----------------------------------------------------------------------------*/
+void rndViewEyePosition(vector *out)
+{
+    if (rndEyeIndex >= 0)
+    {   // inverse of the rigid world -> eye matrix: -R^T t
+        const real32 *m = (const real32 *)&rndCameraMatrix;
+        out->x = -(m[0] * m[12] + m[1] * m[13] + m[2] * m[14]);
+        out->y = -(m[4] * m[12] + m[5] * m[13] + m[6] * m[14]);
+        out->z = -(m[8] * m[12] + m[9] * m[13] + m[10] * m[14]);
+        return;
+    }
+    *out = mrCamera->eyeposition;
+}
 hmatrix rndProjectionMatrix;
 hvector rndBillboardCentre;
 #if RND_ERROR_CHECKING

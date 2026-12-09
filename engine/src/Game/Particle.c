@@ -1120,7 +1120,7 @@ void undoBillboardMatrix(void)
 ----------------------------------------------------------------------------*/
 void calcPseudoBillboardMatrixWorld(matrix* mat, vector* pos, particle* p, meshSystem* meshPart)
 {
-    vector velocity, veye, up, right;
+    vector velocity, veye, up, right, eyePosition;
     matrix matResult;
     hmatrix hmatResult;
 
@@ -1141,7 +1141,8 @@ void calcPseudoBillboardMatrixWorld(matrix* mat, vector* pos, particle* p, meshS
         vecNormalize(&velocity);
     }
 
-    vecSub(veye, p->position, mrCamera->eyeposition);
+    rndViewEyePosition(&eyePosition);                       // (the eye in the headset)
+    vecSub(veye, p->position, eyePosition);
     vecNormalize(&veye);
 
     vecCrossProduct(up, veye, velocity);
@@ -1176,7 +1177,7 @@ void partInverselyTransform(vector* out, vector* in, matrix* mat, vector* localP
 ----------------------------------------------------------------------------*/
 void calcPseudoBillboardMatrixNotWorld(matrix* mat, vector* pos, particle* p, meshSystem* meshPart)
 {
-    vector  velocity, veye, up, right;
+    vector  velocity, veye, up, right, eyePosition;
     vector  camera_effect, origin_world;
     matrix  matResult;
     hmatrix hmatResult;
@@ -1204,7 +1205,8 @@ void calcPseudoBillboardMatrixNotWorld(matrix* mat, vector* pos, particle* p, me
     vecAddTo(origin_world, *pos);
 
     //obtain camera's position in effectspace
-    partInverselyTransform(&camera_effect, &mrCamera->eyeposition, mat, &origin_world);
+    rndViewEyePosition(&eyePosition);                       // (the eye in the headset)
+    partInverselyTransform(&camera_effect, &eyePosition, mat, &origin_world);
     //obtain veye
     vecSub(veye, p->position, camera_effect);
     vecNormalize(&veye);
