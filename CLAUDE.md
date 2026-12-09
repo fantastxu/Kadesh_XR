@@ -46,6 +46,8 @@ Game data is installed at `~/Library/Application Support/Homeworld/` (where the 
 - Legacy immediate-mode, fixed-function OpenGL (`glBegin/glEnd`, `glVertexPointer`, GL lighting/matrix stack). No shaders anywhere.
 - `engine/src/SDL/glinc.h` has an `HW_ENABLE_GLES` shim that turns immediate mode into GLES **1.x** client arrays. Its state is one shared global copy defined in `src/SDL/gles_shim.c` (it used to be `static` per file, which broke cross-file calls: `Mesh.c` does `glBegin` while `Shader.c` sets the CPU-computed lit colour, and ships rendered black). Batches hold `GLES_MAX_VERTICES` (4096); `GL_TRIANGLES/LINES/POINTS` runs auto-flush when full, other modes drop and log `gles: ... dropped`.
 - Lighting is done on the CPU (`Game/Shader.c`, `usingShader` in `Mesh.c`), passed to GL as per-vertex `glColor`. GL lighting is mostly unused for ships.
+- No GL state calls between `glBegin` and `glEnd`. Desktop GL ignores them (invalid operation), so the Mac looks fine, but gl4es breaks the batch there and geometry goes missing in the headset only. Example: `glShadeModel` inside the batch in `meshMorphedObjectRender` cut a gap into ion beams (fixed 2026-12-08, `c79df4ba`).
+- Mesh particles with more than `MESH_PART_RUNS` (8) material runs don't go into the particle queue and still draw the old way through gl4es (the ion beam ribbon has 10 materials), so the `debug.hw.rlpart`/`rltint` switches don't change them.
 - GLES 1.1 is fine for a flat Android app. OpenXR on Quest (`XR_KHR_opengl_es_enable`) requires ES 3.x, so stereo VR needs the fixed-function path replaced (custom shader layer or gl4es).
 - macOS: desktop GL (4.1, legacy profile works) is the fast iteration target for game logic. For testing GLES paths on the Mac, use ANGLE.
 
