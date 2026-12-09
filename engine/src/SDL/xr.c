@@ -145,7 +145,7 @@ static int eyeViewsValid;           // xrLocateViews succeeded for this frame
 // bottom-left part of it, scaled by the XR menu's resolution setting.
 static int eyeMaxWidth, eyeMaxHeight;
 static int debugStereo;             // 4b-3 test: <data>/xr-debug-stereo -> red/blue eyes + world markers
-static int stereoMode;              // <data>/xr-stereo: the game's 3D view in stereo (4b-4)
+static int stereoMode;              // the game's 3D view in stereo (4b-4); off only with <data>/xr-cinema
 static int stereoFrame;             // this frame draws eye passes (stereoMode and views located)
 static int eyeSceneDrawn;           // an eye pass drew the 3D main view this frame (not a menu etc.)
 static int64_t scFormat;
@@ -1009,9 +1009,12 @@ static int createActions(void)
     debugStereo = access(flag, F_OK) == 0;
     if (debugStereo) LOGI("debug: stereo projection layer test (red/blue eyes, world markers)");
 
-    snprintf(flag, sizeof(flag), "%s/xr-stereo", data ? data : ".");
-    stereoMode = access(flag, F_OK) == 0;
-    if (stereoMode) LOGI("stereo mode: 3D view per eye, screen below");
+    // Stereo is the game's XR mode (decided 2026-12-08). The old flat big screen (phase 4a,
+    // "cinema") stays as a debug fallback only, untested since the stereo work.
+    snprintf(flag, sizeof(flag), "%s/xr-cinema", data ? data : ".");
+    stereoMode = access(flag, F_OK) != 0;
+    LOGI("%s", stereoMode ? "stereo mode: 3D view per eye, screen below"
+                          : "debug: cinema mode (xr-cinema), flat big screen only");
 
     loadSettings();
     return 1;

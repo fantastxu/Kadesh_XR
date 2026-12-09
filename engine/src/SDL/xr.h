@@ -36,7 +36,7 @@ void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 // (3D colour masked) and shown as a HUD on the main view's frustum, xrUiFieldOfView() degrees
 // vertically, instead of the game camera's own field of view.
 int xrUiLayerPass(void);
-// Stereo mode is on (xrStartup succeeded and <data>/xr-stereo exists).
+// Stereo mode is on (xrStartup succeeded and no <data>/xr-cinema debug file).
 int xrStereoMode(void);
 float xrUiFieldOfView(void);
 // 4b-11 profiling: time (SDL performance counter ticks) spent in a part of the frame, summed
