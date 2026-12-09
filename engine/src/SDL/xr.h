@@ -89,6 +89,8 @@ int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3]);
 // While a drag holds the pick camera: the ray through cursor pixel (x, y) of the pick camera
 // (LOCAL space, origin scaled to game units). Returns 0 otherwise.
 int xrPickPixelRay(int x, int y, float unitsPerMetre, float origin[3], float direction[3]);
+// While a drag holds the pick camera: its view axis (origin as xrPickPixelRay). Returns 0 otherwise.
+int xrPickAxisRay(float unitsPerMetre, float origin[3], float direction[3]);
 
 #endif
 

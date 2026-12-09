@@ -2138,19 +2138,20 @@ int xrPerfSensorsActive(void)
 /*-----------------------------------------------------------------------------
     Name        : rndXrSelectionRectDraw
     Description : Eye pass: the selection rectangle being dragged, as the cone it selects:
-                  from the controller through the rectangle's corners in the (frozen) pick
-                  camera, with the rectangle drawn at the HUD's distance.
+                  from the controller through the rectangle's corners in the pick camera,
+                  with the rectangle on a plane square to the pick camera's axis (so it is
+                  drawn as a rectangle), behind what it selects but within the far plane.
     Inputs      : camera - the main view's camera
                   rect - the selection rectangle, in pick camera pixels
 ----------------------------------------------------------------------------*/
 void rndXrSelectionRectDraw(Camera *camera, rectangle *rect)
 {
     const GLfloat *m = (const GLfloat *)&rndXrLookAtMatrix;
-    real32 scale, depth, d;
+    const GLfloat *proj = (const GLfloat *)&rndProjectionMatrix;
+    real32 scale, depth, d, cosMin, farPlane;
     GLfloat origin[3], dir[4][3], axis[3], view[16], c[3];
     vector o, p[4];
     sdword corner[4][2], k, index;
-    sdword cx, cy;
 
     if (rndEyeIndex < 0 || !rndXrPicking || !rndXrLookAtValid || (rect->x0 == rect->x1 && rect->y0 == rect->y1))
     {
@@ -2168,9 +2169,13 @@ void rndXrSelectionRectDraw(Camera *camera, rectangle *rect)
             return;
         }
     }
-    cx = (rect->x0 + rect->x1) / 2;
-    cy = (rect->y0 + rect->y1) / 2;
-    xrPickPixelRay(cx, cy, scale, origin, axis);
+    // the pick camera's axis: during a drag it looks halfway between the press ray and the
+    // ray now, so no corner is much more than half the rectangle's angle off it (the ray
+    // through the rectangle's centre pixel can be nearly square to a corner's)
+    if (!xrPickAxisRay(scale, origin, axis))
+    {
+        return;
+    }
 
     // The rectangle goes a little behind the farthest object being selected (depth along the
     // cone's axis), so what it selects is inside it; the HUD's distance if nothing is.
@@ -2185,6 +2190,18 @@ void rndXrSelectionRectDraw(Camera *camera, rectangle *rect)
         depth = max(depth, d);
     }
     depth = depth > 0.0f ? depth * 1.1f : xrHudDistance() * scale;
+    // a wide rectangle's corners are far along their rays: keep them inside the far plane
+    // (from the eye's projection), or the far edge is clipped away
+    cosMin = 1.0f;
+    for (k = 0; k < 4; k++)
+    {
+        cosMin = min(cosMin, max(dir[k][0] * axis[0] + dir[k][1] * axis[1] + dir[k][2] * axis[2], 0.05f));
+    }
+    farPlane = proj[10] != -1.0f ? proj[14] / (proj[10] + 1.0f) : 0.0f;
+    if (farPlane > 0.0f && depth / cosMin > farPlane * 0.9f)
+    {
+        depth = farPlane * 0.9f * cosMin;
+    }
     for (k = 0; k < 4; k++)
     {   // on the plane square to the axis at that depth
         d = depth / max(dir[k][0] * axis[0] + dir[k][1] * axis[1] + dir[k][2] * axis[2], 0.05f);

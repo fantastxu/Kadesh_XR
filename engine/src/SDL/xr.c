@@ -2314,6 +2314,19 @@ int xrPickPixelRay(int x, int y, float unitsPerMetre, float origin[3], float dir
     return 1;
 }
 
+int xrPickAxisRay(float unitsPerMetre, float origin[3], float direction[3])
+{
+    if (!xrPickActive() || !pickDragging) return 0;
+    XrVector3f f = forwardOf(pickPose.orientation);
+    direction[0] = f.x;
+    direction[1] = f.y;
+    direction[2] = f.z;
+    origin[0] = pickPose.position.x * unitsPerMetre;
+    origin[1] = pickPose.position.y * unitsPerMetre;
+    origin[2] = pickPose.position.z * unitsPerMetre;
+    return 1;
+}
+
 int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3])
 {
     if (!xrPickActive() || !aimValid) return 0;
