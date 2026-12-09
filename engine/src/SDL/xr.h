@@ -71,7 +71,8 @@ float xrUnitsPerMetre(float cameraDistance);
 // 3D ray picking (4b-8): while active, the game computes selection circles with a pick camera
 // at the pointer controller (view: xrPickViewMatrix, LOCAL space scaled to game units, in front
 // of the game camera's look-at; projection: the UI layer's, shifted so the view axis lands on
-// NDC xrPickNdc, where the cursor is).
+// NDC xrPickNdc: where the cursor is, except during a drag, when the camera turns and widens
+// to take the whole rectangle and the axis moves so the rectangle's anchor keeps its pixel).
 int xrPickActive(void);
 // 3D mode: where the pointer's ray meets the HUD, in window pixels (clamped onto its edges), for
 // menus opened from the 3D view. Returns 0 if not in 3D mode or the ray points away from the HUD.

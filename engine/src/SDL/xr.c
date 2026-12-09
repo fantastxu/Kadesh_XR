@@ -218,9 +218,18 @@ static XrPosef pickPose;            // pick camera (aim pose, LOCAL space)
 static XrPosef aimPose;             // pointer hand's aim pose this frame
 static int aimValid;
 static int pickCursorX, pickCursorY;
-// The pick camera's vertical field of view: wider than the HUD's, so a drag can sweep +-45
-// degrees before the cursor hits the edge of the pick camera's image.
+// The pick camera's vertical field of view: wider than the HUD's. During a drag the camera
+// turns to look halfway between the press ray and the ray now (pickCursorFromRay), its
+// projection shifted so the press ray stays on the pixel the game took as the rectangle's
+// anchor, and its field of view widens as needed (pickTanY): a selection rectangle can span the
+// whole view, and more when the head turns while dragging (up to ~170 degrees between the two
+// rays). Pointing back shrinks it again.
 #define PICK_FIELD_OF_VIEW 90.0f
+#define PICK_TAN_MAX 12.0f              // about 170 degrees
+#define PICK_EDGE_MARGIN 0.02f          // NDC kept free at the image edge
+static float pickTanY;                  // tan(half the vertical field of view); 0 = PICK_FIELD_OF_VIEW
+static XrQuaternionf pickPressOrientation;  // the pick camera at the press (level)
+static float pickAxisX, pickAxisY;      // NDC where the view axis lands (the projection's shift)
 static Uint32 lastClickTime;
 static int lastClickX, lastClickY, clickCount;
 
@@ -1628,11 +1637,8 @@ static XrVector3f rotateInverse(XrQuaternionf q, XrVector3f v);
 
 // The same forward direction (-Z) without roll: up as close to LOCAL up as possible. The pick
 // camera uses it, so a wrist twist doesn't tilt the selection rectangle.
-static XrQuaternionf levelOrientation(XrQuaternionf q)
+static XrQuaternionf levelFromForward(float fx, float fy, float fz)
 {
-    float fx = -2.0f * (q.x * q.z + q.w * q.y);
-    float fy = -2.0f * (q.y * q.z - q.w * q.x);
-    float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
     float yaw = atan2f(-fx, -fz);                   // about +Y, 0 = looking down -Z
     float pitch = asinf(fy < -1.0f ? -1.0f : fy > 1.0f ? 1.0f : fy);   // about +X
     XrQuaternionf r;
@@ -1646,23 +1652,63 @@ static XrQuaternionf levelOrientation(XrQuaternionf q)
     return r;
 }
 
-// Trigger held after a press in 3D: the cursor pixel where the ray lands in the frozen pick
-// camera's view (the game's selection rectangle is drawn in that view).
+static XrVector3f forwardOf(XrQuaternionf q)
+{
+    XrVector3f f = {-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
+                    -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
+    return f;
+}
+
+static XrQuaternionf levelOrientation(XrQuaternionf q)
+{
+    XrVector3f f = forwardOf(q);
+    return levelFromForward(f.x, f.y, f.z);
+}
+
+// A direction in the pick camera (-Z forward) as image-plane tangents; kept in front.
+static void pickTangents(XrVector3f d, float t[2])
+{
+    XrVector3f e = rotateInverse(pickPose.orientation, d);
+    if (e.z > -0.05f) e.z = -0.05f;
+    t[0] = e.x / -e.z;
+    t[1] = e.y / -e.z;
+}
+
+// Trigger held after a press in 3D: turns the pick camera (it stays at the press position) and
+// widens it to take both the press ray and the ray now, and returns the cursor pixel where the
+// ray now lands (the game's selection rectangle is drawn in that view, from its anchor).
 static void pickCursorFromRay(int *px, int *py)
 {
-    XrQuaternionf q = aimPose.orientation;
-    XrVector3f d = {-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
-                    -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
-    XrVector3f e = rotateInverse(pickPose.orientation, d);     // in the pick camera: -Z forward
-    if (e.z > -0.05f) e.z = -0.05f;
-    float tanY = xrPickTanHalfFov();
+    XrVector3f start = forwardOf(pickPressOrientation), now = forwardOf(aimPose.orientation);
+    XrVector3f half = {start.x + now.x, start.y + now.y, start.z + now.z};
+    float len = sqrtf(half.x * half.x + half.y * half.y + half.z * half.z);
     float aspect = (float)scWidth / (float)scHeight;
-    float nx, ny;
-    xrPickNdc(&nx, &ny);
-    nx += (e.x / -e.z) / (tanY * aspect);
-    ny += (e.y / -e.z) / tanY;
-    int x = scWidth / 2 + (int)(nx * (float)scWidth / 2.0f);
-    int y = scHeight / 2 - (int)(ny * (float)scHeight / 2.0f);
+    float anchorX = (float)pickCursorX / (float)scWidth * 2.0f - 1.0f;
+    float anchorY = 1.0f - (float)pickCursorY / (float)scHeight * 2.0f;
+    float ts[2], tn[2], dx, dy, roomX, roomY, tanY;
+
+    if (len > 0.05f)
+    {   // look halfway between the press ray and the ray now (else: as last frame)
+        pickPose.orientation = levelFromForward(half.x / len, half.y / len, half.z / len);
+    }
+    pickTangents(start, ts);
+    pickTangents(now, tn);
+    // the field of view that fits the ray now, with the press ray on the anchor pixel
+    dx = (tn[0] - ts[0]) / aspect;
+    dy = tn[1] - ts[1];
+    roomX = dx >= 0.0f ? (1.0f - PICK_EDGE_MARGIN) - anchorX : anchorX + (1.0f - PICK_EDGE_MARGIN);
+    roomY = dy >= 0.0f ? (1.0f - PICK_EDGE_MARGIN) - anchorY : anchorY + (1.0f - PICK_EDGE_MARGIN);
+    tanY = tanf(PICK_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+    if (roomX > 0.05f && fabsf(dx) / roomX > tanY) tanY = fabsf(dx) / roomX;
+    if (roomY > 0.05f && fabsf(dy) / roomY > tanY) tanY = fabsf(dy) / roomY;
+    if (tanY > PICK_TAN_MAX) tanY = PICK_TAN_MAX;
+    pickTanY = tanY;
+    // the view axis's NDC: the press ray lands on the anchor
+    pickAxisX = anchorX - ts[0] / (tanY * aspect);
+    pickAxisY = anchorY - ts[1] / tanY;
+
+    int x = scWidth / 2 + (int)((anchorX + dx / tanY) * (float)scWidth / 2.0f);
+    int y = scHeight / 2 - (int)((anchorY + dy / tanY) * (float)scHeight / 2.0f);
     *px = x < 0 ? 0 : x >= scWidth ? scWidth - 1 : x;
     *py = y < 0 ? 0 : y >= scHeight ? scHeight - 1 : y;
 }
@@ -1763,8 +1809,12 @@ static void updatePointer(void)
     pickActive = 1;
     pickPose = aimPose;
     pickPose.orientation = levelOrientation(aimPose.orientation);
+    pickPressOrientation = pickPose.orientation;
+    pickTanY = 0.0f;                    // changed only while a drag holds this pick camera
     pickCursorX = x;
     pickCursorY = y;
+    pickAxisX = (float)x / (float)scWidth * 2.0f - 1.0f;
+    pickAxisY = 1.0f - (float)y / (float)scHeight * 2.0f;
     moveCursor(x, y);
 }
 
@@ -1885,6 +1935,10 @@ static void updateInput(XrTime time, XrDuration period)
         if (pointerTrigger != leftButtonDown)
         {
             leftButtonDown = pointerTrigger;
+            if (!leftButtonDown && pickDragging && pickTanY > 0.0f)
+            {
+                LOGI("pointer: drag ended with the pick camera at %.0f deg", atanf(pickTanY) * 360.0f / (float)M_PI);
+            }
             pickDragging = leftButtonDown && pickActive;
             panelDrag = leftButtonDown && cursorOnPanel;
             pushMouseButton(SDL_BUTTON_LEFT, leftButtonDown, cursorX, cursorY);
@@ -2223,13 +2277,13 @@ void xrPickViewMatrix(float unitsPerMetre, float m[16])
 
 float xrPickTanHalfFov(void)
 {
-    return tanf(PICK_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+    return pickTanY > 0.0f ? pickTanY : tanf(PICK_FIELD_OF_VIEW * (float)M_PI / 360.0f);
 }
 
 void xrPickNdc(float *x, float *y)
 {
-    *x = (float)pickCursorX / (float)scWidth * 2.0f - 1.0f;
-    *y = 1.0f - (float)pickCursorY / (float)scHeight * 2.0f;
+    *x = pickAxisX;
+    *y = pickAxisY;
 }
 
 int xrPickPixelRay(int x, int y, float unitsPerMetre, float origin[3], float direction[3])
