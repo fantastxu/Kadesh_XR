@@ -71,6 +71,12 @@ extern sdword primModeEnabled;
 /*=============================================================================
     Macros:
 =============================================================================*/
+// Alpha applied to every 2D primitive and font colour (255 = as given). The stereo eye passes
+// lower it to draw the overlays hidden behind ships translucent, with blending on.
+extern ubyte primAlphaScale;
+#define primColor3ub(r, g, b) (primAlphaScale == 255 ? glColor3ub((r), (g), (b)) : glColor4ub((r), (g), (b), primAlphaScale))
+#define primColor4ub(r, g, b, a) glColor4ub((r), (g), (b), (GLubyte)(((a) * primAlphaScale + 127) / 255))
+
 #define primModeSet2() if (!primModeEnabled) primModeSetFunction2();
 #define primModeClear2() if (primModeEnabled) primModeClearFunction2();
 

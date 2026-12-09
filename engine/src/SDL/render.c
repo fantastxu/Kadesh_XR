@@ -8,6 +8,9 @@
 
 #include "rlayer.h"
 #include "render.h"
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 #include <float.h>
 #include <math.h>
@@ -1632,6 +1635,7 @@ static vector rndXrPickPoint;           // else, sensors manager: what the point
 static bool32 rndXrPickPointValid = FALSE;
 static hmatrix rndXrLookAtMatrix;       // the game camera's look-at (UI pass of the last frame)
 static GLfloat rndXrCardView[16], rndXrCardProjection[16];  // last rndXrOverlayObject camera
+#define RND_XR_OVERLAY_FRONT    1.05f   // overlay card depth: this times the collision sphere in front
 static bool32 rndXrLookAtValid = FALSE;
 
 // The laser reaches as far as anything is drawn (RENDER_MAXVIEWABLE_DISTANCE, from the game
@@ -1865,15 +1869,39 @@ static void rndXrPickCompute(Camera *camera)
     Note        : Does nothing outside eye passes. Called in 2D mode; the caller restores the
                   projection (identity) when done.
 ----------------------------------------------------------------------------*/
+// NDC depth of world point p through camera matrix cm and projection pr (-1 if at or behind
+// the eye, clamped to the clip volume).
+static real32 rndXrNdcDepth(const GLfloat *pr, const GLfloat *cm, const GLfloat p[3])
+{
+    GLfloat e[4], z, w;
+    sdword j;
+
+    for (j = 0; j < 3; j++)
+    {
+        e[j] = cm[j] * p[0] + cm[4 + j] * p[1] + cm[8 + j] * p[2] + cm[12 + j];
+    }
+    e[3] = 1.0f;
+    z = pr[2] * e[0] + pr[6] * e[1] + pr[10] * e[2] + pr[14] * e[3];
+    w = pr[3] * e[0] + pr[7] * e[1] + pr[11] * e[2] + pr[15] * e[3];
+    if (w <= 1e-6f)
+    {
+        return -1.0f;
+    }
+    z /= w;
+    return z < -1.0f ? -1.0f : z > 1.0f ? 1.0f : z;
+}
+
 // A card at world point o facing this eye (see rndXrOverlayObject): loads the projection that
 // maps the card's NDC into the eye's image, and gives the facing camera's view and projection.
+// front >= 0: the card gets the depth of the point that far in front of o (towards the eye),
+// for overlays drawn with a depth test; else depth 0.
 // Returns FALSE (projection untouched) if there is no upright for it.
-static bool32 rndXrCardAt(const GLfloat o[3], GLfloat mv[16], GLfloat proj[16])
+static bool32 rndXrCardAt(const GLfloat o[3], real32 front, GLfloat mv[16], GLfloat proj[16])
 {
     const GLfloat *cm = (const GLfloat *)&rndCameraMatrix;      // world -> eye camera
     GLfloat t[4], upEye[3], eye[3], up[3], f[3], r[3];
-    GLfloat card[16], viewProj[16], m[16];
-    real32 d, hx, hy, dot;
+    GLfloat card[16], viewProj[16], m[16], p[3];
+    real32 d, hx, hy, dot, z;
     sdword i, j;
 
     // eye position and LOCAL up in world coordinates (inverse of the rigid camera matrix)
@@ -1932,11 +1960,18 @@ static bool32 rndXrCardAt(const GLfloat o[3], GLfloat mv[16], GLfloat proj[16])
         card[12 + j] = o[j];
     }
     card[15] = 1.0f;
+    if (front >= 0.0f)
+    {   // the point in front of o, where the depth is taken
+        for (j = 0; j < 3; j++) p[j] = o[j] - f[j] * min(front, d);
+    }
     rndXrMatMul((const GLfloat *)&rndProjectionMatrix, cm, viewProj);
     rndXrMatMul(viewProj, card, m);
+    // Constant NDC depth over the card: z = depth * w. Without depth, 0 keeps it inside the
+    // clip volume.
+    z = front >= 0.0f ? rndXrNdcDepth((const GLfloat *)&rndProjectionMatrix, cm, p) : 0.0f;
     for (i = 0; i < 4; i++)
-    {   // keep NDC depth inside the clip volume (2D overlays draw without depth test)
-        m[i * 4 + 2] = 0.0f;
+    {
+        m[i * 4 + 2] = z * m[i * 4 + 3];
     }
     if (rndXrOnePass)
     {   // the same card, through the right eye's projection
@@ -1946,9 +1981,10 @@ static bool32 rndXrCardAt(const GLfloat o[3], GLfloat mv[16], GLfloat proj[16])
             GLfloat viewProj1[16], m1[16];
             rndXrMatMul(repl, cm, viewProj1);
             rndXrMatMul(viewProj1, card, m1);
+            z = front >= 0.0f ? rndXrNdcDepth(repl, cm, p) : 0.0f;
             for (i = 0; i < 4; i++)
             {
-                m1[i * 4 + 2] = 0.0f;
+                m1[i * 4 + 2] = z * m1[i * 4 + 3];
             }
             gl4es_xrStereoMap(m, m1, 1);
         }
@@ -1959,9 +1995,28 @@ static bool32 rndXrCardAt(const GLfloat o[3], GLfloat mv[16], GLfloat proj[16])
     return TRUE;
 }
 
+// Radius of the sphere around the collision centre that holds the object's bounding box and
+// its collision sphere (world units, not enlarged)
+static real32 rndXrBoundRadius(SpaceObjRotImpTarg *target)
+{
+    vector corner;
+    real32 d2, maxd2 = 0.0f;
+    sdword k;
+
+    for (k = 0; k < 8; k++)
+    {
+        vecAdd(corner, ((SpaceObjRotImp *)target)->collInfo.rectpos[k], ((SpaceObj *)target)->posinfo.position);
+        vecSubFrom(corner, target->impactable.collInfo.collPosition);
+        d2 = vecMagnitudeSquared(corner);
+        maxd2 = max(maxd2, d2);
+    }
+    return max(fsqrt(maxd2), ((SpaceObj *)target)->staticinfo->staticCollInfo.collspheresize);
+}
+
 void rndXrOverlayObject(SpaceObjRotImpTarg *target)
 {
     GLfloat o[3], mv[16], proj[16];
+    real32 front;
     bool32 underMouseOff;
 
     if (rndEyeIndex < 0)
@@ -1971,7 +2026,15 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
     o[0] = target->impactable.collInfo.collPosition.x;
     o[1] = target->impactable.collInfo.collPosition.y;
     o[2] = target->impactable.collInfo.collPosition.z;
-    if (!rndXrCardAt(o, mv, proj))
+    // depth: the front of the sphere holding the object's bounding box and collision sphere
+    // (as drawn: N-LIPS enlarges distant ships), so the object never hides its own overlays,
+    // long ships included, but nearer objects do
+    front = rndXrBoundRadius(target) * RND_XR_OVERLAY_FRONT;
+    if (target->header.objtype == OBJ_ShipType)
+    {
+        front *= ((Ship *)target)->magnitudeSquared;
+    }
+    if (!rndXrCardAt(o, front, mv, proj))
     {
         return;
     }
@@ -1985,6 +2048,92 @@ void rndXrOverlayObject(SpaceObjRotImpTarg *target)
     }
     memcpy(rndXrCardView, mv, sizeof(mv));
     memcpy(rndXrCardProjection, proj, sizeof(proj));
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrDepthOverlaysDraw
+    Description : Eye pass: draw 2D overlays on objects' cards (rndXrOverlayObject) with depth,
+                  so nearer objects hide the overlays of objects behind them. The hidden parts
+                  are drawn first, translucent (depth test GREATER), then the visible parts as
+                  usual (4b-13). Depth is not written.
+    Inputs      : draw - draws the overlays (called twice; it must only draw), data - its argument
+    Note        : Called in 2D mode after the eye's 3D scene. debug.hw.ovdepth=0 (Android
+                  property, read twice a second) draws them the old way, once, without depth.
+----------------------------------------------------------------------------*/
+#define RND_XR_OVERLAY_HIDDEN_ALPHA 90      // alpha of the overlay parts behind objects (of 255)
+void rndXrDepthOverlaysDraw(void (*draw)(void *data), void *data)
+{
+    GLboolean alphaTest;
+#ifdef __ANDROID__
+    static Uint32 next;
+    static bool32 on = TRUE;
+    Uint32 now = SDL_GetTicks();
+    if (now >= next)
+    {
+        char value[PROP_VALUE_MAX];
+        next = now + 500;
+        on = __system_property_get("debug.hw.ovdepth", value) <= 0 || atoi(value) != 0;
+    }
+    if (!on)
+    {
+        draw(data);
+        return;
+    }
+#endif
+    // (an alpha test left on by the 3D pass would drop the translucent parts)
+    alphaTest = glIsEnabled(GL_ALPHA_TEST);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+
+    glDepthFunc(GL_GREATER);
+    glEnable(GL_BLEND);
+    rndAdditiveBlends(FALSE);
+    primAlphaScale = RND_XR_OVERLAY_HIDDEN_ALPHA;
+    draw(data);
+    primAlphaScale = 255;
+    glDisable(GL_BLEND);
+
+    glDepthFunc(GL_LEQUAL);
+    draw(data);
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_DEPTH_TEST);
+    if (alphaTest)
+    {
+        glEnable(GL_ALPHA_TEST);
+    }
+}
+
+// The pointer's target box (rndXrPointerDraw): a square on the object's card, around the
+// sphere that holds its bounding box (the selection circle is the collision sphere, smaller
+// than long ships; the game uses precise boxes only for close LODs).
+static void rndXrTargetBoxDraw(void *data)
+{
+    SpaceObjRotImpTarg *target = (SpaceObjRotImpTarg *)data;
+    CollInfo *coll = &target->impactable.collInfo;
+    rectangle rect;
+    real32 r, worldRadius, collSphere;
+
+    rndXrOverlayObject(target);
+    if (coll->selCircleRadius <= 0.0f)
+    {
+        return;
+    }
+    worldRadius = rndXrBoundRadius(target) * RND_XR_TARGET_SCALE;
+    // selCircleRadius is collspheresize in this card's NDC
+    r = coll->selCircleRadius;
+    collSphere = ((SpaceObj *)target)->staticinfo->staticCollInfo.collspheresize;
+    if (collSphere > 0.0f)
+    {
+        r *= worldRadius / collSphere;
+    }
+    r = max(r, selMinSelectionRadius);
+    rect.x0 = primGLToScreenX(coll->selCircleX - r) - RND_XR_TARGET_MARGIN;
+    rect.x1 = primGLToScreenX(coll->selCircleX + r) + RND_XR_TARGET_MARGIN;
+    rect.y0 = primGLToScreenY(coll->selCircleY + r) - RND_XR_TARGET_MARGIN;
+    rect.y1 = primGLToScreenY(coll->selCircleY - r) + RND_XR_TARGET_MARGIN;
+    primRectOutline2(&rect, 2, RND_XR_TARGET_COLOR);
 }
 
 /*-----------------------------------------------------------------------------
@@ -2086,42 +2235,11 @@ void rndXrPointerDraw(Camera *camera)
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
 
-    // box around the target, facing this eye
-    if (target != NULL && bitTest(target->header.flags, SOF_Targetable))
+    // box around the target, facing this eye, with depth
+    if (target != NULL && bitTest(target->header.flags, SOF_Targetable) &&
+        ((SpaceObjRotImpTarg *)target)->impactable.collInfo.selCircleRadius > 0.0f)
     {
-        CollInfo *coll = &((SpaceObjRotImpTarg *)target)->impactable.collInfo;
-        if (coll->selCircleRadius > 0.0f)
-        {
-            // A square on the object's card, around the sphere that holds its bounding box: the
-            // selection circle is the collision sphere, smaller than long ships (the game uses
-            // precise boxes only for close LODs).
-            SpaceObjRotImp *obj = (SpaceObjRotImp *)target;
-            rectangle rect;
-            real32 r, worldRadius, d2, maxd2 = 0.0f;
-            vector corner;
-            sdword k;
-            rndXrOverlayObject((SpaceObjRotImpTarg *)target);
-            for (k = 0; k < 8; k++)
-            {
-                vecAdd(corner, obj->collInfo.rectpos[k], target->posinfo.position);
-                vecSubFrom(corner, coll->collPosition);
-                d2 = vecMagnitudeSquared(corner);
-                maxd2 = max(maxd2, d2);
-            }
-            worldRadius = max(fsqrt(maxd2), target->staticinfo->staticCollInfo.collspheresize) * RND_XR_TARGET_SCALE;
-            // selCircleRadius is collspheresize in this card's NDC
-            r = coll->selCircleRadius;
-            if (target->staticinfo->staticCollInfo.collspheresize > 0.0f)
-            {
-                r *= worldRadius / target->staticinfo->staticCollInfo.collspheresize;
-            }
-            r = max(r, selMinSelectionRadius);
-            rect.x0 = primGLToScreenX(coll->selCircleX - r) - RND_XR_TARGET_MARGIN;
-            rect.x1 = primGLToScreenX(coll->selCircleX + r) + RND_XR_TARGET_MARGIN;
-            rect.y0 = primGLToScreenY(coll->selCircleY + r) - RND_XR_TARGET_MARGIN;
-            rect.y1 = primGLToScreenY(coll->selCircleY - r) + RND_XR_TARGET_MARGIN;
-            primRectOutline2(&rect, 2, RND_XR_TARGET_COLOR);
-        }
+        rndXrDepthOverlaysDraw(rndXrTargetBoxDraw, target);
     }
 }
 /* 4b-11 profiling context for xr.c's "perf" log line */
@@ -2292,7 +2410,7 @@ void rndXrCursorDraw(Camera *camera)
             p[j] = m[j * 4 + 0] * q[0] + m[j * 4 + 1] * q[1] + m[j * 4 + 2] * q[2];
         }
     }
-    if (!rndXrCardAt(p, mv, proj))
+    if (!rndXrCardAt(p, -1.0f, mv, proj))
     {
         return;
     }
@@ -2313,7 +2431,7 @@ bool32 rndXrCardAtWorld(vector *p)
     o[0] = p->x;
     o[1] = p->y;
     o[2] = p->z;
-    return rndXrCardAt(o, mv, proj);
+    return rndXrCardAt(o, -1.0f, mv, proj);
 }
 
 // The move command's distance readout, next to the destination on a card facing the eye (in the
@@ -2329,7 +2447,7 @@ void rndXrMoveReadoutDraw(Camera *camera)
     p[0] = pieHeightPoint.x;
     p[1] = pieHeightPoint.y;
     p[2] = pieHeightPoint.z;
-    if (!rndXrCardAt(p, mv, proj))
+    if (!rndXrCardAt(p, -1.0f, mv, proj))
     {
         return;
     }

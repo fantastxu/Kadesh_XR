@@ -26,6 +26,7 @@
     Data:
 =============================================================================*/
 sdword primModeEnabled = FALSE;
+ubyte primAlphaScale = 255;
 
 /*=============================================================================
     Functions:
@@ -89,11 +90,11 @@ void primModeClearFunction2(void)
 void primTriSolid2(triangle *tri, color c)
 {
     glBegin(GL_TRIANGLES);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x0), primScreenToGLY(tri->y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x1), primScreenToGLY(tri->y1));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x2), primScreenToGLY(tri->y2));
     glEnd();
 }
@@ -113,11 +114,11 @@ void primTriOutline2(triangle *tri, sdword thickness, color c)
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINE_LOOP);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x0), primScreenToGLY(tri->y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x1), primScreenToGLY(tri->y1));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x2), primScreenToGLY(tri->y2));
     glEnd();
     glLineWidth(linewidth);
@@ -139,13 +140,13 @@ void primRectSolidTextured2(rectangle *rect)
     rndTextureEnable(TRUE);
 
     glBegin(GL_TRIANGLE_STRIP);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(0.0f, 0.0f, rect->x0, rect->y0);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(0.0f, 1.0f, rect->x0, rect->y1 - 1);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(1.0f, 0.0f, rect->x1, rect->y0);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(1.0f, 1.0f, rect->x1, rect->y1 - 1);
     glEnd();
 
@@ -158,13 +159,13 @@ void primRectSolidTexturedFullRect2(rectangle *rect)
     rndTextureEnable(TRUE);
 
     glBegin(GL_TRIANGLE_STRIP);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(0.0f, 0.0f, rect->x0, rect->y0);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(0.0f, 1.0f, rect->x0, rect->y1);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(1.0f, 0.0f, rect->x1, rect->y0);
-    glColor3ub(255, 255, 255);
+    primColor3ub(255, 255, 255);
     COORD(1.0f, 1.0f, rect->x1, rect->y1);
     glEnd();
 
@@ -176,13 +177,13 @@ void primRectSolidTexturedFullRectC2(rectangle *rect, color c)
     rndTextureEnable(TRUE);
 
     glBegin(GL_TRIANGLE_STRIP);
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     COORD(0.0f, 0.0f, rect->x0, rect->y0);
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     COORD(0.0f, 1.0f, rect->x0, rect->y1);
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     COORD(1.0f, 0.0f, rect->x1, rect->y0);
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     COORD(1.0f, 1.0f, rect->x1, rect->y1);
     glEnd();
 
@@ -201,13 +202,13 @@ void primRectSolidTexturedFullRectC2(rectangle *rect, color c)
 void primRectSolid2(rectangle *rect, color c)
 {
     glBegin(GL_TRIANGLE_STRIP);
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y0));
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y1));
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y0));
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y1));
     glEnd(); 
 }
@@ -227,13 +228,13 @@ void primRectTranslucent2(rectangle* rect, color c)
     blendOn = glIsEnabled(GL_BLEND);
     if (!blendOn) glEnable(GL_BLEND);
     glBegin(GL_TRIANGLE_STRIP);
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y0));
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y1));
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y0));
-    glColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
+    primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y1));
     glEnd();
     
@@ -258,13 +259,13 @@ void primRectOutline2(rectangle *rect, sdword thickness, color c)
     glLineWidth((GLfloat)thickness);
 
     glBegin(GL_LINE_LOOP);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(bottom));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(bottom));
     glEnd();
 
@@ -285,16 +286,16 @@ void primRectShaded2(rectangle *rect, color *c)
 
     glBegin(GL_TRIANGLE_STRIP);
 
-    glColor3ub(colRed(c[0]), colGreen(c[0]), colBlue(c[0]));
+    primColor3ub(colRed(c[0]), colGreen(c[0]), colBlue(c[0]));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y0));
 
-    glColor3ub(colRed(c[1]), colGreen(c[1]), colBlue(c[1]));
+    primColor3ub(colRed(c[1]), colGreen(c[1]), colBlue(c[1]));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y1));
 
-    glColor3ub(colRed(c[3]), colGreen(c[3]), colBlue(c[3]));
+    primColor3ub(colRed(c[3]), colGreen(c[3]), colBlue(c[3]));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y0));
 
-    glColor3ub(colRed(c[2]), colGreen(c[2]), colBlue(c[2]));
+    primColor3ub(colRed(c[2]), colGreen(c[2]), colBlue(c[2]));
     glVertex2f(primScreenToGLX(rect->x1), primScreenToGLY(rect->y1));
 
     glEnd();
@@ -379,7 +380,7 @@ void primOvalArcOutline2(oval *o, real32 radStart, real32 radEnd, sdword thickne
     x = centreX + (real32)sin((double)radStart) * width;    //first vertex
     y = centreY + (real32)cos((double)radStart) * height;
     
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(x, y);
     
     segment++;
@@ -391,7 +392,7 @@ void primOvalArcOutline2(oval *o, real32 radStart, real32 radEnd, sdword thickne
         x = centreX + (real32)sin((double)angle) * width;
         y = centreY + (real32)cos((double)angle) * height;
 
-        glColor3ub(colRed(c), colGreen(c), colBlue(c));
+        primColor3ub(colRed(c), colGreen(c), colBlue(c));
         glVertex2f(x, y);
         
         angle += angleInc;                                  //update angle
@@ -399,7 +400,7 @@ void primOvalArcOutline2(oval *o, real32 radStart, real32 radEnd, sdword thickne
     x = centreX + (real32)sin((double)radEnd) * width;
     y = centreY + (real32)cos((double)radEnd) * height;
 
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(x, y);                                       //draw last vertex
     
     glEnd();
@@ -420,11 +421,11 @@ void primGLCircleOutline2(real32 x, real32 y, real32 radius, sdword nSegments, c
     real32 radiusY = radius * MAIN_WindowWidth / MAIN_WindowHeight;
 
     glBegin(GL_LINE_STRIP);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(x, y + radiusY);
     for (index = 0, angle = angleInc; index <= nSegments; index++, angle += angleInc)
     {
-        glColor3ub(colRed(c), colGreen(c), colBlue(c));
+        primColor3ub(colRed(c), colGreen(c), colBlue(c));
         glVertex2f(x + (real32)sin(angle) * radius, y + (real32)cos(angle) * radiusY);
     }
     glEnd();
@@ -468,9 +469,9 @@ void primLine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
     if (!blendon) glEnable(GL_BLEND);
     glEnable(GL_LINE_SMOOTH);
     glBegin(GL_LINES);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x0), primScreenToGLY(y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x1), primScreenToGLY(y1));
     glEnd();
     glDisable(GL_LINE_SMOOTH);
@@ -488,9 +489,9 @@ void primLine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
 void primNonAALine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
 {
     glBegin(GL_LINES);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x0), primScreenToGLY(y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x1), primScreenToGLY(y1));
     glEnd();
 }
@@ -510,9 +511,9 @@ void primLineThick2(sdword x0, sdword y0, sdword x1, sdword y1, sdword thickness
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINES);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x0), primScreenToGLY(y0));
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x1), primScreenToGLY(y1));
     glEnd();
     glLineWidth(linewidth);
@@ -535,7 +536,7 @@ void primLineLoopStart2(sdword thickness, color c)
     LLblendon = glIsEnabled(GL_BLEND);
     glEnable(GL_LINE_SMOOTH);
     if (!LLblendon) glEnable(GL_BLEND);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINE_LOOP);
 }
@@ -653,7 +654,7 @@ void primBeveledRectSolid(rectangle *rect, color c, uword xb, uword yb)
     cull = glIsEnabled(GL_CULL_FACE) ? TRUE : FALSE;
     glDisable(GL_CULL_FACE);
 
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glBegin(GL_TRIANGLE_FAN);
     glVertex2f(SX((X0 + X1)/2.0), SY((Y0 + Y1)/2.0));
     glVertex2f(SX(X0+xb), SY(Y0));
@@ -688,7 +689,7 @@ void primBeveledRectOutline(rectangle *rect, sdword thickness, color c,
 {
     GLfloat linewidth;
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINE_LOOP);
     glVertex2f(SX(X0+xb), SY(Y0));
@@ -719,7 +720,7 @@ void primRoundRectOutline(rectangle *rect, sdword thickness, color c, uword xb, 
     GLfloat linewidth;
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
 
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINES);
     glVertex2f(SX(X0+xb), SY(Y0));
@@ -773,7 +774,7 @@ void primMaskedRoundRectOutline(rectangle *rect, sdword thickness, color c,
     GLfloat linewidth;
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
 
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINES);
     glVertex2f(SX(X0+xb), SY(Y0));
@@ -938,7 +939,7 @@ void primCircleSolid2(sdword x, sdword y, sdword rad, sdword nSlices, color c)
     radiusX = primScreenToGLScaleX(rad);
     radiusY = primScreenToGLScaleY(rad);
 
-    glColor4ub(colRed(c), colGreen(c),
+    primColor4ub(colRed(c), colGreen(c),
                colBlue(c), colAlpha(c));
     v[0] = centre.x;
     v[1] = centre.y;
@@ -1009,10 +1010,10 @@ void primCircleBorder(sdword x, sdword y, sdword radInner, sdword radOuter, sdwo
     {
         glBegin(GL_TRIANGLE_FAN);
         
-        glColor4ub(red, green, blue, 255);
+        primColor4ub(red, green, blue, 255);
         glVertex2f(x0, y0);                                 //2 common points
 
-        glColor4ub(red, green, blue, 255);
+        primColor4ub(red, green, blue, 255);
         glVertex2f(centreX, centreY);
 
         sinTheta = (real32)sin(theta);
@@ -1021,16 +1022,16 @@ void primCircleBorder(sdword x, sdword y, sdword radInner, sdword radOuter, sdwo
         x0 = centreX + sinTheta * radXInner;
         y0 = centreY + cosTheta * radYInner;
 
-        glColor4ub(red, green, blue, 255);
+        primColor4ub(red, green, blue, 255);
         glVertex2f(x0, y0);                                 //complete
 
         x1 = centreX + sinTheta * radXOuter;
         y1 = centreY + cosTheta * radYOuter;
 
-        glColor4ub(red, green, blue, 0);
+        primColor4ub(red, green, blue, 0);
         glVertex2f(x1, y1);                                 //complete
         
-        glColor4ub(red, green, blue, 0);
+        primColor4ub(red, green, blue, 0);
         glVertex2f(x2, y2);
         x2 = x1;
         y2 = y1;
@@ -1112,12 +1113,12 @@ void primBlurryPoint2(sdword x, sdword y, color c)
     {
         for (iX = PD1_FuzzyPointXStart; iX <= PD1_FuzzyPointXEnd; iX++, alpha++)
         {
-            glColor4ub(red, green, blue, *alpha);
+            primColor4ub(red, green, blue, *alpha);
             glVertex2f(primScreenToGLX((x + iX)), primScreenToGLY((y + iY)));
         }
     }
     glEnd();
-    glColor4ub(0, 0, 0, 0xff);
+    primColor4ub(0, 0, 0, 0xff);
     glDisable(GL_BLEND);
 }
 void primBlurryPoint22(sdword x, sdword y, color c)
@@ -1132,12 +1133,12 @@ void primBlurryPoint22(sdword x, sdword y, color c)
     {
         for (iX = PD2_FuzzyPointXStart; iX <= PD2_FuzzyPointXEnd; iX++, alpha++)
         {
-            glColor4ub(red, green, blue, *alpha);
+            primColor4ub(red, green, blue, *alpha);
             glVertex2f(primScreenToGLX((x + iX)), primScreenToGLY((y + iY)));
         }
     }
     glEnd();
-    glColor4ub(0, 0, 0, 0xff);
+    primColor4ub(0, 0, 0, 0xff);
     glDisable(GL_BLEND);
 }
 

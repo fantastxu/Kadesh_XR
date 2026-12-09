@@ -5616,6 +5616,14 @@ static void mrObjectOverlaysDraw(void)
     }
 }
 
+#ifdef HW_ENABLE_XR
+// Stereo eye pass: the object overlays with depth (rndXrDepthOverlaysDraw)
+static void mrObjectOverlaysDrawCallback(void *data)
+{
+    mrObjectOverlaysDraw();
+}
+#endif
+
 void mrRegionDraw(regionhandle reg)
 {
     udword shiftBits;
@@ -5763,8 +5771,10 @@ void mrRegionDraw(regionhandle reg)
         MAIN_WindowHeight = viewport[3];
 #ifdef HW_ENABLE_XR
         Uint64 perfOverlays = SDL_GetPerformanceCounter();
-#endif
+        rndXrDepthOverlaysDraw(mrObjectOverlaysDrawCallback, NULL);
+#else
         mrObjectOverlaysDraw();
+#endif
 #ifdef HW_ENABLE_XR
         rndXrPointerDraw(mrCamera);
         if (mrHoldLeft == mrSelectHold)

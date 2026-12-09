@@ -107,6 +107,7 @@ extern bool32 rndXrPicking;     // XR ray picking this frame (4b-8)
 bool32 rndXrStereoRight(const GLfloat *proj, GLfloat *right, sdword *offsetX);
 void rndXrStereoSuspend(bool32 suspend);
 void rndXrPointerDraw(Camera *camera);
+void rndXrDepthOverlaysDraw(void (*draw)(void *data), void *data);
 void rndXrMoveReadoutDraw(Camera *camera);
 bool32 rndXrPointerWorldRay(Camera *camera, vector *origin, vector *dir);
 bool32 rndXrCardAtWorld(vector *p);

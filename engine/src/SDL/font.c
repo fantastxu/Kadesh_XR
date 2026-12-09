@@ -18,6 +18,7 @@
 #include "utility.h"
 #include "render.h"
 #include "font.h"
+#include "prim2d.h"
 #include "FontReg.h"
 #include "main.h"
 #include "texreg.h"
@@ -506,7 +507,7 @@ bool32 glfontDisplayCharacter(fontheader* font, char ch, sdword x, sdword y, col
     {
         glBindTexture(GL_TEXTURE_2D, page->glhandle);
     }
-    glColor3ub(colRed(c), colGreen(c), colBlue(c));
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glBegin(GL_TRIANGLE_STRIP);
 
     VERT(sBegin, tEnd,
@@ -1128,7 +1129,7 @@ sdword fontPrintN(sdword x, sdword y, color c, char *string, sdword maxCharacter
     red = brightRed = colRed(c);
     green = brightGreen = colGreen(c);
     blue = brightBlue = colBlue(c);
-    glColor3ub((ubyte)brightRed, (ubyte)brightGreen, (ubyte)brightBlue);
+    primColor3ub((ubyte)brightRed, (ubyte)brightGreen, (ubyte)brightBlue);
     brightRed = brightRed * fontRedBrightFactor / 256;
     if (brightRed > 255)
     {
@@ -1168,12 +1169,12 @@ sdword fontPrintN(sdword x, sdword y, color c, char *string, sdword maxCharacter
             }
             else if (ch != '&')
             {
-                glColor3ub((ubyte)brightRed, (ubyte)brightGreen, (ubyte)brightBlue);
+                primColor3ub((ubyte)brightRed, (ubyte)brightGreen, (ubyte)brightBlue);
             }
         }
         else
         {
-            glColor3ub((ubyte)red, (ubyte)green, (ubyte)blue);
+            primColor3ub((ubyte)red, (ubyte)green, (ubyte)blue);
         }
         character = fontCurrentFont->character[(ubyte)ch]; //get character header
         if (character == NULL)
