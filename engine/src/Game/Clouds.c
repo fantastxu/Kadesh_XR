@@ -1043,9 +1043,10 @@ real32 cloudLightningDeviation(void)
 
 void cloudGetVcross(vector* from, vector* to, vector* vcross)
 {
-    vector veye, vseg;
+    vector veye, vseg, eyePosition;
 
-    vecSub(veye, *from, mrCamera->eyeposition);
+    rndViewEyePosition(&eyePosition);                       // (the eye in the headset)
+    vecSub(veye, *from, eyePosition);
     vecSub(vseg, *to, *from);
     vecNormalize(&veye);
     vecNormalize(&vseg);

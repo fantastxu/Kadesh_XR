@@ -2007,9 +2007,11 @@ void nebColourTendril(nebTendril* tendril, sdword lod)
 ----------------------------------------------------------------------------*/
 bool32 nebIsClipped(nebTendril* tendril)
 {
-    vector veye, vobj;
-    vecSub(veye, mrCamera->eyeposition, mrCamera->lookatpoint);
-    vecSub(vobj, mrCamera->eyeposition, tendril->midpoint);
+    vector veye, vobj, eyePosition;
+    // behind the view being drawn (in the headset the eye's, which can look behind the camera)
+    rndViewEyePosition(&eyePosition);
+    rndViewEyeBackward(&veye);
+    vecSub(vobj, eyePosition, tendril->midpoint);
     return (vecDotProduct(veye, vobj) < 0.0f);
 }
 

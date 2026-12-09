@@ -1590,7 +1590,7 @@ void trailLineFuzzySheath(sdword LOD, sdword i, vector* vectora, vector* vectorb
 void trailLineBillboard(
     sdword LOD, sdword i, vector* vectora, vector* vectorb, color c)
 {
-    vector veye, vseg, vcross;
+    vector veye, vseg, vcross, eyePosition;
     vector from, fromHi;
     vector to, toHi;
     vector subAmount;
@@ -1605,7 +1605,8 @@ void trailLineBillboard(
 
     //calc
 
-    vecSub(veye, from, mrCamera->eyeposition);
+    rndViewEyePosition(&eyePosition);                       // (the eye in the headset)
+    vecSub(veye, from, eyePosition);
     vecSub(vseg, to, from);
     vecNormalize(&veye);
     vecNormalize(&vseg);

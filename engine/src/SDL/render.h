@@ -122,6 +122,7 @@ extern real32 rndAspectRatio;                                      //aspect rati
 extern bool8  rndFogOn;
 extern hmatrix rndCameraMatrix;
 void rndViewEyePosition(vector *out);   // where the view being drawn is seen from (world)
+void rndViewEyeBackward(vector *out);   // ... and its backward direction (world)
 extern hmatrix rndProjectionMatrix;
 extern bool32 rndNormalization;
 extern bool32 rndTakeScreenshot;

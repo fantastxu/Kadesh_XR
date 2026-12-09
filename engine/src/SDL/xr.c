@@ -26,6 +26,7 @@ long long rlMeshBufferBytes(void);
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 #include <jni.h>
 #include <math.h>
 #include <stdio.h>
@@ -140,6 +141,7 @@ static int scWidth, scHeight;
 #define EYE_COUNT 2
 static PassTarget eyeTargets[EYE_COUNT];
 static XrView eyeViews[EYE_COUNT];
+static XrView eyeViewsSubmit[EYE_COUNT];    // the real poses, for the projection layer (eyeViews may be turned by debug.hw.headyaw)
 static int eyeViewsValid;           // xrLocateViews succeeded for this frame
 // Eye swapchains have the runtime's recommended size; eye passes render (and submit) a
 // bottom-left part of it, scaled by the XR menu's resolution setting.
@@ -2014,6 +2016,36 @@ static void locateEyes(XrTime time)
     if (!XR_SUCCEEDED(pxrLocateViews(session, &li, &vs, EYE_COUNT, &n, eyeViews)) || n != EYE_COUNT) return;
     const XrViewStateFlags need = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
     eyeViewsValid = (vs.viewStateFlags & need) == need;
+    memcpy(eyeViewsSubmit, eyeViews, sizeof(eyeViews));
+
+    // Debug: render as if the head were turned by debug.hw.headyaw degrees (left positive) about
+    // the LOCAL origin, while the layer keeps the real pose: the headset shows what the player
+    // would see turned that way (e.g. behind), without anyone wearing it.
+    static float yaw = 0.0f;
+    static unsigned frames = 0;
+    if (frames++ % 36 == 0)
+    {   // re-read twice a second
+        char value[PROP_VALUE_MAX] = "";
+        yaw = __system_property_get("debug.hw.headyaw", value) > 0 ? (float)atof(value) : 0.0f;
+    }
+    if (yaw != 0.0f)
+    {
+        float a = yaw * (float)M_PI / 360.0f;    // half angle
+        XrQuaternionf r = {0.0f, sinf(a), 0.0f, cosf(a)};
+        float c = cosf(2.0f * a), sn = sinf(2.0f * a);
+        for (int eye = 0; eye < EYE_COUNT; eye++)
+        {
+            XrPosef *pose = &eyeViews[eye].pose;
+            XrQuaternionf q = pose->orientation;
+            XrVector3f p = pose->position;
+            pose->orientation.x = r.w * q.x + r.x * q.w + r.y * q.z - r.z * q.y;
+            pose->orientation.y = r.w * q.y - r.x * q.z + r.y * q.w + r.z * q.x;
+            pose->orientation.z = r.w * q.z + r.x * q.y - r.y * q.x + r.z * q.w;
+            pose->orientation.w = r.w * q.w - r.x * q.x - r.y * q.y - r.z * q.z;
+            pose->position.x = c * p.x + sn * p.z;
+            pose->position.z = -sn * p.x + c * p.z;
+        }
+    }
 }
 
 // v rotated by the inverse of q (q is unit length).
@@ -2490,7 +2522,7 @@ static void endFrame(void)
             XrCompositionLayerProjectionView *pv = &projViews[eye];
             memset(pv, 0, sizeof(*pv));
             pv->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
-            pv->pose = eyeViews[eye].pose;
+            pv->pose = eyeViewsSubmit[eye].pose;
             pv->fov = eyeViews[eye].fov;
             pv->subImage.swapchain = eyeTargets[eye].handle;
             int w = eyeTargets[eye].width, h = eyeTargets[eye].height;

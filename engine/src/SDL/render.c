@@ -225,8 +225,9 @@ hmatrix rndCameraMatrix;
     Description : The world position the view being drawn is seen from: in a stereo eye
                   pass the eye (from rndCameraMatrix, which holds the eye's view), else the
                   main camera's eye. For things built to face the viewer (pseudo-billboard
-                  mesh particles): facing the game camera instead turns them edge-on to the
-                  real eye in the headset.
+                  mesh particles, trail ribbons, lightning, nebula tendrils): in the headset
+                  the eye is the game camera moved by the head's offset, and turning toward
+                  the game camera leaves them at an angle to the real eye.
     Outputs     : out - the position
 ----------------------------------------------------------------------------*/
 void rndViewEyePosition(vector *out)
@@ -240,6 +241,26 @@ void rndViewEyePosition(vector *out)
         return;
     }
     *out = mrCamera->eyeposition;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndViewEyeBackward
+    Description : The backward direction (unit, world) of the view being drawn: in a stereo
+                  eye pass the eye's (the head can look anywhere), else the main camera's
+                  (eye position minus look-at point, not normalized).
+    Outputs     : out - the direction
+----------------------------------------------------------------------------*/
+void rndViewEyeBackward(vector *out)
+{
+    if (rndEyeIndex >= 0)
+    {   // the eye's +z axis in world space: third row of the world -> eye rotation
+        const real32 *m = (const real32 *)&rndCameraMatrix;
+        out->x = m[2];
+        out->y = m[6];
+        out->z = m[10];
+        return;
+    }
+    vecSub(*out, mrCamera->eyeposition, mrCamera->lookatpoint);
 }
 hmatrix rndProjectionMatrix;
 hvector rndBillboardCentre;
