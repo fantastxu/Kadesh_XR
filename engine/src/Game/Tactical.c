@@ -226,6 +226,14 @@ void toAllShipsDraw(void)
             goto nextnode;                                  //don't draw it
         }
 #ifdef HW_ENABLE_XR
+        // Only ships and mines get an overlay below. The render list also holds effects,
+        // bullets etc., which have no collInfo: rndXrOverlayObject would write the selection
+        // circle into whatever fields lie there (an effect's particleBlock pointer, which
+        // corrupted the heap when the effect was freed).
+        if (impactable->header.objtype != OBJ_ShipType && impactable->header.objtype != OBJ_MissileType)
+        {
+            goto nextnode;
+        }
         rndXrOverlayObject((SpaceObjRotImpTarg *)impactable);   // stereo: a card facing the eye
         radius = collInfo->selCircleRadius;
 #endif
