@@ -58,6 +58,10 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_PART_GLOW_TRIS, XRCOUNT_PART_GLOW_OLD,      // capital ships' engine glows: triangles queued, objects drawn the old way
        XRCOUNT_PART_POINTS, XRCOUNT_PART_POINT_OLD,        // point systems: points queued, drawn the old way
        XRCOUNT_PRIM, XRCOUNT_PRIM_OLD,                     // 3D primitives (prim3d.c): queued, drawn the old way
+       XRCOUNT_NEB_TRIS, XRCOUNT_NEB_OLD,                  // nebulae: triangles queued, old-path draws (glBegin)
+       XRCOUNT_CLOUD_TRIS, XRCOUNT_CLOUD_OLD,              // dust clouds and lightning: triangles + lines queued, old-path draws
+       XRCOUNT_HS, XRCOUNT_HS_OLD,                         // hyperspace windows' rectangles and lines: queued, old path
+       XRCOUNT_HS_CLIP, XRCOUNT_HS_CLIP_OLD,               // ship meshes cut by the hyperspace window: native, old path
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

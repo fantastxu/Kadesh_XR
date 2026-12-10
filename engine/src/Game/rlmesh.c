@@ -31,11 +31,14 @@
 #include "Memory.h"
 #include "render.h"
 #include "rlayer.h"
+#include "rlpart.h"
 #include "Shader.h"
 #include "texreg.h"
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #endif
+
+#define RLM_CLIP_DISTANCE2  0x3002  // GL_CLIP_DISTANCE2_EXT (gl_ClipDistance[2]: 0 and 1 are the eye's edges)
 
 // Mesh.c state the old path uses
 extern sdword meshPolyMode;
@@ -145,6 +148,7 @@ static const char *const rlmNativeAttribs[] = { "aPosition", "aNormal", "aTexCoo
 static const char rlmNativeVertexShader[] =
     "uniform vec3 uLightDir0;\n"
     "uniform vec3 uLightDir1;\n"
+    "uniform vec4 uClipPlane;\n"       // a ship cut by a hyperspace window: the plane in object space
     "#define RLM_DIR0 uLightDir0\n"
     "#define RLM_DIR1 uLightDir1\n"
     RLM_LIGHTING_GLSL
@@ -153,6 +157,9 @@ static const char rlmNativeVertexShader[] =
     "{\n"
     "    rlmLighting();\n"
     "    rlStereoPosition(vec4(aPosition, 1.0));\n"
+    "#ifdef RL_CLIP\n"
+    "    gl_ClipDistance[2] = dot(uClipPlane, vec4(aPosition, 1.0));\n"   // (enabled only then)
+    "#endif\n"
     "}\n";
 
 // stage C, batched: one draw for every instance of an object (all ships of a type), the
@@ -182,7 +189,7 @@ static int rlmProgramFailed;
 static int rlmNative;               // this context draws natively (stage C)
 static rlNativeStereoUniforms nStereo;
 static GLint nBase, nLightDir0, nLightDir1, nLightDiffuse0, nLightDiffuse1, nDock;
-static GLint nTexture, nTexMode, nTint;
+static GLint nTexture, nTexMode, nTint, nClipPlane;
 static GLuint rlmBatchProgram;      // 0: no batching
 static rlNativeStereoUniforms bStereo;
 static GLint bBase, bLightDiffuse0, bLightDiffuse1, bDock, bTexture, bTexMode, bTint;
@@ -458,6 +465,7 @@ static bool32 rlmReady(void)
                 nTexture = rlNativeUniform(rlmProgram, "uTexture");
                 nTexMode = rlNativeUniform(rlmProgram, "uTexMode");
                 nTint = rlNativeUniform(rlmProgram, "uTint");
+                nClipPlane = rlNativeUniform(rlmProgram, "uClipPlane");
                 rlmBatchProgram = rlNativeProgramBuild("mesh batch", rlmBatchVertexShader, rlmFragmentShader,
                                                        rlmBatchAttribs, (int)(sizeof(rlmBatchAttribs) / sizeof(rlmBatchAttribs[0])));
                 if (rlmBatchProgram != 0)
@@ -604,7 +612,7 @@ static void rlmDrawB(rlmEntry *e, materialentry *materials, sdword iColorScheme,
     it), so gl4es never sees our program or vertex array object bound.
 ----------------------------------------------------------------------------*/
 static void rlmDrawC(rlmEntry *e, materialentry *materials, sdword iColorScheme,
-                     const GLfloat modelview[16], const GLfloat projection[16])
+                     const GLfloat modelview[16], const GLfloat projection[16], const GLfloat *clipPlane)
 {
     rlNativeStereo ns;
     sdword r;
@@ -615,6 +623,11 @@ static void rlmDrawC(rlmEntry *e, materialentry *materials, sdword iColorScheme,
     rlN.BindVertexArray(e->vao);
     rlNativeStereoBegin(&ns, modelview, projection, &nStereo);
     rlN.Uniform1f(nTint, rlmTint);
+    if (clipPlane != NULL)
+    {
+        rlN.Uniform4fv(nClipPlane, 1, clipPlane);
+        rlN.Enable(RLM_CLIP_DISTANCE2);
+    }
 
     for (r = 0; r < e->nRuns; r++)
     {
@@ -641,6 +654,10 @@ static void rlmDrawC(rlmEntry *e, materialentry *materials, sdword iColorScheme,
         }
     }
 
+    if (clipPlane != NULL)
+    {
+        rlN.Disable(RLM_CLIP_DISTANCE2);
+    }
     rlNativeStereoEnd(&ns);
     rlNativeEnd();
 }
@@ -963,12 +980,22 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
 {
     rlmEntry *e;
     GLfloat modelview[16], projection[16];
+    bool32 clipped;
 #ifdef HW_ENABLE_XR
     Uint64 start = SDL_GetPerformanceCounter();
 #endif
 
     if (!rlEnabled() || !rlmReady())
     {
+        return FALSE;
+    }
+    clipped = glIsEnabled(GL_CLIP_PLANE0);
+    if (clipped && (!rlmNative || !rlNativeStereoOneDraw() || !rlPartNebOn()))
+    {   // a ship cut by a hyperspace window (HS.c's hsContinue) and no clip distances here
+        // (stage B, no GL_EXT_clip_cull_distance) or HW_RL_NEB=0: the old path clips it
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_HS_CLIP_OLD, 1);
+#endif
         return FALSE;
     }
     e = rlmFind(object, materials);
@@ -986,7 +1013,7 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
     glShadeModel(GL_SMOOTH);
 
     rlCurrentMatrices(modelview, projection);
-    if (rlmBatching && rlmBatchShip != NULL &&
+    if (!clipped && rlmBatching && rlmBatchShip != NULL &&
         rlmQueue(e, materials, iColorScheme, modelview, projection))
     {
         rndLightingEnable(TRUE);
@@ -998,9 +1025,26 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
 #endif
         return TRUE;
     }
-    if (rlmNative)
+    if (rlmNative && clipped)
+    {   // gl4es keeps the plane in eye space and clips where dot(eye-space vertex, plane) < 0;
+        // the same plane in object space: transpose(modelview) x plane
+        GLdouble eye[4];
+        GLfloat plane[4];
+        int j;
+        glGetClipPlane(GL_CLIP_PLANE0, eye);
+        for (j = 0; j < 4; j++)
+        {
+            plane[j] = (GLfloat)(modelview[j * 4 + 0] * eye[0] + modelview[j * 4 + 1] * eye[1] +
+                                 modelview[j * 4 + 2] * eye[2] + modelview[j * 4 + 3] * eye[3]);
+        }
+        rlmDrawC(e, materials, iColorScheme, modelview, projection, plane);
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_HS_CLIP, 1);
+#endif
+    }
+    else if (rlmNative)
     {
-        rlmDrawC(e, materials, iColorScheme, modelview, projection);
+        rlmDrawC(e, materials, iColorScheme, modelview, projection, NULL);
     }
     else
     {

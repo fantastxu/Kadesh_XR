@@ -202,6 +202,7 @@ static GLint rlpDepthFunc;          // (overlays draw twice: depth test GL_GREAT
 static GLboolean rlpColorMask[4];   // (the UI layer pass runs the 3D with colour writes masked)
 static int rlpDeferred;
 static int rlpPrimSwitch = 1;       // HW_RL_PRIM=0 (debug.hw.rlprim): 3D primitives the old way
+static int rlpNebSwitch = 1;        // HW_RL_NEB=0 (debug.hw.rlneb): nebulae, dust clouds, hyperspace the old way
 
 static void rlpBeforeDraw(void)
 {
@@ -215,6 +216,7 @@ static void rlpSwitches(void)
     {   // a new GL context: the old program and buffer are gone with the old one
         const char *on = getenv("HW_RL_PART");
         const char *prim = getenv("HW_RL_PRIM");
+        const char *neb = getenv("HW_RL_NEB");
         const char *tint = getenv("HW_RL_TINT");
         rlpGeneration = rlGeneration();
         rlpProgram = 0;
@@ -226,9 +228,11 @@ static void rlpSwitches(void)
         rlpNVertices = rlpNRuns = 0;
         rlpSwitch = on == NULL || atoi(on) != 0;
         rlpPrimSwitch = prim == NULL || atoi(prim) != 0;
+        rlpNebSwitch = neb == NULL || atoi(neb) != 0;
         rlpTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
         printf("rl: particles %s\n", rlpSwitch ? "on" : "off (HW_RL_PART=0)");
         printf("rl: 3D primitives %s\n", rlpPrimSwitch ? "on" : "off (HW_RL_PRIM=0)");
+        printf("rl: nebulae, dust clouds, hyperspace %s\n", rlpNebSwitch ? "on" : "off (HW_RL_NEB=0)");
     }
 #ifdef __ANDROID__
     {   // switch while running (A/B on a paused frame)
@@ -245,6 +249,10 @@ static void rlpSwitches(void)
             if (__system_property_get("debug.hw.rlprim", value) > 0)
             {
                 rlpPrimSwitch = atoi(value) != 0;
+            }
+            if (__system_property_get("debug.hw.rlneb", value) > 0)
+            {
+                rlpNebSwitch = atoi(value) != 0;
             }
             if (__system_property_get("debug.hw.rltint", value) > 0)
             {
@@ -297,6 +305,10 @@ static bool32 rlpBegin(bool32 mesh)
     {   // lit sprites, fog: not in the shader (mesh particles check each material run)
         return FALSE;
     }
+    if (glIsEnabled(GL_CLIP_PLANE0))
+    {   // a ship slicing through a hyperspace window (HS.c): the queue doesn't clip
+        return FALSE;
+    }
     glGetFloatv(GL_PROJECTION_MATRIX, projection);
     depthTest = glIsEnabled(GL_DEPTH_TEST);
     glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
@@ -323,6 +335,21 @@ bool32 rlPartPrimBegin(void)
 {
     rlpSwitches();
     if (!rlpPrimSwitch)
+    {
+        return FALSE;
+    }
+    return rlpBegin(FALSE);
+}
+
+bool32 rlPartNebOn(void)
+{
+    rlpSwitches();
+    return rlpNebSwitch;
+}
+
+bool32 rlPartNebBegin(void)
+{
+    if (!rlPartNebOn())
     {
         return FALSE;
     }

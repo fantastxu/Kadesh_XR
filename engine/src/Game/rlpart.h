@@ -11,11 +11,17 @@
 #include "Types.h"
 
 // Start a billboard system or a trail. Returns FALSE if the render layer can't take it
-// (not enabled, no native drawing, lighting or fog on): the caller then draws the old way.
+// (not enabled, no native drawing, lighting, fog or clip plane 0 on): the caller then draws
+// the old way.
 bool32 rlPartBegin(void);
 // The same for the 3D primitives (prim3d.c: lines, circles, points, billboard squares);
 // also FALSE if HW_RL_PRIM=0 (debug.hw.rlprim, read again twice a second on Android).
 bool32 rlPartPrimBegin(void);
+// The same for nebulae, dust clouds and the hyperspace windows (Nebulae.c, Clouds.c, HS.c);
+// also FALSE if HW_RL_NEB=0 (debug.hw.rlneb, read again twice a second on Android).
+// rlPartNebOn: that switch alone (rlmesh.c's clip plane for ships in hyperspace follows it).
+bool32 rlPartNebBegin(void);
+bool32 rlPartNebOn(void);
 // One sprite: centre in eye (camera) space, corners (x, y) in the plane facing the eye,
 // texture coordinates per corner, colour. Drawn with the texture bound now and the alpha
 // test on now; blendMode 0 blending off, 1 alpha, 2 additive. biasMode: the old path's

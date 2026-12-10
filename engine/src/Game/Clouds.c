@@ -16,12 +16,66 @@
 #include "Memory.h"
 #include "Randy.h"
 #include "render.h"
+#include "rlpart.h"
 #include "Shader.h"
 #include "SpaceObj.h"
 #include "StatScript.h"
 #include "Universe.h"
 #include "UnivUpdate.h"
 #include "win32_vc.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
+
+#include <stdlib.h>
+#include <string.h>
+
+/*-----------------------------------------------------------------------------
+    Render layer (3B stage D): when rlPartNebBegin allows (native drawing, HW_RL_NEB /
+    debug.hw.rlneb not 0), a dust cloud's ellipsoid and the lightning's lines and
+    triangles go into the particle queue (rlpart.c) with the same vertices and colours
+    instead of one gl4es draw each; the queue keeps the blending, depth writing and
+    culling they are drawn with. Inside the main view's render list the queue is deferred,
+    so they merge with what's queued around them.
+-----------------------------------------------------------------------------*/
+static bool32 cloudQueue;               // cloudRenderSystem / cloudRenderAndUpdateLightning: queue
+static real32 (*cloudQPoints)[3];
+static ubyte (*cloudQColors)[4];
+static sdword cloudQAlloc;
+
+#ifdef HW_ENABLE_XR
+#define CLOUD_COUNT(what, n)  xrPerfCount(what, n)
+#else
+#define CLOUD_COUNT(what, n)
+#endif
+
+// room for n points and colours
+static void cloudQReserve(sdword n)
+{
+    if (n > cloudQAlloc)
+    {
+        while (n > cloudQAlloc)
+        {
+            cloudQAlloc = cloudQAlloc ? cloudQAlloc * 2 : 1024;
+        }
+        cloudQPoints = realloc(cloudQPoints, (size_t)cloudQAlloc * sizeof(cloudQPoints[0]));
+        cloudQColors = realloc(cloudQColors, (size_t)cloudQAlloc * sizeof(cloudQColors[0]));
+    }
+}
+
+static void cloudQPoint(sdword i, const vector *v, const GLubyte c[4])
+{
+    cloudQPoints[i][0] = v->x;
+    cloudQPoints[i][1] = v->y;
+    cloudQPoints[i][2] = v->z;
+    memcpy(cloudQColors[i], c, 4);
+}
+
+// a colour given as floats (glColor4f), as a byte
+static GLubyte cloudQByte(real32 c)
+{
+    return c <= 0.0f ? 0 : c >= 1.0f ? 255 : (GLubyte)(c * 255.0f + 0.5f);
+}
 
 #define TEST_LIGHTNING 0
 
@@ -316,14 +370,27 @@ void ellipsoid_render(ellipseObject* ellipse, real32 radius)
         sdword lightOn;
         GLubyte colour[4];
 
+        sdword n = 0;
+        GLboolean depthMask = GL_TRUE;
+        bool32 queue;
+
         lightOn = rndLightingEnable(FALSE);
 
         glGetFloatv(GL_MODELVIEW_MATRIX, modelview);
         shInvertMatrix(modelviewInv, modelview);
 
         glShadeModel(GL_SMOOTH);
-        
-        glBegin(GL_TRIANGLES);
+
+        queue = cloudQueue && rlPartNebBegin() && rlPartBlendNow() >= 0;
+        if (queue)
+        {
+            cloudQReserve(ellipse->nf * 3);
+        }
+        else
+        {
+            glBegin(GL_TRIANGLES);
+            CLOUD_COUNT(XRCOUNT_CLOUD_OLD, 1);
+        }
 
         for (f = 0; f < ellipse->nf; f++)
         {
@@ -333,7 +400,10 @@ void ellipsoid_render(ellipseObject* ellipse, real32 radius)
 
             for (i = 0; i < 3; i++)
             {
-                glNormal3fv((GLfloat*)&ellipse->v[vert[i]].n);
+                if (!queue)
+                {
+                    glNormal3fv((GLfloat*)&ellipse->v[vert[i]].n);
+                }
 
                 x = ellipse->v[vert[i]].p.x * radius;
                 y = ellipse->v[vert[i]].p.y * radius;
@@ -348,6 +418,11 @@ void ellipsoid_render(ellipseObject* ellipse, real32 radius)
                 colour[3] = gCloudColor[3];
                 shSpecularColour(0, 0, &vertex, (vector*)&ellipse->v[vert[i]].n,
                                  colour, modelview, modelviewInv);
+                if (queue)
+                {
+                    cloudQPoint(n++, &vertex, colour);
+                    continue;
+                }
                 glColor4ub(colour[0], colour[1], colour[2], colour[3]);
 
                 glVertex3f(x, y, z);
@@ -359,7 +434,22 @@ void ellipsoid_render(ellipseObject* ellipse, real32 radius)
             }
         }
 
-        glEnd();
+        if (queue)
+        {   // GL's current colour and normal as the old path leaves them
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+            rlPartTriangles((const real32 (*)[3])cloudQPoints, (const ubyte (*)[4])cloudQColors, n,
+                            rlPartBlendNow(), depthMask, glIsEnabled(GL_CULL_FACE));
+            CLOUD_COUNT(XRCOUNT_CLOUD_TRIS, n / 3);
+            if (n > 0)
+            {
+                glColor4ub(cloudQColors[n - 1][0], cloudQColors[n - 1][1], cloudQColors[n - 1][2], cloudQColors[n - 1][3]);
+                glNormal3fv((GLfloat*)&ellipse->v[ellipse->f[ellipse->nf - 1].v2].n);
+            }
+        }
+        else
+        {
+            glEnd();
+        }
         rndLightingEnable(lightOn);
     }
 }
@@ -1092,8 +1182,28 @@ void cloudRenderLightning(vector* pa, vector* pb, udword depth, sdword lod, vect
 
     if (depth == 0)
     {
-        if (width == 0.0f)
+        sdword blend;
+        if (width == 0.0f && cloudQueue && rlPartNebBegin() && (blend = rlPartBlendNow()) >= 0)
+        {   // the same two lines, queued
+            GLubyte c[4];
+            GLfloat lineWidth = 1.0f;
+            c[0] = cloudQByte(CLOUD_LIGHTNING_LINE_RED);
+            c[1] = cloudQByte(CLOUD_LIGHTNING_LINE_GREEN);
+            c[2] = cloudQByte(CLOUD_LIGHTNING_LINE_BLUE);
+            c[3] = 255;
+            cloudQReserve(4);
+            cloudQPoint(0, &from, c);
+            cloudQPoint(1, &mid, c);
+            cloudQPoint(2, &mid, c);
+            cloudQPoint(3, &to, c);
+            glGetFloatv(GL_LINE_WIDTH, &lineWidth);
+            rlPartLines((const real32 (*)[3])cloudQPoints, (const ubyte (*)[4])cloudQColors, 4, blend, lineWidth);
+            glColor3f(CLOUD_LIGHTNING_LINE_RED, CLOUD_LIGHTNING_LINE_GREEN, CLOUD_LIGHTNING_LINE_BLUE);
+            CLOUD_COUNT(XRCOUNT_CLOUD_TRIS, 2);
+        }
+        else if (width == 0.0f)
         {
+            CLOUD_COUNT(XRCOUNT_CLOUD_OLD, 1);
             glBegin(GL_LINES);
             glColor3f(CLOUD_LIGHTNING_LINE_RED, CLOUD_LIGHTNING_LINE_GREEN, CLOUD_LIGHTNING_LINE_BLUE);
             glVertex3fv((real32*)&from);
@@ -1138,6 +1248,64 @@ void cloudRenderLightning(vector* pa, vector* pb, udword depth, sdword lod, vect
                       CLOUD_LIGHTNING_FRINGE_BLUE, CLOUD_LIGHTNING_FRINGE_ALPHA);
             glEnable(GL_BLEND);
             glDisable(GL_CULL_FACE);
+
+            if (cloudQueue && rlPartNebBegin() && (blend = rlPartBlendNow()) >= 0)
+            {   // the same triangles (fringe, then main), queued
+                GLubyte fringe[4], core[4];
+                GLboolean depthMask = GL_TRUE;
+                vector fromMain, midMain, toMain;
+
+                vecScalarMultiply(fromMain, *vcross, width);
+                vecAddTo(fromMain, from);
+                vecScalarMultiply(midMain, *vcross, CLOUD_LIGHTNING_MIDPOINT_SCALAR * width);
+                vecAddTo(midMain, mid);
+                vecScalarMultiply(toMain, *vcross, width);
+                vecAddTo(toMain, to);
+
+                fringe[0] = cloudQByte(CLOUD_LIGHTNING_FRINGE_RED);
+                fringe[1] = cloudQByte(CLOUD_LIGHTNING_FRINGE_GREEN);
+                fringe[2] = cloudQByte(CLOUD_LIGHTNING_FRINGE_BLUE);
+                fringe[3] = cloudQByte(CLOUD_LIGHTNING_FRINGE_ALPHA);
+                core[0] = cloudQByte(CLOUD_LIGHTNING_MAIN_RED);
+                core[1] = cloudQByte(CLOUD_LIGHTNING_MAIN_GREEN);
+                core[2] = cloudQByte(CLOUD_LIGHTNING_MAIN_BLUE);
+                core[3] = cloudQByte(CLOUD_LIGHTNING_MAIN_ALPHA);
+                cloudQReserve(24);
+                cloudQPoint(0, &_from, fringe);
+                cloudQPoint(1, &fromHi, fringe);
+                cloudQPoint(2, &midHi, fringe);
+                cloudQPoint(3, &_from, fringe);
+                cloudQPoint(4, &midHi, fringe);
+                cloudQPoint(5, &_mid, fringe);
+                cloudQPoint(6, &_mid, fringe);
+                cloudQPoint(7, &midHi, fringe);
+                cloudQPoint(8, &toHi, fringe);
+                cloudQPoint(9, &_mid, fringe);
+                cloudQPoint(10, &toHi, fringe);
+                cloudQPoint(11, &_to, fringe);
+                cloudQPoint(12, &from, core);
+                cloudQPoint(13, &fromMain, core);
+                cloudQPoint(14, &midMain, core);
+                cloudQPoint(15, &from, core);
+                cloudQPoint(16, &midMain, core);
+                cloudQPoint(17, &mid, core);
+                cloudQPoint(18, &mid, core);
+                cloudQPoint(19, &midMain, core);
+                cloudQPoint(20, &toMain, core);
+                cloudQPoint(21, &mid, core);
+                cloudQPoint(22, &toMain, core);
+                cloudQPoint(23, &to, core);
+                glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+                rlPartTriangles((const real32 (*)[3])cloudQPoints, (const ubyte (*)[4])cloudQColors, 24, blend,
+                                depthMask, FALSE);
+                glColor4f(CLOUD_LIGHTNING_MAIN_RED, CLOUD_LIGHTNING_MAIN_GREEN,
+                          CLOUD_LIGHTNING_MAIN_BLUE, CLOUD_LIGHTNING_MAIN_ALPHA);
+                CLOUD_COUNT(XRCOUNT_CLOUD_TRIS, 8);
+                glEnable(GL_CULL_FACE);
+                glDisable(GL_BLEND);
+                return;
+            }
+            CLOUD_COUNT(XRCOUNT_CLOUD_OLD, 2);
 
             glBegin(GL_TRIANGLES);
 
@@ -1284,6 +1452,7 @@ void cloudRenderSystem(void* mesh, cloudSystem* system, sdword lod)
     rndAdditiveBlends(FALSE);
 
     glDepthMask(GL_FALSE);
+    cloudQueue = TRUE;      // (queued if rlPartNebBegin allows)
 
     if (cloudHasLightning(system))
     {
@@ -1354,6 +1523,8 @@ void cloudRenderSystem(void* mesh, cloudSystem* system, sdword lod)
         }
     }
 
+    cloudQueue = FALSE;
+    rlPartEnd();
     glDepthMask(GL_TRUE);
     rndLightingEnable(TRUE);
     rndAdditiveBlends(FALSE);
@@ -1386,7 +1557,10 @@ void cloudRenderAndUpdateLightning(lightning* l, sdword lod)
     {
         vector vcross;
         cloudGetVcross(&pointA, &pointB, &vcross);
+        cloudQueue = TRUE;  // (queued if rlPartNebBegin allows)
         cloudRenderLightning(&pointA, &pointB, depth, lod, &vcross);
+        cloudQueue = FALSE;
+        rlPartEnd();
     }
 
     glDepthMask(GL_TRUE);

@@ -10,6 +10,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "AutoLOD.h"
@@ -22,11 +23,15 @@
 #include "Memory.h"
 #include "Randy.h"
 #include "render.h"
+#include "rlpart.h"
 #include "SaveGame.h"
 #include "Shader.h"
 #include "StatScript.h"
 #include "Universe.h"
 #include "UnivUpdate.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #ifndef SW_Render
     #ifdef _WIN32
@@ -35,6 +40,126 @@
 #endif
 
 ubyte nebColor[4];
+
+/*-----------------------------------------------------------------------------
+    Render layer (3B stage D): when rlPartNebBegin allows (native drawing, HW_RL_NEB /
+    debug.hw.rlneb not 0), nebRenderNebula's triangles go into the particle queue
+    (rlpart.c) instead of one gl4es draw per tendril and per chunk joiner strip: the
+    drawing below goes through these functions, which keep the current colour and normal
+    as GL would and collect the vertices (strips as triangles, in the same order); the
+    whole nebula is then one native draw for both eyes, with the same blending, depth and
+    culling state. The colours are computed exactly as before (CPU, per vertex).
+-----------------------------------------------------------------------------*/
+static bool32 nebQueue;                 // collecting for the queue (else straight to GL)
+static real32 (*nebQPoints)[3];
+static ubyte (*nebQColors)[4];
+static sdword nebQN, nebQAlloc;
+static ubyte nebQColor[4];              // the current colour and normal, as GL would have them
+static GLfloat nebQNormal[3] = { 0.0f, 0.0f, 1.0f };
+static GLenum nebQMode;
+static sdword nebQStrip;                // vertices so far in a triangle strip
+static real32 nebQStripPoint[2][3];     // its last two
+static ubyte nebQStripColor[2][4];
+
+#ifdef HW_ENABLE_XR
+#define NEB_COUNT(what, n)  xrPerfCount(what, n)
+#else
+#define NEB_COUNT(what, n)
+#endif
+
+static void nebQAdd(const real32 *p, const ubyte *c)
+{
+    if (nebQN == nebQAlloc)
+    {
+        nebQAlloc = nebQAlloc ? nebQAlloc * 2 : 4096;
+        nebQPoints = realloc(nebQPoints, (size_t)nebQAlloc * sizeof(nebQPoints[0]));
+        nebQColors = realloc(nebQColors, (size_t)nebQAlloc * sizeof(nebQColors[0]));
+    }
+    memcpy(nebQPoints[nebQN], p, sizeof(nebQPoints[0]));
+    memcpy(nebQColors[nebQN], c, sizeof(nebQColors[0]));
+    nebQN++;
+}
+
+static void nebColor4ub(ubyte r, ubyte g, ubyte b, ubyte a)
+{
+    if (nebQueue)
+    {
+        nebQColor[0] = r;
+        nebQColor[1] = g;
+        nebQColor[2] = b;
+        nebQColor[3] = a;
+    }
+    else
+    {
+        glColor4ub(r, g, b, a);
+    }
+}
+
+static void nebNormal3f(GLfloat x, GLfloat y, GLfloat z)
+{
+    if (nebQueue)
+    {
+        nebQNormal[0] = x;
+        nebQNormal[1] = y;
+        nebQNormal[2] = z;
+    }
+    else
+    {
+        glNormal3f(x, y, z);
+    }
+}
+
+static void nebBegin(GLenum mode)
+{
+    if (nebQueue)
+    {
+        nebQMode = mode;
+        nebQStrip = 0;
+    }
+    else
+    {
+        glBegin(mode);
+        NEB_COUNT(XRCOUNT_NEB_OLD, 1);
+    }
+}
+
+static void nebVertex3fv(const GLfloat *v)
+{
+    if (!nebQueue)
+    {
+        glVertex3fv(v);
+        return;
+    }
+    if (nebQMode != GL_TRIANGLE_STRIP)
+    {   // GL_TRIANGLES
+        nebQAdd(v, nebQColor);
+        return;
+    }
+    if (nebQStrip >= 2)
+    {   // triangle i of a strip: vertices i, i + 1, i + 2, the first two swapped for odd i
+        sdword odd = nebQStrip & 1;
+        nebQAdd(nebQStripPoint[odd], nebQStripColor[odd]);
+        nebQAdd(nebQStripPoint[!odd], nebQStripColor[!odd]);
+        nebQAdd(v, nebQColor);
+    }
+    // keep the last two: [0] the older (k - 2 at the next vertex k), [1] the newer
+    if (nebQStrip >= 1)
+    {
+        memcpy(nebQStripPoint[0], nebQStripPoint[1], sizeof(nebQStripPoint[0]));
+        memcpy(nebQStripColor[0], nebQStripColor[1], sizeof(nebQStripColor[0]));
+    }
+    memcpy(nebQStripPoint[1], v, sizeof(nebQStripPoint[0]));
+    memcpy(nebQStripColor[1], nebQColor, sizeof(nebQStripColor[0]));
+    nebQStrip++;
+}
+
+static void nebEnd(void)
+{
+    if (!nebQueue)
+    {
+        glEnd();
+    }
+}
 
 #define TENDRILBRIGHTEN 60
 
@@ -49,7 +174,7 @@ ubyte nebColor[4];
         nebColor[1] = (ubyte)(NEB_FOG_GREEN * 255.0f); \
         nebColor[2] = (ubyte)(NEB_FOG_BLUE * 255.0f); \
         nebColor[3] = b; \
-        glColor4ub(nebColor[0], nebColor[1], nebColor[2], nebColor[3]); \
+        nebColor4ub(nebColor[0], nebColor[1], nebColor[2], nebColor[3]); \
     }
 #define TENDRILCOLOR(t,a) \
     { \
@@ -62,7 +187,7 @@ ubyte nebColor[4];
         nebColor[1] = colGreen(t->colour); \
         nebColor[2] = colBlue(t->colour); \
         nebColor[3] = b; \
-        glColor4ub(nebColor[0], nebColor[1], nebColor[2], nebColor[3]); \
+        nebColor4ub(nebColor[0], nebColor[1], nebColor[2], nebColor[3]); \
     }
 
 // -----
@@ -1208,7 +1333,7 @@ void nebColourAdjust(vector* vert, vector* norm, real32* m, real32* minv)
         color[2] = nebColor[2];
         color[3] = nebColor[3];
         shSpecularColour(1, 0, vert, norm, color, m, minv);
-        glColor4ub(color[0], color[1], color[2], color[3]);
+        nebColor4ub(color[0], color[1], color[2], color[3]);
     }
 }
 
@@ -1233,7 +1358,7 @@ void nebDrawChunk2(nebChunk* chunk, sdword lod)
         nebColor[1] = colGreen(c); \
         nebColor[2] = colBlue(c); \
         nebColor[3] = a; \
-        glColor4ub(nebColor[0], nebColor[1], nebColor[2], nebColor[3]); \
+        nebColor4ub(nebColor[0], nebColor[1], nebColor[2], nebColor[3]); \
     }
     nebTendril* ta;
     nebTendril* tb;
@@ -1311,29 +1436,29 @@ void nebDrawChunk2(nebChunk* chunk, sdword lod)
         nebGetTendrilNormal(ta, ia1, lod, &norma1);
         nebGetTendrilNormal(tb, ib1, lod, &normb1);
 
-        glBegin(GL_TRIANGLE_STRIP);
+        nebBegin(GL_TRIANGLE_STRIP);
 
         COLOUR(cola);
-        glNormal3f(norma0.x, norma0.y, norma0.z);
+        nebNormal3f(norma0.x, norma0.y, norma0.z);
         nebColourAdjust(&verta0, &norma0, m, minv);
-        glVertex3fv((GLfloat*)&verta0);
+        nebVertex3fv((GLfloat*)&verta0);
 
         COLOUR(colb);
-        glNormal3f(normb0.x, normb0.y, normb0.z);
+        nebNormal3f(normb0.x, normb0.y, normb0.z);
         nebColourAdjust(&vertb0, &normb0, m, minv);
-        glVertex3fv((GLfloat*)&vertb0);
+        nebVertex3fv((GLfloat*)&vertb0);
 
         COLOUR(cola);
-        glNormal3f(norma1.x, norma1.y, norma1.z);
+        nebNormal3f(norma1.x, norma1.y, norma1.z);
         nebColourAdjust(&verta1, &norma1, m, minv);
-        glVertex3fv((GLfloat*)&verta1);
+        nebVertex3fv((GLfloat*)&verta1);
 
         COLOUR(colb);
-        glNormal3f(normb1.x, normb1.y, normb1.z);
+        nebNormal3f(normb1.x, normb1.y, normb1.z);
         nebColourAdjust(&vertb1, &normb1, m, minv);
-        glVertex3fv((GLfloat*)&vertb1);
+        nebVertex3fv((GLfloat*)&vertb1);
 
-        glEnd();
+        nebEnd();
     }
     alodIncPolys(ta->lod[lod].slices);
 #undef COLOUR
@@ -1410,13 +1535,13 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
     dPosA = tendril->a->dPos;
     dPosB = tendril->b->dPos;
 
-    glBegin(GL_TRIANGLES);
+    nebBegin(GL_TRIANGLES);
     for (j = 1; j <= tendril->lod[lod].stacks; j++)
     {
         for (i = 0; i < tendril->lod[lod].slices; i++)
         {
             nebGetTendrilNormal(tendril, (j-1)*tendril->lod[lod].slices + i, lod, &norm);
-            glNormal3f(norm.x, norm.y, norm.z);
+            nebNormal3f(norm.x, norm.y, norm.z);
             nebGetTendrilVert(tendril, (j-1)*tendril->lod[lod].slices + i, lod, &vert);
             if (j == 1)
             {
@@ -1427,11 +1552,11 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
                 }
             }
             nebColourAdjust(&vert, &norm, m, minv);
-            glVertex3fv((GLfloat*)&vert);
+            nebVertex3fv((GLfloat*)&vert);
             TENDRILCOLOR(tendril,colAlpha(tendril->colour));
 
             nebGetTendrilNormal(tendril, j*tendril->lod[lod].slices + i, lod, &norm);
-            glNormal3f(norm.x, norm.y, norm.z);
+            nebNormal3f(norm.x, norm.y, norm.z);
             nebGetTendrilVert(tendril, j*tendril->lod[lod].slices + i, lod, &vert);
             if (j == tendril->lod[lod].stacks)
             {
@@ -1442,13 +1567,13 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
                 }
             }
             nebColourAdjust(&vert, &norm, m, minv);
-            glVertex3fv((GLfloat*)&vert);
+            nebVertex3fv((GLfloat*)&vert);
             TENDRILCOLOR(tendril,colAlpha(tendril->colour));
 
             t = (i+1) % tendril->lod[lod].slices;
 
             nebGetTendrilNormal(tendril, j*tendril->lod[lod].slices + t, lod, &norm);
-            glNormal3f(norm.x, norm.y, norm.z);
+            nebNormal3f(norm.x, norm.y, norm.z);
             nebGetTendrilVert(tendril, j*tendril->lod[lod].slices + t, lod, &vert);
             if (j == tendril->lod[lod].stacks)
             {
@@ -1459,12 +1584,12 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
                 }
             }
             nebColourAdjust(&vert, &norm, m, minv);
-            glVertex3fv((GLfloat*)&vert);
+            nebVertex3fv((GLfloat*)&vert);
             TENDRILCOLOR(tendril,colAlpha(tendril->colour));
 
 
             nebGetTendrilNormal(tendril, (j-1)*tendril->lod[lod].slices + i, lod, &norm);
-            glNormal3f(norm.x, norm.y, norm.z);
+            nebNormal3f(norm.x, norm.y, norm.z);
             nebGetTendrilVert(tendril, (j-1)*tendril->lod[lod].slices + i, lod, &vert);
             if (j == 1)
             {
@@ -1475,11 +1600,11 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
                 }
             }
             nebColourAdjust(&vert, &norm, m, minv);
-            glVertex3fv((GLfloat*)&vert);
+            nebVertex3fv((GLfloat*)&vert);
             TENDRILCOLOR(tendril,colAlpha(tendril->colour));
 
             nebGetTendrilNormal(tendril, j*tendril->lod[lod].slices + t, lod, &norm);
-            glNormal3f(norm.x, norm.y, norm.z);
+            nebNormal3f(norm.x, norm.y, norm.z);
             nebGetTendrilVert(tendril, j*tendril->lod[lod].slices + t, lod, &vert);
             if (j == tendril->lod[lod].stacks)
             {
@@ -1490,11 +1615,11 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
                 }
             }
             nebColourAdjust(&vert, &norm, m, minv);
-            glVertex3fv((GLfloat*)&vert);
+            nebVertex3fv((GLfloat*)&vert);
             TENDRILCOLOR(tendril,colAlpha(tendril->colour));
 
             nebGetTendrilNormal(tendril, (j-1)*tendril->lod[lod].slices + t, lod, &norm);
-            glNormal3f(norm.x, norm.y, norm.z);
+            nebNormal3f(norm.x, norm.y, norm.z);
             nebGetTendrilVert(tendril, (j-1)*tendril->lod[lod].slices + t, lod, &vert);
             if (j == 1)
             {
@@ -1505,11 +1630,11 @@ void nebDrawTendril(nebTendril* tendril, sdword lod)
                 }
             }
             nebColourAdjust(&vert, &norm, m, minv);
-            glVertex3fv((GLfloat*)&vert);
+            nebVertex3fv((GLfloat*)&vert);
             TENDRILCOLOR(tendril,colAlpha(tendril->colour));
         }
     }
-    glEnd();
+    nebEnd();
     alodIncPolys(tendril->lod[lod].stacks * tendril->lod[lod].slices);
 }
 
@@ -2069,6 +2194,9 @@ void nebRenderNebula(nebulae_t* neb)
     if (atOn) glDisable(GL_ALPHA_TEST);
     if (cullOff) glEnable(GL_CULL_FACE);
 
+    nebQueue = rlPartNebBegin() && rlPartBlendNow() == 1;   // (alpha blending: always)
+    nebQN = 0;
+
     TENDRILCOLOR0(TENDRILALPHA);
 
     neb_frame_counter++;
@@ -2125,6 +2253,16 @@ void nebRenderNebula(nebulae_t* neb)
             //render the tendril itself
             nebRenderTendril(tendril, lod);
         }
+    }
+
+    if (nebQueue)
+    {   // all of it in one go; GL's current colour and normal as the old path leaves them
+        nebQueue = FALSE;
+        rlPartTriangles((const real32 (*)[3])nebQPoints, (const ubyte (*)[4])nebQColors, nebQN, 1, FALSE, TRUE);
+        rlPartEnd();
+        NEB_COUNT(XRCOUNT_NEB_TRIS, nebQN / 3);
+        glColor4ub(nebQColor[0], nebQColor[1], nebQColor[2], nebQColor[3]);
+        glNormal3f(nebQNormal[0], nebQNormal[1], nebQNormal[2]);
     }
 
     glDepthMask(GL_TRUE);

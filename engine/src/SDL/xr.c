@@ -2433,6 +2433,11 @@ int xrFrameBegin(void)
                              rlPartBufferCount(), rlPartBufferBytes() / (1024.0 * 1024.0));
                         LOGI("perf new renderer: 3D primitives (lines, circles, points; any pass) %.0f queued, %.0f old path per frame",
                              perfCounts[XRCOUNT_PRIM] / (double)fpsFrames, perfCounts[XRCOUNT_PRIM_OLD] / (double)fpsFrames);
+                        LOGI("perf new renderer: nebulae %.0f triangles queued, %.0f old-path draws; dust clouds %.0f queued, %.0f old-path draws; hyperspace windows %.0f queued, %.0f old path, cut ship meshes %.0f native, %.0f old path per frame",
+                             perfCounts[XRCOUNT_NEB_TRIS] / (double)fpsFrames, perfCounts[XRCOUNT_NEB_OLD] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_CLOUD_TRIS] / (double)fpsFrames, perfCounts[XRCOUNT_CLOUD_OLD] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_HS] / (double)fpsFrames, perfCounts[XRCOUNT_HS_OLD] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_HS_CLIP] / (double)fpsFrames, perfCounts[XRCOUNT_HS_CLIP_OLD] / (double)fpsFrames);
                     }
                 }
                 memset(perfTicks, 0, sizeof(perfTicks));

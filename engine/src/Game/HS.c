@@ -8,6 +8,7 @@ Copyright Relic Entertainment, Inc.  All rights reserved.
 
 #include <ctype.h>
 #include <math.h>
+#include <string.h>
 
 #include "AIVar.h"
 #include "Damage.h"
@@ -22,9 +23,16 @@ Copyright Relic Entertainment, Inc.  All rights reserved.
 #include "Particle.h"
 #include "prim3d.h"
 #include "render.h"
+#include "rlpart.h"
 #include "SaveGame.h"
 #include "SinglePlayer.h"
 #include "UnivUpdate.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#define HS_COUNT(what)  xrPerfCount(what, 1)
+#else
+#define HS_COUNT(what)
+#endif
 
 //scalar that determines distance out of bbox the window will travel from / to
 #define HS_DIST   1.08f
@@ -423,6 +431,51 @@ void hsRectangle(vector* origin, real32 rightlength, real32 uplength, ubyte alph
     ubyte red = colRed(c);
     ubyte green = colGreen(c);
     ubyte blue = colBlue(c);
+    sdword blend;
+
+    if (rlPartNebBegin() && (blend = rlPartBlendNow()) >= 0)
+    {   // render layer (3B stage D): the same rectangle and outline into the particle queue
+        static const sdword strip[6] = { 0, 1, 2, 2, 1, 3 };     // the triangle strip's triangles
+        real32 points[8][3];
+        ubyte colors[8][4];
+        GLboolean depthMask = GL_TRUE;
+        sdword i;
+
+        for (i = 0; i < 6; i++)
+        {
+            memcpy(points[i], &v[strip[i] * 3], sizeof(points[i]));
+            colors[i][0] = red;
+            colors[i][1] = green;
+            colors[i][2] = blue;
+            colors[i][3] = alpha;
+        }
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+        rlPartTriangles((const real32 (*)[3])points, (const ubyte (*)[4])colors, 6, blend, depthMask,
+                        glIsEnabled(GL_CULL_FACE));
+        if (outline)
+        {   // the line loop as four lines
+            for (i = 0; i < 8; i++)
+            {
+                sdword k = ((i + 1) / 2) % 4;     // 0 1, 1 2, 2 3, 3 0
+                memcpy(points[i], &v2[k * 3], sizeof(points[i]));
+                colors[i][0] = (ubyte)(red + 40);
+                colors[i][1] = (ubyte)(green + 40);
+                colors[i][2] = blue;
+                colors[i][3] = alpha;
+            }
+            rlPartLines((const real32 (*)[3])points, (const ubyte (*)[4])colors, 8, blend, 2.0f);
+            glLineWidth(1.0f);
+            glColor4ub((ubyte)(red + 40), (ubyte)(green + 40), blue, alpha);
+        }
+        else
+        {
+            glColor4ub(red, green, blue, alpha);
+        }
+        rlPartEnd();
+        HS_COUNT(XRCOUNT_HS);
+        return;
+    }
+    HS_COUNT(XRCOUNT_HS_OLD);
 
     glEnableClientState(GL_VERTEX_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, v);
@@ -484,6 +537,20 @@ void hsLine(vector* origin, real32 rightlength, real32 uplength, ubyte alpha, co
 
     hsDesat(&red, &green, &blue, c, 0.70f);
     glColor4ub(red, green, blue, alpha);
+
+    {
+        sdword blend;
+        if (rlPartNebBegin() && (blend = rlPartBlendNow()) >= 0)
+        {   // render layer (3B stage D): the same line into the particle queue
+            ubyte colors[2][4] = { { red, green, blue, alpha }, { red, green, blue, alpha } };
+            rlPartLines((const real32 (*)[3])v, (const ubyte (*)[4])colors, 2, blend, uplength);
+            glLineWidth(1.0f);
+            rlPartEnd();
+            HS_COUNT(XRCOUNT_HS);
+            return;
+        }
+        HS_COUNT(XRCOUNT_HS_OLD);
+    }
 
     glLineWidth(uplength);
     glEnableClientState(GL_VERTEX_ARRAY);
