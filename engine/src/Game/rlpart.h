@@ -20,10 +20,13 @@ bool32 rlPartBegin(void);
 // (partBindAlternate), 2 with the texture itself.
 void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32 uv[4][2],
                 const real32 color[4], const real32 bias[3], sdword biasMode, sdword blendMode);
-// An untextured sprite (partCircleSolid3: a triangle fan, nSlices around plus the closing
-// point at the top), centre in eye space, in the plane facing the eye; colour, blendMode
-// as rlPartQuad; drawn with the alpha test on now.
-void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real32 color[4], sdword blendMode);
+// A sprite of an untextured system (partCircleSolid3: a triangle fan, nSlices around plus
+// the closing point at the top), centre in eye space, in the plane facing the eye; colour,
+// blendMode as rlPartQuad; drawn with the alpha test on now. uv NULL: untextured; else
+// with the texture bound now, sampled at this one coordinate for every vertex (with
+// texturing left on, the old fan samples it at the current texture coordinate).
+void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real32 color[4], sdword blendMode,
+               const real32 *uv);
 // Lines (GL_LINES pairs: n points, n even) in the current model-view's space, colour per
 // point, blendMode as for sprites; drawn with the depth writing and alpha test on now.
 void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
@@ -33,6 +36,19 @@ void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, 
 // alpha test on now (near ships' ribbon trails, Trails.c).
 void rlPartTriangles(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
                      bool32 depthMask, bool32 cull);
+// Blending on now as the queue's blendMode (0 off, 1 alpha, 2 additive: the two blend
+// functions rndAdditiveBlends sets), or -1 if it is another one.
+sdword rlPartBlendNow(void);
+// Capital ships' engine glows (trailDrawCapitalGlow). It sets rlPartSpecCapture around its
+// meshRender; meshSpecObjectRender (Mesh.c) then queues the triangles with their
+// CPU-computed specular colours through rlPartTriangles, if rlPartBegin and the GL state
+// allow, else draws them the old way.
+extern bool32 rlPartSpecCapture;
+// Points (point systems: GL_POINTS, square, size in pixels), in the current model-view's
+// space, colour per point, blendMode as for sprites; drawn with the depth writing and
+// alpha test on now.
+void rlPartPoints(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
+                  real32 pointSize);
 // Mesh particles (partRenderMeshSystem). It sets rlPartMeshCapture, after
 // rlPartMeshBegin returned TRUE, around its mesh draws; meshObjectRender and
 // meshMorphedObjectRender then hand each material run to the queue: rlPartMeshRunState
@@ -60,5 +76,8 @@ void rlPartEnd(void);
 void rlPartDefer(bool32 on);
 void rlPartFlush(void);
 bool32 rlPartPending(void);   // anything queued
+// vertex buffers the queue's flushes go through (rlpart.c), for the perf log
+sdword rlPartBufferCount(void);
+double rlPartBufferBytes(void);
 
 #endif

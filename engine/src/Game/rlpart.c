@@ -3,8 +3,8 @@
     Purpose : Render layer (3B stage C) particles and trails. The old paths draw each
               billboard sprite, mesh particle and trail on its own through gl4es: one
               driver draw each. Here the game hands over sprites (corners in eye space),
-              mesh particles' triangles and lines (transformed to eye space here) and
-              they are queued; what shares a
+              mesh particles', trails' and capital ships' engine glows' triangles, lines
+              and points (transformed to eye space here) and they are queued; what shares a
               texture, alpha test, primitive, line width and depth writing becomes one
               native draw, both eyes at once (rlayer.h).
 
@@ -75,9 +75,11 @@ static const char rlpVertexShader[] =
     "varying vec3 vBias;\n"
     "varying vec3 vMode;\n"
     "varying vec2 vTexCoord;\n"
+    "uniform float uPointSize;\n"      // GL_POINTS runs: the old glPointSize (square points)
     RL_NATIVE_STEREO_GLSL
     "void main()\n"
     "{\n"
+    "    gl_PointSize = uPointSize;\n"
     "    vColor = aColor;\n"
     "    vBias = aBias.rgb;\n"
     "    vMode = aMode.xyz;\n"
@@ -131,8 +133,29 @@ static const char rlpFragmentShader[] =
 static GLuint rlpProgram;
 static int rlpProgramFailed;
 static rlNativeStereoUniforms rlpStereo;
-static GLint rlpUTexture, rlpUAlphaTest, rlpUTint;
-static GLuint rlpBuffer, rlpVao;
+static GLint rlpUTexture, rlpUAlphaTest, rlpUTint, rlpUPointSize;
+/*-----------------------------------------------------------------------------
+    Vertex buffers. Each flush uploads the queue into a buffer of its own that the GPU is
+    done with: reused only RLP_REUSE_FRAMES frames later. Re-specifying one buffer at each
+    flush (glBufferData, the driver orphans its storage) costs about 0.1 ms a flush on
+    Quest 3 (kernel time), which added up to 3 ms a frame with ~60 flushes; writing into
+    an idle buffer (glBufferSubData) doesn't. The buffers come in sizes 4 KB << class; each
+    class is a ring ordered by last use, grown when its oldest buffer is still too recent,
+    so it holds about RLP_REUSE_FRAMES frames' worth of flushes of that size.
+-----------------------------------------------------------------------------*/
+#define RLP_REUSE_FRAMES    3
+#define RLP_CLASSES         16
+#define RLP_CLASS_BYTES(c)  ((GLsizeiptr)4096 << (c))
+
+typedef struct
+{
+    GLuint buffer, vao;
+    udword frame;                   // rndFrameCount when last used
+}
+rlpSlot;
+
+static rlpSlot *rlpSlots[RLP_CLASSES];
+static sdword rlpNSlots[RLP_CLASSES], rlpSlotAlloc[RLP_CLASSES], rlpNextSlot[RLP_CLASSES];
 static int rlpGeneration = -1;
 static int rlpSwitch = 1;           // HW_RL_PART=0 (debug.hw.rlpart): old paths
 static GLfloat rlpTint;             // HW_RL_TINT=1
@@ -155,8 +178,8 @@ typedef struct
     GLint texture;                  // 0: untextured
     GLint alphaFunc;                // 0 off, 1 GL_GREATER, 2 GL_GEQUAL
     GLfloat alphaRef;
-    GLenum primitive;               // GL_TRIANGLES or GL_LINES
-    GLfloat lineWidth;
+    GLenum primitive;               // GL_TRIANGLES, GL_LINES or GL_POINTS
+    GLfloat size;                   // line width, point size
     GLint depthMask;
     GLint cull;                     // back faces culled (mesh particles; sprites and lines never)
 }
@@ -191,7 +214,10 @@ static bool32 rlpReady(void)
         rlpGeneration = rlGeneration();
         rlpProgram = 0;
         rlpProgramFailed = 0;
-        rlpBuffer = rlpVao = 0;
+        for (int c = 0; c < RLP_CLASSES; c++)
+        {   // (the GL objects went with the old context)
+            rlpNSlots[c] = rlpNextSlot[c] = 0;
+        }
         rlpNVertices = rlpNRuns = 0;
         rlpSwitch = on == NULL || atoi(on) != 0;
         rlpTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
@@ -236,6 +262,7 @@ static bool32 rlpReady(void)
         rlpUTexture = rlNativeUniform(rlpProgram, "uTexture");
         rlpUAlphaTest = rlNativeUniform(rlpProgram, "uAlphaTest");
         rlpUTint = rlNativeUniform(rlpProgram, "uTint");
+        rlpUPointSize = rlNativeUniform(rlpProgram, "uPointSize");
     }
     return TRUE;
 }
@@ -277,7 +304,7 @@ static GLubyte rlpByte(real32 c)
 }
 
 // the GL state now: texture, alpha test, depth writes
-static void rlpStateNow(rlpState *s_, bool32 textured, GLenum primitive, GLfloat lineWidth)
+static void rlpStateNow(rlpState *s_, bool32 textured, GLenum primitive, GLfloat size)
 {
     rlpState s;
     GLboolean depthMask = GL_TRUE;
@@ -299,7 +326,7 @@ static void rlpStateNow(rlpState *s_, bool32 textured, GLenum primitive, GLfloat
         }
     }
     s.primitive = primitive;
-    s.lineWidth = primitive == GL_LINES ? lineWidth : 0.0f;
+    s.size = primitive == GL_TRIANGLES ? 0.0f : size;
     glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
     s.depthMask = depthMask ? 1 : 0;
     *s_ = s;
@@ -344,10 +371,10 @@ static rlpVertex *rlpAddState(sdword n, const rlpState *state)
 }
 
 // room for n more vertices in a run with the GL state now
-static rlpVertex *rlpAdd(sdword n, bool32 textured, GLenum primitive, GLfloat lineWidth)
+static rlpVertex *rlpAdd(sdword n, bool32 textured, GLenum primitive, GLfloat size)
 {
     rlpState s;
-    rlpStateNow(&s, textured, primitive, lineWidth);
+    rlpStateNow(&s, textured, primitive, size);
     return rlpAddState(n, &s);
 }
 
@@ -388,7 +415,8 @@ void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32
 #endif
 }
 
-void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real32 color[4], sdword blendMode)
+void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real32 color[4], sdword blendMode,
+               const real32 *uv)
 {
     real32 ring[65][2];
     rlpVertex *v, proto;
@@ -415,9 +443,14 @@ void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real
     proto.b = rlpByte(color[2]);
     proto.a = rlpByte(color[3]);
     proto.blend = (GLubyte)blendMode;
-    proto.untextured = 1;
+    proto.untextured = uv == NULL ? 1 : 0;
+    if (uv != NULL)
+    {
+        proto.u = uv[0];
+        proto.v = uv[1];
+    }
 
-    v = rlpAdd(3 * nSlices, FALSE, GL_TRIANGLES, 0.0f);
+    v = rlpAdd(3 * nSlices, uv != NULL, GL_TRIANGLES, 0.0f);
     for (i = 0; i < nSlices; i++)
     {   // the fan's triangles: centre, point i, point i + 1
         for (k = 0; k < 3; k++, v++)
@@ -465,6 +498,57 @@ void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, 
 #endif
 }
 
+void rlPartPoints(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
+                  real32 pointSize)
+{
+    GLfloat m[16];
+    rlpVertex *v;
+    sdword i;
+
+    if (n <= 0)
+    {
+        return;
+    }
+    glGetFloatv(GL_MODELVIEW_MATRIX, m);
+    v = rlpAdd(n, FALSE, GL_POINTS, pointSize);
+    for (i = 0; i < n; i++, v++)
+    {
+        const real32 *p = points[i];
+        memset(v, 0, sizeof(*v));
+        v->x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+        v->y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+        v->z = m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14];
+        v->r = colors[i][0];
+        v->g = colors[i][1];
+        v->b = colors[i][2];
+        v->a = colors[i][3];
+        v->blend = (GLubyte)blendMode;
+        v->untextured = 1;
+    }
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_PART_POINTS, n);
+#endif
+}
+
+sdword rlPartBlendNow(void)
+{
+    GLint src = GL_ONE, dst = GL_ZERO;
+
+    if (!glIsEnabled(GL_BLEND))
+    {
+        return 0;
+    }
+    glGetIntegerv(GL_BLEND_SRC, &src);
+    glGetIntegerv(GL_BLEND_DST, &dst);
+    if (src != GL_SRC_ALPHA || (dst != GL_ONE && dst != GL_ONE_MINUS_SRC_ALPHA))
+    {
+        return -1;
+    }
+    return dst == GL_ONE ? 2 : 1;
+}
+
+bool32 rlPartSpecCapture;
+
 void rlPartTriangles(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
                      bool32 depthMask, bool32 cull)
 {
@@ -497,9 +581,6 @@ void rlPartTriangles(const real32 (*points)[3], const ubyte (*colors)[4], sdword
         v->blend = (GLubyte)blendMode;
         v->untextured = 1;
     }
-#ifdef HW_ENABLE_XR
-    xrPerfCount(XRCOUNT_PART_TRAIL_TRIS, n / 3);
-#endif
 }
 
 /*-----------------------------------------------------------------------------
@@ -521,9 +602,9 @@ bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords)
 {
     extern udword rndTextureEnviron;
     rlpState s;
-    GLint src = GL_ONE, dst = GL_ZERO;
     GLfloat c[4];
     bool32 textured;
+    sdword blend;
 
     if (glIsEnabled(GL_LIGHTING) || glIsEnabled(GL_FOG))
     {
@@ -534,17 +615,12 @@ bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords)
     {   // no texture coordinates per vertex (the current one for all), other environments
         return FALSE;
     }
-    run->blend = 0;
-    if (glIsEnabled(GL_BLEND))
+    blend = rlPartBlendNow();
+    if (blend < 0)
     {
-        glGetIntegerv(GL_BLEND_SRC, &src);
-        glGetIntegerv(GL_BLEND_DST, &dst);
-        if (src != GL_SRC_ALPHA || (dst != GL_ONE && dst != GL_ONE_MINUS_SRC_ALPHA))
-        {
-            return FALSE;
-        }
-        run->blend = dst == GL_ONE ? 2 : 1;
+        return FALSE;
     }
+    run->blend = (ubyte)blend;
     rlpStateNow(&s, textured, GL_TRIANGLES, 0.0f);
     s.cull = glIsEnabled(GL_CULL_FACE) ? 1 : 0;
     run->texture = s.texture;
@@ -630,6 +706,80 @@ void rlPartDefer(bool32 on)
     rlpDeferred = on ? 1 : 0;
 }
 
+sdword rlPartBufferCount(void)
+{
+    sdword c, n = 0;
+    for (c = 0; c < RLP_CLASSES; c++)
+    {
+        n += rlpNSlots[c];
+    }
+    return n;
+}
+
+double rlPartBufferBytes(void)
+{
+    sdword c;
+    double bytes = 0.0;
+    for (c = 0; c < RLP_CLASSES; c++)
+    {   // (the largest class's are sized to fit: counted at the class size)
+        bytes += (double)rlpNSlots[c] * (double)RLP_CLASS_BYTES(c);
+    }
+    return bytes;
+}
+
+// binds a buffer (and its vertex array) the GPU is done with and uploads the queue into it
+static void rlpUpload(void)
+{
+    GLsizeiptr bytes = (GLsizeiptr)rlpNVertices * sizeof(rlpVertex);
+    rlpSlot *slot;
+    sdword c = 0, k;
+
+    while (c < RLP_CLASSES - 1 && RLP_CLASS_BYTES(c) < bytes)
+    {
+        c++;
+    }
+    k = rlpNextSlot[c];
+    if (rlpNSlots[c] == 0 || rndFrameCount - rlpSlots[c][k].frame < RLP_REUSE_FRAMES)
+    {   // the oldest is still in use (or there's none): a new one, before it in the ring
+        int i;
+        if (rlpNSlots[c] == rlpSlotAlloc[c])
+        {
+            rlpSlotAlloc[c] = rlpSlotAlloc[c] ? rlpSlotAlloc[c] * 2 : 8;
+            rlpSlots[c] = realloc(rlpSlots[c], (size_t)rlpSlotAlloc[c] * sizeof(rlpSlot));
+        }
+        memmove(&rlpSlots[c][k + 1], &rlpSlots[c][k], (size_t)(rlpNSlots[c] - k) * sizeof(rlpSlot));
+        rlpNSlots[c]++;
+        slot = &rlpSlots[c][k];
+        rlN.GenBuffers(1, &slot->buffer);
+        rlN.GenVertexArrays(1, &slot->vao);
+        rlN.BindVertexArray(slot->vao);
+        rlN.BindBuffer(GL_ARRAY_BUFFER, slot->buffer);
+        rlN.BufferData(GL_ARRAY_BUFFER, c < RLP_CLASSES - 1 ? RLP_CLASS_BYTES(c) : bytes, NULL, GL_STREAM_DRAW);
+        rlN.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, x));
+        rlN.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, u));
+        rlN.VertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, r));
+        rlN.VertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, br));
+        rlN.VertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, blend));
+        for (i = 0; i < 5; i++)
+        {
+            rlN.EnableVertexAttribArray((GLuint)i);
+        }
+    }
+    else
+    {
+        slot = &rlpSlots[c][k];
+        rlN.BindVertexArray(slot->vao);
+        rlN.BindBuffer(GL_ARRAY_BUFFER, slot->buffer);
+        if (c == RLP_CLASSES - 1)
+        {   // (the largest class: sized to fit)
+            rlN.BufferData(GL_ARRAY_BUFFER, bytes, NULL, GL_STREAM_DRAW);
+        }
+    }
+    slot->frame = rndFrameCount;
+    rlpNextSlot[c] = (k + 1) % rlpNSlots[c];
+    rlN.BufferSubData(GL_ARRAY_BUFFER, 0, bytes, rlpVertices);
+}
+
 void rlPartFlush(void)
 {
     static const GLfloat identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
@@ -637,7 +787,7 @@ void rlPartFlush(void)
     GLint arrayBuffer = 0, unit = -1, texture = -1, depthMask = -1, cull = 0;
     GLint textureWas = 0, blendSrc = GL_ONE, blendDst = GL_ZERO;
     GLboolean blendWas, cullWas, depthTestWas, depthMaskWas = GL_TRUE;
-    GLfloat lineWidthWas = 1.0f, lineWidth = -1.0f;
+    GLfloat lineWidthWas = 1.0f, lineWidth = -1.0f, pointSize = -1.0f;
     sdword textureEnabledWas;
     sdword i;
 #ifdef HW_ENABLE_XR
@@ -674,28 +824,7 @@ void rlPartFlush(void)
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
     rlN.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
-    if (rlpVao == 0)
-    {
-        rlN.GenBuffers(1, &rlpBuffer);
-        rlN.GenVertexArrays(1, &rlpVao);
-        rlN.BindVertexArray(rlpVao);
-        rlN.BindBuffer(GL_ARRAY_BUFFER, rlpBuffer);
-        rlN.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, x));
-        rlN.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, u));
-        rlN.VertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, r));
-        rlN.VertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, br));
-        rlN.VertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, blend));
-        for (i = 0; i < 5; i++)
-        {
-            rlN.EnableVertexAttribArray((GLuint)i);
-        }
-    }
-    else
-    {
-        rlN.BindVertexArray(rlpVao);
-        rlN.BindBuffer(GL_ARRAY_BUFFER, rlpBuffer);
-    }
-    rlN.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)rlpNVertices * sizeof(rlpVertex), rlpVertices, GL_STREAM_DRAW);
+    rlpUpload();
     rlN.UseProgram(rlpProgram);
     rlNativeStereoBegin(&ns, identity, rlpProjection, &rlpStereo);
     rlN.Uniform1f(rlpUTint, rlpTint);
@@ -729,10 +858,15 @@ void rlPartFlush(void)
             depthMask = s->depthMask;
             glDepthMask(depthMask ? GL_TRUE : GL_FALSE);
         }
-        if (s->primitive == GL_LINES && s->lineWidth != lineWidth)
+        if (s->primitive == GL_LINES && s->size != lineWidth)
         {
-            lineWidth = s->lineWidth;
+            lineWidth = s->size;
             glLineWidth(lineWidth);
+        }
+        if (s->primitive == GL_POINTS && s->size != pointSize)
+        {
+            pointSize = s->size;
+            rlN.Uniform1f(rlpUPointSize, pointSize);
         }
         alphaTest[0] = (GLfloat)s->alphaFunc;
         alphaTest[1] = s->alphaRef;

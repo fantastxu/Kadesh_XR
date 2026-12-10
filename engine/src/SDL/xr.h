@@ -55,6 +55,8 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_PART_OLD,                                   // billboards drawn the old way
        XRCOUNT_PART_MESH_TRIS, XRCOUNT_PART_MESH_OLD,      // mesh particles: triangles queued, objects drawn the old way
        XRCOUNT_PART_TRAIL_TRIS,                            // near ships' ribbon trails: triangles queued
+       XRCOUNT_PART_GLOW_TRIS, XRCOUNT_PART_GLOW_OLD,      // capital ships' engine glows: triangles queued, objects drawn the old way
+       XRCOUNT_PART_POINTS, XRCOUNT_PART_POINT_OLD,        // point systems: points queued, drawn the old way
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

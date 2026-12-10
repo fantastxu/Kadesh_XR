@@ -775,9 +775,11 @@ static void partBillboardBatched(particle *p, vector pos, bool32 isWorldspace, t
     Description : one untextured sprite of partRenderBillSystem (partCircleSolid3, of
                   radius p->scale) for the render layer (rlpart.c)
     Inputs      : additive - the additive blending state now
+                  uv - NULL, or with texturing left on the current texture coordinate
+                       (the old fan samples the bound texture there)
 ----------------------------------------------------------------------------*/
 static void partFanBatched(particle *p, vector pos, bool32 isWorldspace, udword slices,
-                           bool32 additive)
+                           bool32 additive, const real32 *uv)
 {
     hvector world, eye;
     real32 centre[3], colour[4];
@@ -803,7 +805,7 @@ static void partFanBatched(particle *p, vector pos, bool32 isWorldspace, udword 
         colour[k] = (real32)colRealToUbyte(p->icolor[k]) / 255.0f;
     }
     // blending on unless the particle's alpha is 1, with the blend function on now
-    rlPartFan(centre, p->scale, (sdword)slices, colour, p->icolor[3] == 1.0f ? 0 : additive ? 2 : 1);
+    rlPartFan(centre, p->scale, (sdword)slices, colour, p->icolor[3] == 1.0f ? 0 : additive ? 2 : 1, uv);
 }
 
 /*-----------------------------------------------------------------------------
@@ -840,6 +842,8 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
     sdword blended;
     bool32 batched = FALSE, additive;
     trhandle filtered = TR_Invalid;
+    GLfloat fanUV[4];
+    const real32 *fanTexCoord = NULL;
 
     slices = bpart->slices;
     partMat = bpart->partMat;
@@ -872,9 +876,15 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
         }
 */
     }
-    else if (!glIsEnabled(GL_TEXTURE_2D))
-    {   // untextured sprites (partCircleSolid3). With texturing left on, the old fans would
-        // sample whatever texture is bound: those stay on the old path.
+    else
+    {   // untextured sprites (partCircleSolid3). With texturing left on, the old fans sample
+        // the bound texture at the current texture coordinate (they give none of their own):
+        // so do the queued ones.
+        if (glIsEnabled(GL_TEXTURE_2D))
+        {
+            glGetFloatv(GL_CURRENT_TEXTURE_COORDS, fanUV);
+            fanTexCoord = fanUV;
+        }
         batched = rlPartBegin();
     }
 
@@ -900,7 +910,7 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
         {
             if (currentTex == TR_Invalid)
             {
-                partFanBatched(p, pos, isWorldspace, slices, additive);
+                partFanBatched(p, pos, isWorldspace, slices, additive, fanTexCoord);
             }
             else
             {
@@ -1847,6 +1857,9 @@ udword partRenderPointSystem(udword n, particle *p, udword flags)
 {
     udword i, hits;
     bool32 alpha = FALSE;
+    bool32 batched;
+    sdword blend = 0;
+    real32 lastSize = -1.0f;
 
     bool32 texEnabled, lightEnabled;
 
@@ -1866,6 +1879,12 @@ udword partRenderPointSystem(udword n, particle *p, udword flags)
             rndAdditiveBlends(FALSE);
         }
     }
+    batched = rlPartBegin();
+    if (batched)
+    {
+        blend = rlPartBlendNow();
+        batched = blend >= 0;
+    }
 
     for (i = hits = 0; i < n; i++, p++)
     {
@@ -1875,6 +1894,23 @@ udword partRenderPointSystem(udword n, particle *p, udword flags)
             hits++;
         if (p->waitspan > 0.0f)
             continue;
+
+        if (batched)
+        {   // render layer (rlpart.c): the same point, queued (lighting is off: no illum)
+            ubyte colour[4];
+            sdword k;
+            lastSize = (p->scale <= 3.0f) ? p->scale : 3.0f;
+            for (k = 0; k < 4; k++)
+            {
+                real32 c = (k < 3 || alpha) ? p->icolor[k] : 1.0f;
+                colour[k] = (ubyte)(c <= 0.0f ? 0 : c >= 1.0f ? 255 : (sdword)(c * 255.0f + 0.5f));
+            }
+            rlPartPoints((const real32 (*)[3])&p->position, (const ubyte (*)[4])colour, 1, blend, lastSize);
+            continue;
+        }
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_PART_POINT_OLD, 1);
+#endif
 
         handleIllum(p);
 
@@ -1886,6 +1922,14 @@ udword partRenderPointSystem(udword n, particle *p, udword flags)
             glColor3f(p->icolor[0], p->icolor[1], p->icolor[2]);
         glVertex3f(p->position.x, p->position.y, p->position.z);
         glEnd();
+    }
+    if (batched)
+    {
+        rlPartEnd();
+        if (lastSize >= 0.0f)
+        {   // where the old path leaves it
+            glPointSize(lastSize);
+        }
     }
 
     if (alpha)

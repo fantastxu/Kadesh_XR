@@ -473,7 +473,7 @@ int rlNativeAvailable(void)
     *(void **)&table.field = dlsym(lib, "gl" #field); \
     if (table.field == NULL) { printf("rl: native: missing gl%s\n", #field); ok = 0; }
     RL_NLOAD(rlN, UseProgram) RL_NLOAD(rlN, GenBuffers) RL_NLOAD(rlN, DeleteBuffers)
-    RL_NLOAD(rlN, BindBuffer) RL_NLOAD(rlN, BufferData) RL_NLOAD(rlN, GenVertexArrays)
+    RL_NLOAD(rlN, BindBuffer) RL_NLOAD(rlN, BufferData) RL_NLOAD(rlN, BufferSubData) RL_NLOAD(rlN, GenVertexArrays)
     RL_NLOAD(rlN, DeleteVertexArrays) RL_NLOAD(rlN, BindVertexArray)
     RL_NLOAD(rlN, VertexAttribPointer) RL_NLOAD(rlN, EnableVertexAttribArray)
     RL_NLOAD(rlN, VertexAttribDivisor)

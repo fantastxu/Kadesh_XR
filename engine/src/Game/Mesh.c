@@ -1554,6 +1554,24 @@ void meshAlmostCurrentMaterial(materialentry* material, sdword iColorScheme)
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
+static void meshSpecColourGet(normalentry* normal, vertexentry* vertex, real32* m, real32* minv, ubyte* colour)
+{
+    vector vert;
+    vector norm;
+
+    norm.x = normal->x;
+    norm.y = normal->y;
+    norm.z = normal->z;
+    vert.x = vertex->x;
+    vert.y = vertex->y;
+    vert.z = vertex->z;
+    colour[0] = specColour[0];
+    colour[1] = specColour[1];
+    colour[2] = specColour[2];
+    colour[3] = specColour[3];
+    shSpecularColour(specIndex, 0, &vert, &norm, colour, m, minv);
+}
+
 void meshSpecColour(normalentry* normal, vertexentry* vertex, real32* m, real32* minv)
 {
     vector vert;
@@ -2233,6 +2251,75 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : meshSpecQueue
+    Description : meshSpecObjectRender on the render layer (rlPartSpecCapture, set by
+                  trailDrawCapitalGlow): the same triangles with the same CPU-computed
+                  colours, queued (rlPartTriangles) instead of drawn one object at a time
+                  through gl4es.
+    Inputs      : as meshSpecObjectRender; modelview and its inverse
+    Outputs     :
+    Return      : FALSE if the GL state isn't one the queue draws (texturing, fog, other
+                  blendings, materials set through GL): the caller draws the old way.
+----------------------------------------------------------------------------*/
+static bool32 meshSpecQueue(polygonobject *object, materialentry *materials, sdword iColorScheme,
+                            real32 *modelview, real32 *modelviewInv)
+{
+    static real32 (*points)[3];
+    static ubyte (*colours)[4];
+    static sdword nAlloc;
+    vertexentry *vertexList = object->pVertexList;
+    normalentry *normalList = object->pNormalList;
+    polyentry *polygon = object->pPolygonList;
+    sdword currentMaterial = -1, iPoly, n = 0, k;
+    sdword blend;
+    GLboolean depthMask = GL_TRUE;
+
+    if (meshCurrentMaterial != meshAlmostCurrentMaterial || glIsEnabled(GL_TEXTURE_2D))
+    {
+        return FALSE;
+    }
+    blend = rlPartBlendNow();
+    if (blend < 0 || !rlPartBegin())
+    {
+        return FALSE;
+    }
+    if (object->nPolygons * 3 > nAlloc)
+    {
+        nAlloc = object->nPolygons * 3;
+        points = realloc(points, (size_t)nAlloc * sizeof(*points));
+        colours = realloc(colours, (size_t)nAlloc * sizeof(*colours));
+    }
+    for (iPoly = 0; iPoly < object->nPolygons; iPoly++, polygon++)
+    {
+        const uword iV[3] = { polygon->iV0, polygon->iV1, polygon->iV2 };
+        if (polygon->iMaterial != currentMaterial)
+        {   // (meshAlmostCurrentMaterial: sets meshPolyMode only)
+            currentMaterial = polygon->iMaterial;
+            meshCurrentMaterial(&materials[currentMaterial], iColorScheme);
+        }
+        for (k = 0; k < 3; k++, n++)
+        {
+            vertexentry *vertex = &vertexList[iV[k]];
+            normalentry *normal = (meshPolyMode == MPM_Smooth || meshPolyMode == MPM_SmoothTexture)
+                                ? &normalList[vertex->iVertexNormal]
+                                : &normalList[polygon->iFaceNormal];
+            meshSpecColourGet(normal, vertex, modelview, modelviewInv, colours[n]);
+            points[n][0] = vertex->x;
+            points[n][1] = vertex->y;
+            points[n][2] = vertex->z;
+        }
+    }
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    rlPartTriangles((const real32 (*)[3])points, (const ubyte (*)[4])colours, n, blend,
+                    depthMask ? TRUE : FALSE, glIsEnabled(GL_CULL_FACE) ? TRUE : FALSE);
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_PART_GLOW_TRIS, n / 3);
+#endif
+    rlPartEnd();
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : meshSpecObjectRender
     Description : renders a mesh with specular-only shading.  to be used with renderers
                   that don't support specular modes in their internal pipeline (ie. !rGL)
@@ -2260,6 +2347,19 @@ void meshSpecObjectRender(polygonobject *object, materialentry *materials, sdwor
     glShadeModel(mode);
 
     alodIncPolys(object->nPolygons);
+
+    if (rlPartSpecCapture && meshSpecQueue(object, materials, iColorScheme, modelview, modelviewInv))
+    {   // queued on the render layer (rlpart.c); the state as the old path leaves it
+        glLightModelf(GL_LIGHT_MODEL_TWO_SIDE, GL_FALSE);
+        rndLightingEnable(lightOn);
+        return;
+    }
+#ifdef HW_ENABLE_XR
+    if (rlPartSpecCapture)
+    {
+        xrPerfCount(XRCOUNT_PART_GLOW_OLD, 1);
+    }
+#endif
 
     vertexList = object->pVertexList;                       //get base of vertex list
     normalList = object->pNormalList;                       //get base of normal list

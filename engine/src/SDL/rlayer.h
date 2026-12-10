@@ -113,6 +113,7 @@ typedef struct
     void (*DeleteBuffers)(GLsizei, const GLuint *);
     void (*BindBuffer)(GLenum, GLuint);
     void (*BufferData)(GLenum, GLsizeiptr, const void *, GLenum);
+    void (*BufferSubData)(GLenum, GLintptr, GLsizeiptr, const void *);
     void (*GenVertexArrays)(GLsizei, GLuint *);
     void (*DeleteVertexArrays)(GLsizei, const GLuint *);
     void (*BindVertexArray)(GLuint);

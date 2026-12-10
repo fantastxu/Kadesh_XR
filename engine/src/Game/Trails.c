@@ -33,6 +33,9 @@
 #include "Teams.h"
 #include "Universe.h"
 #include "rlpart.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #include <string.h>
 
@@ -973,6 +976,10 @@ void trailDrawCapitalGlow(shiptrail* trail, sdword LOD)
 
     glShadeModel(GL_SMOOTH);
 
+    // render layer (rlpart.c): meshSpecObjectRender queues the glow's triangles with their
+    // CPU-computed colours instead of drawing them through gl4es
+    rlPartSpecCapture = usingShader;
+
     if (shipstaticinfo->shiprace == P1 &&
         shipstaticinfo->shipclass == CLASS_Mothership)
     {
@@ -1072,6 +1079,7 @@ void trailDrawCapitalGlow(shiptrail* trail, sdword LOD)
         }
     }
 
+    rlPartSpecCapture = FALSE;
     glDisable(GL_NORMALIZE);
     g_NoMatSwitch = FALSE;
 
@@ -2283,6 +2291,9 @@ void trailDraw(vector *current, shiptrail *trail, sdword LOD, sdword teamIndex)
                                     trailQFlat.n, blend, FALSE, FALSE);
                     rlPartTriangles((const real32 (*)[3])trailQCulled.p, (const ubyte (*)[4])trailQCulled.c,
                                     trailQCulled.n, blend, FALSE, TRUE);
+#ifdef HW_ENABLE_XR
+                    xrPerfCount(XRCOUNT_PART_TRAIL_TRIS, (trailQFlat.n + trailQCulled.n) / 3);
+#endif
                     rlPartEnd();
                     trailQOn = FALSE;
                 }
