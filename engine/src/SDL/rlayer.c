@@ -46,6 +46,7 @@ void rlDisableVertexAttribArray(GLuint index) {}
 void rlCurrentMatrices(GLfloat modelview[16], GLfloat projection[16]) {}
 void rlMatMul(const GLfloat *a, const GLfloat *b, GLfloat *out) {}
 void rlStereoBegin(rlStereo *st, const GLfloat mv[16], const GLfloat p[16]) {}
+void rlStereoRightOverride(const GLfloat *right) {}
 void rlStereoDrawArrays(rlStereo *st, GLint uMVP, GLenum mode, GLint first, GLsizei count) {}
 void rlStereoEnd(rlStereo *st) {}
 
@@ -371,6 +372,13 @@ void rlMatMul(const GLfloat *a, const GLfloat *b, GLfloat *out)
 /*-----------------------------------------------------------------------------
     Stereo
 -----------------------------------------------------------------------------*/
+static const GLfloat *rlStereoRight;
+
+void rlStereoRightOverride(const GLfloat *right)
+{
+    rlStereoRight = right;
+}
+
 void rlStereoBegin(rlStereo *st, const GLfloat modelview[16], const GLfloat projection[16])
 {
     st->twoEyes = 0;
@@ -381,6 +389,10 @@ void rlStereoBegin(rlStereo *st, const GLfloat modelview[16], const GLfloat proj
         sdword offset;
         if (rndXrStereoRight(projection, right, &offset))
         {
+            if (rlStereoRight != NULL)
+            {
+                memcpy(right, rlStereoRight, sizeof(right));
+            }
             st->twoEyes = 1;
             st->offsetX = offset;
             rlMatMul(right, modelview, st->mvp[1]);

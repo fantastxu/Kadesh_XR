@@ -287,6 +287,18 @@ static inline void glGenerateMipmap(GLenum target) {
 #include <GL/gl.h>
 #include <GL/glext.h>
 
+// The render layer's queue (Game/rlpart.c) holds draws until the game next draws through
+// gl4es (whose draw entry points flush it). Calls that change what a queued draw would use,
+// or end the drawing into this framebuffer, flush it first too.
+void rlPartFlush(void);
+#define glDeleteTextures(n, t) (rlPartFlush(), glDeleteTextures(n, t))
+#define glTexImage2D(a, b, c, d, e, f, g, h, i) (rlPartFlush(), glTexImage2D(a, b, c, d, e, f, g, h, i))
+#define glTexSubImage2D(a, b, c, d, e, f, g, h, i) (rlPartFlush(), glTexSubImage2D(a, b, c, d, e, f, g, h, i))
+#define glCopyTexImage2D(a, b, c, d, e, f, g, h) (rlPartFlush(), glCopyTexImage2D(a, b, c, d, e, f, g, h))
+#define glBindFramebuffer(a, b) (rlPartFlush(), glBindFramebuffer(a, b))
+#define glFlush() (rlPartFlush(), glFlush())
+#define glFinish() (rlPartFlush(), glFinish())
+
 #elif defined(__EMSCRIPTEN__)
 
 #include <GL/glew.h>

@@ -32,6 +32,7 @@
 #include "NIS.h"
 #include "render.h"
 #include "ResearchGUI.h"
+#include "rlpart.h"
 #include "Select.h"
 #include "Sensors.h"
 #include "ShipSelect.h"
@@ -1113,6 +1114,28 @@ static void mouseDrawGeneral(bool32 frameUpdate)
 
             glColor3ub(255,255,255);
 
+            if (rlPart2DOn() && rlPart2DBegin())
+            {   // the render layer's queue (rlpart.c): the same strip as two triangles
+                real32 x0 = SX(mouseCursorXPosition), x1 = SX(mouseCursorXPosition + texture->width);
+                real32 y0 = SY(mouseCursorYPosition), y1 = SY(mouseCursorYPosition + texture->height);
+                real32 xy[6][2] = { { x0, y0 }, { x0, y1 }, { x1, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 } };
+                real32 uv[6][2] = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+                ubyte col[6][4];
+                memset(col, 255, sizeof(col));
+                rlPart2DTexture(thandle);
+                rlPart2DAdd(GL_TRIANGLES, (const real32 (*)[2])xy, (const ubyte (*)[4])col,
+                            (const real32 (*)[2])uv, 6, 0.0f);
+                rlPartEnd();
+                glTexCoord2f(1.0f, 1.0f);       //(as the strip leaves it)
+#ifdef HW_ENABLE_XR
+                xrPerfCount(XRCOUNT_2D, 1);
+#endif
+                rndTextureEnable(texOn);
+                goto finish;
+            }
+#ifdef HW_ENABLE_XR
+            xrPerfCount(XRCOUNT_2D_OLD, 1);
+#endif
             glBegin(GL_TRIANGLE_STRIP);
             glTexCoord2f(0.0f, 0.0f);
             glVertex2f(SX(mouseCursorXPosition), SY(mouseCursorYPosition));

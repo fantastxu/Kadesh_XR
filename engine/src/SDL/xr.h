@@ -62,6 +62,8 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_CLOUD_TRIS, XRCOUNT_CLOUD_OLD,              // dust clouds and lightning: triangles + lines queued, old-path draws
        XRCOUNT_HS, XRCOUNT_HS_OLD,                         // hyperspace windows' rectangles and lines: queued, old path
        XRCOUNT_HS_CLIP, XRCOUNT_HS_CLIP_OLD,               // ship meshes cut by the hyperspace window: native, old path
+       XRCOUNT_2D, XRCOUNT_2D_OLD,                         // 2D primitives and the cursor (prim2d.c, mouse.c): queued, old path
+       XRCOUNT_GLYPHS, XRCOUNT_GLYPHS_OLD,                 // text (font.c): glyphs queued, drawn the old way
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

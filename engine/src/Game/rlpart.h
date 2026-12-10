@@ -81,12 +81,31 @@ bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords);
 // colour white, alpha its own for textures without alpha)
 bool32 rlPartMeshRunStateEnv(rlPartMeshRun *run, bool32 texCoords, bool32 replaceOk);
 void rlPartMeshTriangles(const rlPartMeshRun *run, const real32 (*positions)[3], const real32 (*uv)[2], sdword n);
+// 2D (prim2d.c, font.c, mouse.c): rlPart2DBegin takes the GL state now (texture bound if
+// texturing is on, environment modulate or replace, the game's own blending, alpha test,
+// depth writes, culling, model-view); FALSE if the render layer can't take it (also if
+// HW_RL_2D=0: debug.hw.rl2d, read again twice a second on Android). rlPart2DAdd then
+// queues vertices (x, y, z = 0) in that model-view's space: GL_TRIANGLES, GL_LINES (size:
+// line width, 0 the current one) or GL_POINTS (size: point size, 0 the current one), colour
+// per vertex, uv NULL for none (with texturing on: the current texture coordinate).
+// rlPart2DTexture changes the texture of what follows (another one of the same format: the
+// font's pages). End with rlPartEnd.
+bool32 rlPart2DOn(void);
+bool32 rlPart2DBegin(void);
+void rlPart2DTexture(udword texture);
+void rlPart2DAdd(udword primitive, const real32 (*xy)[2], const ubyte (*colors)[4], const real32 (*uv)[2],
+                 sdword n, real32 size);
 // End of the system or trail: draws what is queued, unless deferred.
 void rlPartEnd(void);
 // Deferred (rndMainViewRenderFunction, over its render list): the queue carries over and
 // is drawn by rlPartFlush just before anything else draws (gl4es calls it at its draw
 // entry points, rlNativeBegin for the render layer's own). Turning it off flushes.
 void rlPartDefer(bool32 on);
+// Deferred over a whole render pass (render.c: the full passes, the eye passes), so 2D
+// drawing in a row goes in a few draws; rlPartDefer(FALSE) inside doesn't end it. Turning
+// it off flushes. In gl4es builds glinc.h makes texture changes, framebuffer binds and
+// glFlush/glFinish flush the queue first.
+void rlPartDeferPass(bool32 on);
 void rlPartFlush(void);
 bool32 rlPartPending(void);   // anything queued
 // vertex buffers the queue's flushes go through (rlpart.c), for the perf log

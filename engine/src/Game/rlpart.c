@@ -70,7 +70,7 @@ static const char rlpVertexShader[] =
     "attribute vec2 aTexCoord;\n"
     "attribute vec4 aColor;\n"
     "attribute vec4 aBias;\n"           // rgb: bias colour (second pass)
-    "attribute vec4 aMode;\n"           // x: blending 0 off, 1 alpha, 2 additive; y: bias 0 none, 1 whitened texture, 2 texture; z: 1 untextured
+    "attribute vec4 aMode;\n"           // x: blending 0 off, 1 alpha, 2 additive, 3 the run's own (2D); y: bias 0 none, 1 whitened texture, 2 texture; z: 1 untextured
     "varying vec4 vColor;\n"
     "varying vec3 vBias;\n"
     "varying vec3 vMode;\n"
@@ -105,7 +105,12 @@ static const char rlpFragmentShader[] =
     "    {\n"
     "        discard;\n"
     "    }\n"
-    "    if (vMode.x < 0.5)\n"
+    "    if (vMode.x > 2.5)\n"
+    "    {\n"                            // 2D: the run sets the game's own blending
+    "        rgb = c.rgb;\n"
+    "        a = c.a;\n"
+    "    }\n"
+    "    else if (vMode.x < 0.5)\n"
     "    {\n"
     "        rgb = c.rgb;\n"
     "        a = 1.0;\n"
@@ -182,8 +187,28 @@ typedef struct
     GLfloat size;                   // line width, point size
     GLint depthMask;
     GLint cull;                     // back faces culled (mesh particles; sprites and lines never)
+    GLint blend;                    // 0: the queue's (premultiplied, see the shader); 2D runs the
+                                    // game's own: 1 blending off, 2 on with blendSrc, blendDst
+    GLint blendSrc, blendDst;
+    GLint projection;               // rlpProjections index
+    GLint depthTest, depthFunc;     // (overlays draw twice: depth test GL_GREATER, then GL_LEQUAL)
 }
 rlpState;
+
+/*-----------------------------------------------------------------------------
+    Projections of the queued draws (each run has its own: the 2D overlays of each object
+    in an eye pass go on a card with a projection of its own, render.c). The right eye's is
+    taken when queued: gl4es keeps a card's mapping only until the next card's.
+-----------------------------------------------------------------------------*/
+typedef struct
+{
+    GLfloat left[16], right[16];
+    int hasRight;
+}
+rlpProjectionPair;
+
+static rlpProjectionPair *rlpProjections;
+static sdword rlpNProjections, rlpProjectionAlloc;
 
 typedef struct
 {
@@ -196,11 +221,14 @@ static rlpVertex *rlpVertices;
 static sdword rlpNVertices, rlpVertexAlloc;
 static rlpRun *rlpRuns;
 static sdword rlpNRuns, rlpRunAlloc;
-static GLfloat rlpProjection[16];
-static GLboolean rlpDepthTest;
-static GLint rlpDepthFunc;          // (overlays draw twice: depth test GL_GREATER, then GL_LEQUAL)
+static GLboolean rlpDepthTest;      // now, for what is queued next
+static GLint rlpDepthFunc;
 static GLboolean rlpColorMask[4];   // (the UI layer pass runs the 3D with colour writes masked)
+static GLint rlpViewport[4], rlpScissor[4];
+static GLboolean rlpScissorTest;    // (the viewport and scissor aren't draws: queued draws keep theirs)
 static int rlpDeferred;
+static int rlpPassDeferred;         // rlPartDeferPass: a whole pass (2D)
+static int rlp2DSwitch = 1;         // HW_RL_2D=0 (debug.hw.rl2d): 2D primitives, text, cursor the old way
 static int rlpPrimSwitch = 1;       // HW_RL_PRIM=0 (debug.hw.rlprim): 3D primitives the old way
 static int rlpNebSwitch = 1;        // HW_RL_NEB=0 (debug.hw.rlneb): nebulae, dust clouds, hyperspace the old way
 
@@ -218,6 +246,7 @@ static void rlpSwitches(void)
         const char *prim = getenv("HW_RL_PRIM");
         const char *neb = getenv("HW_RL_NEB");
         const char *tint = getenv("HW_RL_TINT");
+        const char *twoD = getenv("HW_RL_2D");
         rlpGeneration = rlGeneration();
         rlpProgram = 0;
         rlpProgramFailed = 0;
@@ -225,14 +254,16 @@ static void rlpSwitches(void)
         {   // (the GL objects went with the old context)
             rlpNSlots[c] = rlpNextSlot[c] = 0;
         }
-        rlpNVertices = rlpNRuns = 0;
+        rlpNVertices = rlpNRuns = rlpNProjections = 0;
         rlpSwitch = on == NULL || atoi(on) != 0;
         rlpPrimSwitch = prim == NULL || atoi(prim) != 0;
         rlpNebSwitch = neb == NULL || atoi(neb) != 0;
+        rlp2DSwitch = twoD == NULL || atoi(twoD) != 0;
         rlpTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
         printf("rl: particles %s\n", rlpSwitch ? "on" : "off (HW_RL_PART=0)");
         printf("rl: 3D primitives %s\n", rlpPrimSwitch ? "on" : "off (HW_RL_PRIM=0)");
         printf("rl: nebulae, dust clouds, hyperspace %s\n", rlpNebSwitch ? "on" : "off (HW_RL_NEB=0)");
+        printf("rl: 2D primitives, text, cursor %s\n", rlp2DSwitch ? "on" : "off (HW_RL_2D=0)");
     }
 #ifdef __ANDROID__
     {   // switch while running (A/B on a paused frame)
@@ -253,6 +284,10 @@ static void rlpSwitches(void)
             if (__system_property_get("debug.hw.rlneb", value) > 0)
             {
                 rlpNebSwitch = atoi(value) != 0;
+            }
+            if (__system_property_get("debug.hw.rl2d", value) > 0)
+            {
+                rlp2DSwitch = atoi(value) != 0;
             }
             if (__system_property_get("debug.hw.rltint", value) > 0)
             {
@@ -294,8 +329,8 @@ static bool32 rlpReady(void)
 static bool32 rlpBegin(bool32 mesh)
 {
     GLfloat projection[16];
-    GLboolean depthTest, colorMask[4];
-    GLint depthFunc = GL_LESS;
+    GLboolean depthTest, colorMask[4], scissorTest;
+    GLint depthFunc = GL_LESS, viewport[4], scissor[4];
 
     if (!rlEnabled() || !rlpReady())
     {
@@ -313,16 +348,39 @@ static bool32 rlpBegin(bool32 mesh)
     depthTest = glIsEnabled(GL_DEPTH_TEST);
     glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
     glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    scissorTest = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_SCISSOR_BOX, scissor);
     if (rlpNVertices != 0 &&
-        (depthTest != rlpDepthTest || depthFunc != rlpDepthFunc || memcmp(colorMask, rlpColorMask, sizeof(colorMask)) != 0 ||
-         memcmp(projection, rlpProjection, sizeof(projection)) != 0))
+        (memcmp(colorMask, rlpColorMask, sizeof(colorMask)) != 0 || memcmp(viewport, rlpViewport, sizeof(viewport)) != 0 ||
+         scissorTest != rlpScissorTest || (scissorTest && memcmp(scissor, rlpScissor, sizeof(scissor)) != 0)))
     {
         rlPartFlush();
     }
-    memcpy(rlpProjection, projection, sizeof(projection));
+    if (rlpNProjections == 0 || memcmp(projection, rlpProjections[rlpNProjections - 1].left, sizeof(projection)) != 0)
+    {
+        rlpProjectionPair *pp;
+        if (rlpNProjections == rlpProjectionAlloc)
+        {
+            rlpProjectionAlloc = rlpProjectionAlloc ? rlpProjectionAlloc * 2 : 64;
+            rlpProjections = realloc(rlpProjections, (size_t)rlpProjectionAlloc * sizeof(rlpProjectionPair));
+        }
+        pp = &rlpProjections[rlpNProjections++];
+        memcpy(pp->left, projection, sizeof(projection));
+        pp->hasRight = 0;
+#ifdef HW_ENABLE_XR
+        {
+            sdword offset;
+            pp->hasRight = rndXrStereoRight(projection, pp->right, &offset) ? 1 : 0;
+        }
+#endif
+    }
     rlpDepthTest = depthTest;
     rlpDepthFunc = depthFunc;
     memcpy(rlpColorMask, colorMask, sizeof(colorMask));
+    memcpy(rlpViewport, viewport, sizeof(viewport));
+    memcpy(rlpScissor, scissor, sizeof(scissor));
+    rlpScissorTest = scissorTest;
     return TRUE;
 }
 
@@ -395,7 +453,11 @@ static void rlpStateNow(rlpState *s_, bool32 textured, GLenum primitive, GLfloat
 static rlpVertex *rlpAddState(sdword n, const rlpState *state)
 {
     rlpVertex *v;
-    const rlpState s = *state;
+    rlpState s = *state;
+
+    s.projection = rlpNProjections - 1;
+    s.depthTest = rlpDepthTest ? 1 : 0;
+    s.depthFunc = rlpDepthFunc;
 
     if (rlpNRuns == 0 || memcmp(&rlpRuns[rlpNRuns - 1].state, &s, sizeof(s)) != 0)
     {
@@ -643,6 +705,185 @@ void rlPartTriangles(const real32 (*points)[3], const ubyte (*colors)[4], sdword
 }
 
 /*-----------------------------------------------------------------------------
+    2D (3B stage D-5): prim2d.c's primitives, font.c's glyphs, mouse.c's cursor. Unlike
+    the 3D effects these keep the game's own blending (the UI layer's alpha is composited,
+    so it has to come out as the old path's): a run carries the blend function, the shader
+    writes the texture-modulated colour as is (mode 3). The state is taken once per call
+    (rlPart2DBegin), the vertices added after (rlPart2DAdd).
+-----------------------------------------------------------------------------*/
+static struct
+{
+    rlpState state;
+    GLfloat modelview[16];
+    GLfloat texCoord[2];            // texturing on, vertices without coordinates: the current one
+    GLfloat lineWidth, pointSize;
+    int replace;                    // texture environment GL_REPLACE
+    int textureAlpha;               // the texture has alpha (GL_REPLACE takes it)
+}
+rlp2D;
+
+bool32 rlPart2DOn(void)
+{
+    rlpSwitches();
+    return rlp2DSwitch;
+}
+
+// the texture formats sampled the same natively (alpha 1 without an alpha channel);
+// -1 another (luminance, alpha, ...): not taken
+static int rlpTextureAlpha(void)
+{
+    GLint format = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    switch (format)
+    {
+        case GL_RGBA: case GL_RGBA8: case GL_RGBA4: case GL_RGB5_A1: case 4:
+            return 1;
+        case GL_RGB: case GL_RGB8: case GL_RGB5: case 3:
+            return 0;
+        default:
+        {
+            static int logged;
+            if (!logged)
+            {
+                logged = 1;
+                printf("rl: 2D: texture format 0x%x drawn the old way\n", (unsigned)format);
+            }
+            return -1;
+        }
+    }
+}
+
+bool32 rlPart2DBegin(void)
+{
+    extern udword rndTextureEnviron;
+    rlpState s;
+    GLboolean depthMask = GL_TRUE;
+
+    if (!rlPart2DOn() || !rlpBegin(FALSE))
+    {
+        return FALSE;
+    }
+    memset(&s, 0, sizeof(s));
+    rlp2D.replace = 0;
+    rlp2D.textureAlpha = 1;
+    if (glIsEnabled(GL_TEXTURE_2D))
+    {
+        int alpha;
+        if (rndTextureEnviron != GL_MODULATE && rndTextureEnviron != GL_REPLACE)
+        {
+            return FALSE;
+        }
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &s.texture);
+        if (s.texture == 0 || (alpha = rlpTextureAlpha()) < 0)
+        {
+            return FALSE;
+        }
+        rlp2D.replace = rndTextureEnviron == GL_REPLACE;
+        rlp2D.textureAlpha = alpha;
+        {
+            GLfloat t[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            glGetFloatv(GL_CURRENT_TEXTURE_COORDS, t);
+            rlp2D.texCoord[0] = t[0];
+            rlp2D.texCoord[1] = t[1];
+        }
+    }
+    if (glIsEnabled(GL_ALPHA_TEST))
+    {
+        GLint func = GL_ALWAYS;
+        glGetIntegerv(GL_ALPHA_TEST_FUNC, &func);
+        if (func != GL_GREATER && func != GL_GEQUAL && func != GL_ALWAYS)
+        {
+            return FALSE;
+        }
+        glGetFloatv(GL_ALPHA_TEST_REF, &s.alphaRef);
+        s.alphaFunc = func == GL_GREATER ? 1 : func == GL_GEQUAL ? 2 : 0;
+        if (s.alphaFunc == 0)
+        {
+            s.alphaRef = 0.0f;
+        }
+    }
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    s.depthMask = depthMask ? 1 : 0;
+    s.cull = glIsEnabled(GL_CULL_FACE) ? 1 : 0;
+    if (glIsEnabled(GL_BLEND))
+    {
+        s.blend = 2;
+        glGetIntegerv(GL_BLEND_SRC, &s.blendSrc);
+        glGetIntegerv(GL_BLEND_DST, &s.blendDst);
+    }
+    else
+    {
+        s.blend = 1;
+    }
+    rlp2D.state = s;
+    glGetFloatv(GL_MODELVIEW_MATRIX, rlp2D.modelview);
+    glGetFloatv(GL_LINE_WIDTH, &rlp2D.lineWidth);
+    glGetFloatv(GL_POINT_SIZE, &rlp2D.pointSize);
+    return TRUE;
+}
+
+void rlPart2DTexture(udword texture)
+{
+    if (rlp2D.state.texture != 0)
+    {
+        rlp2D.state.texture = (GLint)texture;
+    }
+}
+
+void rlPart2DAdd(udword primitive, const real32 (*xy)[2], const ubyte (*colors)[4], const real32 (*uv)[2],
+                 sdword n, real32 size)
+{
+    const GLfloat *m = rlp2D.modelview;
+    rlpState s = rlp2D.state;
+    rlpVertex *v;
+    sdword i;
+
+    if (n <= 0)
+    {
+        return;
+    }
+    s.primitive = primitive;
+    s.size = primitive == GL_LINES ? (size > 0.0f ? size : rlp2D.lineWidth) :
+             primitive == GL_POINTS ? (size > 0.0f ? size : rlp2D.pointSize) : 0.0f;
+    v = rlpAddState(n, &s);
+    for (i = 0; i < n; i++, v++)
+    {
+        const real32 x = xy[i][0], y = xy[i][1];
+        memset(v, 0, sizeof(*v));
+        v->x = m[0] * x + m[4] * y + m[12];
+        v->y = m[1] * x + m[5] * y + m[13];
+        v->z = m[2] * x + m[6] * y + m[14];
+        if (rlp2D.replace)
+        {   // GL_REPLACE: the texture's colour; its alpha, or without one the colour's
+            v->r = v->g = v->b = 255;
+            v->a = rlp2D.textureAlpha ? 255 : colors[i][3];
+        }
+        else
+        {
+            v->r = colors[i][0];
+            v->g = colors[i][1];
+            v->b = colors[i][2];
+            v->a = colors[i][3];
+        }
+        if (s.texture == 0)
+        {
+            v->untextured = 1;
+        }
+        else if (uv != NULL)
+        {
+            v->u = uv[i][0];
+            v->v = uv[i][1];
+        }
+        else
+        {
+            v->u = rlp2D.texCoord[0];
+            v->v = rlp2D.texCoord[1];
+        }
+        v->blend = 3;
+    }
+}
+
+/*-----------------------------------------------------------------------------
     Mesh particles. partRenderMeshSystem sets rlPartMeshCapture around its mesh draws;
     meshObjectRender and meshMorphedObjectRender then set each material run's state as
     always (through gl4es: no drawing) and hand it here. A run goes into the queue if
@@ -751,7 +992,7 @@ void rlPartMeshTriangles(const rlPartMeshRun *run, const real32 (*positions)[3],
 
 void rlPartEnd(void)
 {
-    if (!rlpDeferred)
+    if (!rlpDeferred && !rlpPassDeferred)
     {
         rlPartFlush();
     }
@@ -769,6 +1010,15 @@ void rlPartDefer(bool32 on)
         rlPartFlush();
     }
     rlpDeferred = on ? 1 : 0;
+}
+
+void rlPartDeferPass(bool32 on)
+{
+    if (!on)
+    {
+        rlPartFlush();
+    }
+    rlpPassDeferred = on ? 1 : 0;
 }
 
 sdword rlPartBufferCount(void)
@@ -852,7 +1102,10 @@ void rlPartFlush(void)
     GLint arrayBuffer = 0, unit = -1, texture = -1, depthMask = -1, cull = 0;
     GLint textureWas = 0, blendSrc = GL_ONE, blendDst = GL_ZERO;
     GLboolean blendWas, cullWas, depthTestWas, depthMaskWas = GL_TRUE, colorMaskWas[4];
-    GLint depthFuncWas = GL_LESS;
+    GLint projection = -1, depthTest = -1, depthFunc = -1;
+    GLfloat alphaTestNow[2] = { 0.0f, 0.0f };
+    GLint depthFuncWas = GL_LESS, viewportWas[4], scissorWas[4], blend = 1, src = GL_ONE, dst = GL_ONE_MINUS_SRC_ALPHA;
+    GLboolean scissorTestWas;
     GLfloat lineWidthWas = 1.0f, lineWidth = -1.0f, pointSize = -1.0f;
     sdword textureEnabledWas;
     sdword i;
@@ -882,16 +1135,29 @@ void rlPartFlush(void)
     glGetFloatv(GL_LINE_WIDTH, &lineWidthWas);
     glGetIntegerv(GL_DEPTH_FUNC, &depthFuncWas);
     glGetBooleanv(GL_COLOR_WRITEMASK, colorMaskWas);
+    glGetIntegerv(GL_VIEWPORT, viewportWas);
+    scissorTestWas = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_SCISSOR_BOX, scissorWas);
 
     rlNativeBegin();
     // the queue's state, as the old paths had it
     textureEnabledWas = rndTextureEnable(TRUE);
     glDisable(GL_CULL_FACE);
-    if (rlpDepthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    if (rlpDepthFunc != depthFuncWas) glDepthFunc((GLenum)rlpDepthFunc);
     if (memcmp(rlpColorMask, colorMaskWas, sizeof(colorMaskWas)) != 0)
     {
         glColorMask(rlpColorMask[0], rlpColorMask[1], rlpColorMask[2], rlpColorMask[3]);
+    }
+    if (memcmp(rlpViewport, viewportWas, sizeof(viewportWas)) != 0)
+    {   // (before rlNativeStereoBegin, which reads it)
+        glViewport(rlpViewport[0], rlpViewport[1], rlpViewport[2], rlpViewport[3]);
+    }
+    if (rlpScissorTest != scissorTestWas)
+    {
+        if (rlpScissorTest) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    }
+    if (rlpScissorTest && memcmp(rlpScissor, scissorWas, sizeof(scissorWas)) != 0)
+    {
+        glScissor(rlpScissor[0], rlpScissor[1], rlpScissor[2], rlpScissor[3]);
     }
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -899,26 +1165,76 @@ void rlPartFlush(void)
     rlN.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
     rlpUpload();
     rlN.UseProgram(rlpProgram);
-    rlNativeStereoBegin(&ns, identity, rlpProjection, &rlpStereo);
     rlN.Uniform1f(rlpUTint, rlpTint);
 
     for (i = 0; i < rlpNRuns; i++)
     {
         const rlpState *s = &rlpRuns[i].state;
         GLfloat alphaTest[2];
+        if (s->projection != projection)
+        {
+            const rlpProjectionPair *pp = &rlpProjections[s->projection];
+            if (projection < 0)
+            {
+                rlStereoRightOverride(pp->hasRight ? pp->right : NULL);
+                rlNativeStereoBegin(&ns, identity, pp->left, &rlpStereo);
+                rlStereoRightOverride(NULL);
+            }
+            else
+            {   // the same eyes and viewport: only the matrices change (an object's card)
+                GLfloat m[2][16];
+                memcpy(m[0], pp->left, sizeof(m[0]));
+                memcpy(m[1], ns.st.twoEyes && pp->hasRight ? pp->right : pp->left, sizeof(m[1]));
+                rlN.UniformMatrix4fv(rlpStereo.mvp, 2, GL_FALSE, m[0]);
+            }
+            projection = s->projection;
+        }
+        if (s->depthTest != depthTest)
+        {
+            depthTest = s->depthTest;
+            if (depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        }
+        if (s->depthFunc != depthFunc)
+        {
+            depthFunc = s->depthFunc;
+            glDepthFunc((GLenum)depthFunc);
+        }
         if (s->texture != 0)
         {
-            GLint u;
             if (s->texture != texture)
             {   // through gl4es, which keeps its view of the binding; then realized in the driver
+                GLint u;
                 texture = s->texture;
                 glBindTexture(GL_TEXTURE_2D, (GLuint)texture);
+                u = rlNativeTextures();
+                if (u != unit)
+                {
+                    unit = u;
+                    rlN.Uniform1i(rlpUTexture, unit);
+                }
             }
-            u = rlNativeTextures();
-            if (u != unit)
+        }
+        if (s->blend == 1)
+        {   // 2D: blending off, as the game had it
+            if (blend != 0)
             {
-                unit = u;
-                rlN.Uniform1i(rlpUTexture, unit);
+                blend = 0;
+                glDisable(GL_BLEND);
+            }
+        }
+        else
+        {   // the queue's premultiplied blending, or a 2D run's own blend function
+            GLint sSrc = s->blend == 2 ? s->blendSrc : GL_ONE, sDst = s->blend == 2 ? s->blendDst : GL_ONE_MINUS_SRC_ALPHA;
+            if (blend != 1)
+            {
+                blend = 1;
+                glEnable(GL_BLEND);
+            }
+            if (sSrc != src || sDst != dst)
+            {
+                src = sSrc;
+                dst = sDst;
+                glBlendFunc((GLenum)src, (GLenum)dst);
             }
         }
         if (s->cull != cull)
@@ -943,7 +1259,12 @@ void rlPartFlush(void)
         }
         alphaTest[0] = (GLfloat)s->alphaFunc;
         alphaTest[1] = s->alphaRef;
-        rlN.Uniform2fv(rlpUAlphaTest, 1, alphaTest);
+        if (i == 0 || alphaTest[0] != alphaTestNow[0] || alphaTest[1] != alphaTestNow[1])
+        {
+            alphaTestNow[0] = alphaTest[0];
+            alphaTestNow[1] = alphaTest[1];
+            rlN.Uniform2fv(rlpUAlphaTest, 1, alphaTest);
+        }
         rlNativeStereoDrawArrays(&ns, s->primitive, rlpRuns[i].first, rlpRuns[i].count);
     }
 
@@ -958,7 +1279,7 @@ void rlPartFlush(void)
     if (depthTestWas) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (cullWas) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
     glDepthMask(depthMaskWas);
-    if (rlpDepthFunc != depthFuncWas) glDepthFunc((GLenum)depthFuncWas);
+    glDepthFunc((GLenum)depthFuncWas);
     if (memcmp(rlpColorMask, colorMaskWas, sizeof(colorMaskWas)) != 0)
     {
         glColorMask(colorMaskWas[0], colorMaskWas[1], colorMaskWas[2], colorMaskWas[3]);
@@ -966,6 +1287,18 @@ void rlPartFlush(void)
     if (lineWidth >= 0.0f)
     {
         glLineWidth(lineWidthWas);
+    }
+    if (memcmp(rlpViewport, viewportWas, sizeof(viewportWas)) != 0)
+    {
+        glViewport(viewportWas[0], viewportWas[1], viewportWas[2], viewportWas[3]);
+    }
+    if (rlpScissorTest != scissorTestWas)
+    {
+        if (scissorTestWas) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    }
+    if (rlpScissorTest && memcmp(rlpScissor, scissorWas, sizeof(scissorWas)) != 0)
+    {
+        glScissor(scissorWas[0], scissorWas[1], scissorWas[2], scissorWas[3]);
     }
     rndTextureEnable(textureEnabledWas);
 
@@ -976,4 +1309,5 @@ void rlPartFlush(void)
 #endif
     rlpNVertices = 0;
     rlpNRuns = 0;
+    rlpNProjections = 0;
 }

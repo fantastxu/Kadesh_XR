@@ -130,6 +130,10 @@ static void setupPaths(void)
         {
             setenv("HW_RL_NEB", value, 1);      // render layer: 0 = nebulae, dust clouds, hyperspace the old way
         }
+        if (__system_property_get("debug.hw.rl2d", value) > 0)
+        {
+            setenv("HW_RL_2D", value, 1);       // render layer: 0 = 2D primitives, text, cursor the old way
+        }
         if (__system_property_get("debug.hw.rlbg", value) > 0)
         {
             setenv("HW_RL_BG", value, 1);       // render layer: 0 = background the old way (rlbg.c)

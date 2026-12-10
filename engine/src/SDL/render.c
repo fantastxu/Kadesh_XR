@@ -5319,8 +5319,10 @@ static void rndRenderEyePass(sdword pass)
         rndXrOnePassOffset = w;
         gl4es_xrStereoBegin(w);
     }
+    rlPartDeferPass(TRUE);      // (the render layer's queue: 2D in a row in a few draws, rlpart.c)
     regFunctionsDrawOnly(mrRegionDraw);
     smViewportEyeDraw();                                //the sensors manager's map, if it is up
+    rlPartDeferPass(FALSE);
     glDisable(GL_SCISSOR_TEST);
     {
         Uint64 perfBlit = SDL_GetPerformanceCounter();
@@ -5466,6 +5468,7 @@ DEFINE_TASK(rndRenderTask)
 
             rndScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);   //can we do scissoring?
             primErrorMessagePrint();
+            rlPartDeferPass(TRUE);      // (the render layer's queue: 2D in a row in a few draws, rlpart.c)
             //default rendering scheme is primitives on. any
             //functions which want it off should set it back on when done
             regFunctionsDraw();                                 //render all regions
@@ -5668,6 +5671,7 @@ DEFINE_TASK(rndRenderTask)
                     rndFillCounter--;
                 }
             }
+            rlPartDeferPass(FALSE);
 #ifdef HW_ENABLE_XR
             if (pass < rndPassCount - 1)
             {

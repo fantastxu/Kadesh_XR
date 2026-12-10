@@ -17,6 +17,10 @@
 #include "glinc.h"
 #include "render.h"
 #include "rglu.h"
+#include "rlpart.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #ifdef _WIN32
     #include <windows.h>
@@ -27,6 +31,122 @@
 =============================================================================*/
 sdword primModeEnabled = FALSE;
 ubyte primAlphaScale = 255;
+
+/*-----------------------------------------------------------------------------
+    Render layer (3B stage D-5): the primitives go into the particle queue (rlpart.c) when
+    rlPart2DBegin allows (native drawing, HW_RL_2D / debug.hw.rl2d not 0, a texture
+    environment and format it can draw): the same vertices and colours (primColor3ub /
+    primColor4ub's), strips, fans and loops split into triangles and lines as gl4es does
+    when it merges them, drawn with the game's own blending. Within a deferred pass
+    (rlPartDeferPass, render.c) they wait for the next draw that isn't the queue's, so the
+    2D drawing in a row goes in a few native draws. The state the old paths leave behind
+    (current colour, blending, shade model) is made the same way; gl4es ignores
+    GL_LINE_SMOOTH and the shade model (always smooth), so those aren't the queue's.
+-----------------------------------------------------------------------------*/
+#define P2D_MAX     1024
+
+static real32 p2dXY[P2D_MAX][2];
+static ubyte p2dCol[P2D_MAX][4];
+static real32 p2dUV[P2D_MAX][2];
+static real32 p2dOutXY[P2D_MAX * 3][2];
+static ubyte p2dOutCol[P2D_MAX * 3][4];
+static real32 p2dOutUV[P2D_MAX * 3][2];
+
+#ifdef HW_ENABLE_XR
+#define P2D_COUNT(what)     xrPerfCount(what, 1)
+#else
+#define P2D_COUNT(what)
+#endif
+
+// alpha as primColor3ub / primColor4ub set it
+#define P2D_A3              ((ubyte)(primAlphaScale == 255 ? 255 : primAlphaScale))
+#define P2D_A4(a)           ((ubyte)(((a) * primAlphaScale + 127) / 255))
+
+// vertex i: position (GL coordinates), colour
+static void p2dV(sdword i, real32 x, real32 y, ubyte r, ubyte g, ubyte b, ubyte a)
+{
+    p2dXY[i][0] = x;
+    p2dXY[i][1] = y;
+    p2dCol[i][0] = r;
+    p2dCol[i][1] = g;
+    p2dCol[i][2] = b;
+    p2dCol[i][3] = a;
+}
+
+static void p2dOut(sdword o, sdword i, bool32 uv)
+{
+    p2dOutXY[o][0] = p2dXY[i][0];
+    p2dOutXY[o][1] = p2dXY[i][1];
+    memcpy(p2dOutCol[o], p2dCol[i], 4);
+    if (uv)
+    {
+        p2dOutUV[o][0] = p2dUV[i][0];
+        p2dOutUV[o][1] = p2dUV[i][1];
+    }
+}
+
+// queues vertices 0..n-1 drawn as mode (as gl4es splits strips, fans and loops when it
+// merges them), texture coordinates p2dUV if uv; size: line width / point size, 0 the
+// current one
+static void p2dEmit(GLenum mode, sdword n, bool32 uv, real32 size)
+{
+    sdword i, o = 0;
+    udword prim;
+
+    switch (mode)
+    {
+        case GL_TRIANGLE_STRIP:
+            for (i = 0; i + 2 < n; i++)
+            {   // odd triangles reversed, as GL orders them
+                p2dOut(o++, (i & 1) ? i + 1 : i, uv);
+                p2dOut(o++, (i & 1) ? i : i + 1, uv);
+                p2dOut(o++, i + 2, uv);
+            }
+            prim = GL_TRIANGLES;
+            break;
+        case GL_TRIANGLE_FAN:
+            for (i = 1; i + 1 < n; i++)
+            {
+                p2dOut(o++, 0, uv);
+                p2dOut(o++, i, uv);
+                p2dOut(o++, i + 1, uv);
+            }
+            prim = GL_TRIANGLES;
+            break;
+        case GL_LINE_STRIP:
+        case GL_LINE_LOOP:
+            for (i = 0; i + 1 < n; i++)
+            {
+                p2dOut(o++, i, uv);
+                p2dOut(o++, i + 1, uv);
+            }
+            if (mode == GL_LINE_LOOP && n > 1)
+            {
+                p2dOut(o++, n - 1, uv);
+                p2dOut(o++, 0, uv);
+            }
+            prim = GL_LINES;
+            break;
+        default:    // GL_TRIANGLES, GL_LINES, GL_POINTS
+            for (i = 0; i < n; i++)
+            {
+                p2dOut(o++, i, uv);
+            }
+            prim = mode;
+            break;
+    }
+    rlPart2DAdd(prim, (const real32 (*)[2])p2dOutXY, (const ubyte (*)[4])p2dOutCol,
+                uv ? (const real32 (*)[2])p2dOutUV : NULL, o, size);
+}
+
+// the end of a queued primitive: drawn unless deferred, the current colour left as the
+// old path's last
+static void p2dEnd(sdword lastVertex)
+{
+    rlPartEnd();
+    glColor4ub(p2dCol[lastVertex][0], p2dCol[lastVertex][1], p2dCol[lastVertex][2], p2dCol[lastVertex][3]);
+    P2D_COUNT(XRCOUNT_2D);
+}
 
 /*=============================================================================
     Functions:
@@ -89,6 +209,16 @@ void primModeClearFunction2(void)
 ----------------------------------------------------------------------------*/
 void primTriSolid2(triangle *tri, color c)
 {
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(tri->x0), primScreenToGLY(tri->y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(tri->x1), primScreenToGLY(tri->y1), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(2, primScreenToGLX(tri->x2), primScreenToGLY(tri->y2), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_TRIANGLES, 3, FALSE, 0.0f);
+        p2dEnd(2);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_TRIANGLES);
     primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(tri->x0), primScreenToGLY(tri->y0));
@@ -111,6 +241,16 @@ void primTriSolid2(triangle *tri, color c)
 void primTriOutline2(triangle *tri, sdword thickness, color c)
 {
     GLfloat linewidth;
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(tri->x0), primScreenToGLY(tri->y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(tri->x1), primScreenToGLY(tri->y1), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(2, primScreenToGLX(tri->x2), primScreenToGLY(tri->y2), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_LINE_LOOP, 3, FALSE, (real32)thickness);
+        p2dEnd(2);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINE_LOOP);
@@ -134,10 +274,35 @@ void primTriOutline2(triangle *tri, sdword thickness, color c)
 #define COORD(S,T,X,Y) \
     glTexCoord2f(S, T); \
     glVertex2f(primScreenToGLX(X), primScreenToGLY(Y));
+// the textured rectangle as a strip (x0, y0), (x0, y1), (x1, y0), (x1, y1), colour, queued
+static void p2dTexturedRect(sdword x0, sdword y0, sdword x1, sdword y1, ubyte r, ubyte g, ubyte b, ubyte a)
+{
+    p2dV(0, primScreenToGLX(x0), primScreenToGLY(y0), r, g, b, a);
+    p2dV(1, primScreenToGLX(x0), primScreenToGLY(y1), r, g, b, a);
+    p2dV(2, primScreenToGLX(x1), primScreenToGLY(y0), r, g, b, a);
+    p2dV(3, primScreenToGLX(x1), primScreenToGLY(y1), r, g, b, a);
+    p2dUV[0][0] = 0.0f; p2dUV[0][1] = 0.0f;
+    p2dUV[1][0] = 0.0f; p2dUV[1][1] = 1.0f;
+    p2dUV[2][0] = 1.0f; p2dUV[2][1] = 0.0f;
+    p2dUV[3][0] = 1.0f; p2dUV[3][1] = 1.0f;
+    p2dEmit(GL_TRIANGLE_STRIP, 4, TRUE, 0.0f);
+    rlPartEnd();
+    glTexCoord2f(1.0f, 1.0f);
+    glColor4ub(r, g, b, a);
+    P2D_COUNT(XRCOUNT_2D);
+}
 void primRectSolidTextured2(rectangle *rect)
 {
     rndTextureEnvironment(RTE_Replace);
     rndTextureEnable(TRUE);
+    if (rlPart2DBegin())
+    {
+        p2dTexturedRect(rect->x0, rect->y0, rect->x1, rect->y1 - 1, 255, 255, 255, P2D_A3);
+        rndTextureEnable(FALSE);
+        rndTextureEnvironment(RTE_Modulate);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
 
     glBegin(GL_TRIANGLE_STRIP);
     primColor3ub(255, 255, 255);
@@ -157,6 +322,14 @@ void primRectSolidTexturedFullRect2(rectangle *rect)
 {
     rndTextureEnvironment(RTE_Replace);
     rndTextureEnable(TRUE);
+    if (rlPart2DBegin())
+    {
+        p2dTexturedRect(rect->x0, rect->y0, rect->x1, rect->y1, 255, 255, 255, P2D_A3);
+        rndTextureEnable(FALSE);
+        rndTextureEnvironment(RTE_Modulate);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
 
     glBegin(GL_TRIANGLE_STRIP);
     primColor3ub(255, 255, 255);
@@ -175,6 +348,13 @@ void primRectSolidTexturedFullRect2(rectangle *rect)
 void primRectSolidTexturedFullRectC2(rectangle *rect, color c)
 {
     rndTextureEnable(TRUE);
+    if (rlPart2DBegin())
+    {
+        p2dTexturedRect(rect->x0, rect->y0, rect->x1, rect->y1, colRed(c), colGreen(c), colBlue(c), P2D_A4(colAlpha(c)));
+        rndTextureEnable(FALSE);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
 
     glBegin(GL_TRIANGLE_STRIP);
     primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
@@ -199,8 +379,24 @@ void primRectSolidTexturedFullRectC2(rectangle *rect, color c)
     Outputs     : ..
     Return      : void
 ----------------------------------------------------------------------------*/
+// the rectangle as a strip (x0, y0), (x0, y1), (x1, y0), (x1, y1), one colour, queued
+static void p2dSolidRect(rectangle *rect, ubyte r, ubyte g, ubyte b, ubyte a)
+{
+    p2dV(0, primScreenToGLX(rect->x0), primScreenToGLY(rect->y0), r, g, b, a);
+    p2dV(1, primScreenToGLX(rect->x0), primScreenToGLY(rect->y1), r, g, b, a);
+    p2dV(2, primScreenToGLX(rect->x1), primScreenToGLY(rect->y0), r, g, b, a);
+    p2dV(3, primScreenToGLX(rect->x1), primScreenToGLY(rect->y1), r, g, b, a);
+    p2dEmit(GL_TRIANGLE_STRIP, 4, FALSE, 0.0f);
+    p2dEnd(3);
+}
 void primRectSolid2(rectangle *rect, color c)
 {
+    if (rlPart2DBegin())
+    {
+        p2dSolidRect(rect, colRed(c), colGreen(c), colBlue(c), P2D_A4(colAlpha(c)));
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_TRIANGLE_STRIP);
     primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y0));
@@ -227,6 +423,13 @@ void primRectTranslucent2(rectangle* rect, color c)
 
     blendOn = glIsEnabled(GL_BLEND);
     if (!blendOn) glEnable(GL_BLEND);
+    if (rlPart2DBegin())
+    {
+        p2dSolidRect(rect, colRed(c), colGreen(c), colBlue(c), P2D_A4(colAlpha(c)));
+        if (!blendOn) glDisable(GL_BLEND);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_TRIANGLE_STRIP);
     primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));
     glVertex2f(primScreenToGLX(rect->x0), primScreenToGLY(rect->y0));
@@ -254,6 +457,17 @@ void primRectOutline2(rectangle *rect, sdword thickness, color c)
 {
     sdword bottom = rect->y1 - 1;
     GLfloat linewidth;
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(rect->x0), primScreenToGLY(rect->y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(rect->x1), primScreenToGLY(rect->y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(2, primScreenToGLX(rect->x1), primScreenToGLY(bottom), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(3, primScreenToGLX(rect->x0), primScreenToGLY(bottom), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_LINE_LOOP, 4, FALSE, (real32)thickness);
+        p2dEnd(3);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
 
     glLineWidth((GLfloat)thickness);
@@ -284,6 +498,17 @@ void primRectShaded2(rectangle *rect, color *c)
 {
     glShadeModel(GL_SMOOTH);
 
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(rect->x0), primScreenToGLY(rect->y0), colRed(c[0]), colGreen(c[0]), colBlue(c[0]), P2D_A3);
+        p2dV(1, primScreenToGLX(rect->x0), primScreenToGLY(rect->y1), colRed(c[1]), colGreen(c[1]), colBlue(c[1]), P2D_A3);
+        p2dV(2, primScreenToGLX(rect->x1), primScreenToGLY(rect->y0), colRed(c[3]), colGreen(c[3]), colBlue(c[3]), P2D_A3);
+        p2dV(3, primScreenToGLX(rect->x1), primScreenToGLY(rect->y1), colRed(c[2]), colGreen(c[2]), colBlue(c[2]), P2D_A3);
+        p2dEmit(GL_TRIANGLE_STRIP, 4, FALSE, 0.0f);
+        p2dEnd(3);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_TRIANGLE_STRIP);
 
     primColor3ub(colRed(c[0]), colGreen(c[0]), colBlue(c[0]));
@@ -374,6 +599,30 @@ void primOvalArcOutline2(oval *o, real32 radStart, real32 radEnd, sdword thickne
     segment = (sdword)(radStart * (real32)segments / (2.0f * PI));//get starting segment
     endSegment = (sdword)(radEnd * (real32)segments / (2.0f * PI) - 0.01f);//get ending segment
 
+    if (endSegment - segment + 2 <= P2D_MAX && rlPart2DBegin())
+    {
+        sdword n = 0;
+        x = centreX + (real32)sin((double)radStart) * width;
+        y = centreY + (real32)cos((double)radStart) * height;
+        p2dV(n++, x, y, colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        segment++;
+        angle = (real32)segment * (2.0f * PI / (real32)segments);
+        angleInc = (2.0f * PI / (real32)segments);
+        for (; segment <= endSegment; segment++)
+        {
+            x = centreX + (real32)sin((double)angle) * width;
+            y = centreY + (real32)cos((double)angle) * height;
+            p2dV(n++, x, y, colRed(c), colGreen(c), colBlue(c), P2D_A3);
+            angle += angleInc;
+        }
+        x = centreX + (real32)sin((double)radEnd) * width;
+        y = centreY + (real32)cos((double)radEnd) * height;
+        p2dV(n++, x, y, colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_LINE_STRIP, n, FALSE, (real32)thickness);
+        p2dEnd(n - 1);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINE_STRIP);
 
@@ -420,6 +669,20 @@ void primGLCircleOutline2(real32 x, real32 y, real32 radius, sdword nSegments, c
     double angle, angleInc = 2.0 * PI / (double)nSegments;
     real32 radiusY = radius * MAIN_WindowWidth / MAIN_WindowHeight;
 
+    if (nSegments + 2 <= P2D_MAX && rlPart2DBegin())
+    {
+        sdword n = 0;
+        p2dV(n++, x, y + radiusY, colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        for (index = 0, angle = angleInc; index <= nSegments; index++, angle += angleInc)
+        {
+            p2dV(n++, x + (real32)sin(angle) * radius, y + (real32)cos(angle) * radiusY,
+                 colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        }
+        p2dEmit(GL_LINE_STRIP, n, FALSE, 0.0f);
+        p2dEnd(n - 1);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_LINE_STRIP);
     primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(x, y + radiusY);
@@ -467,6 +730,16 @@ void primLine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
 
     blendon = glIsEnabled(GL_BLEND);
     if (!blendon) glEnable(GL_BLEND);
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(x0), primScreenToGLY(y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(x1), primScreenToGLY(y1), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_LINES, 2, FALSE, 0.0f);
+        p2dEnd(1);
+        if (!blendon) glDisable(GL_BLEND);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glEnable(GL_LINE_SMOOTH);
     glBegin(GL_LINES);
     primColor3ub(colRed(c), colGreen(c), colBlue(c));
@@ -488,6 +761,15 @@ void primLine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
 ----------------------------------------------------------------------------*/
 void primNonAALine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
 {
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(x0), primScreenToGLY(y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(x1), primScreenToGLY(y1), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_LINES, 2, FALSE, 0.0f);
+        p2dEnd(1);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_LINES);
     primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex2f(primScreenToGLX(x0), primScreenToGLY(y0));
@@ -508,6 +790,15 @@ void primNonAALine2(sdword x0, sdword y0, sdword x1, sdword y1, color c)
 void primLineThick2(sdword x0, sdword y0, sdword x1, sdword y1, sdword thickness, color c)
 {
     GLfloat linewidth;
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(x0), primScreenToGLY(y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(x1), primScreenToGLY(y1), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_LINES, 2, FALSE, (real32)thickness);
+        p2dEnd(1);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glGetFloatv(GL_LINE_WIDTH, &linewidth);
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINES);
@@ -530,12 +821,29 @@ void primLineThick2(sdword x0, sdword y0, sdword x1, sdword y1, sdword thickness
 ----------------------------------------------------------------------------*/
 static bool32 LLblendon;
 static GLfloat LLlinewidth;
+static bool32 LLqueued;                 // the loop goes into the render layer's queue
+static sdword LLn, LLthickness;
+static real32 LLfirst[2];               // (a long loop is queued in parts: its first point)
+static ubyte LLcolor[4];
 void primLineLoopStart2(sdword thickness, color c)
 {
-    glGetFloatv(GL_LINE_WIDTH, &LLlinewidth);
     LLblendon = glIsEnabled(GL_BLEND);
-    glEnable(GL_LINE_SMOOTH);
     if (!LLblendon) glEnable(GL_BLEND);
+    LLqueued = rlPart2DBegin();
+    if (LLqueued)
+    {
+        LLn = 0;
+        LLthickness = thickness;
+        LLcolor[0] = colRed(c);
+        LLcolor[1] = colGreen(c);
+        LLcolor[2] = colBlue(c);
+        LLcolor[3] = P2D_A3;
+        glColor4ub(LLcolor[0], LLcolor[1], LLcolor[2], LLcolor[3]);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
+    glGetFloatv(GL_LINE_WIDTH, &LLlinewidth);
+    glEnable(GL_LINE_SMOOTH);
     primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glLineWidth((GLfloat)thickness);
     glBegin(GL_LINE_LOOP);
@@ -550,6 +858,23 @@ void primLineLoopStart2(sdword thickness, color c)
 ----------------------------------------------------------------------------*/
 void primLineLoopPoint3F(real32 x, real32 y)
 {
+    if (LLqueued)
+    {
+        if (LLn == P2D_MAX)
+        {   // full: queue the strip so far and go on from its last point
+            p2dEmit(GL_LINE_STRIP, LLn, FALSE, (real32)LLthickness);
+            p2dXY[0][0] = p2dXY[LLn - 1][0];
+            p2dXY[0][1] = p2dXY[LLn - 1][1];
+            LLn = 1;
+        }
+        if (LLn == 0)
+        {
+            LLfirst[0] = x;
+            LLfirst[1] = y;
+        }
+        p2dV(LLn++, x, y, LLcolor[0], LLcolor[1], LLcolor[2], LLcolor[3]);
+        return;
+    }
     glVertex2f(x, y);
 }
 
@@ -562,6 +887,26 @@ void primLineLoopPoint3F(real32 x, real32 y)
 ----------------------------------------------------------------------------*/
 void primLineLoopEnd2(void)
 {
+    if (LLqueued)
+    {
+        LLqueued = FALSE;
+        if (LLn == P2D_MAX)
+        {   // (full: queue the strip so far, as primLineLoopPoint3F does)
+            p2dEmit(GL_LINE_STRIP, LLn, FALSE, (real32)LLthickness);
+            p2dXY[0][0] = p2dXY[LLn - 1][0];
+            p2dXY[0][1] = p2dXY[LLn - 1][1];
+            LLn = 1;
+        }
+        if (LLn > 0)
+        {   // the strip, then back to the first point
+            p2dV(LLn++, LLfirst[0], LLfirst[1], LLcolor[0], LLcolor[1], LLcolor[2], LLcolor[3]);
+            p2dEmit(GL_LINE_STRIP, LLn, FALSE, (real32)LLthickness);
+        }
+        rlPartEnd();
+        P2D_COUNT(XRCOUNT_2D);
+        if (!LLblendon) glDisable(GL_BLEND);
+        return;
+    }
     glEnd();
     glLineWidth(LLlinewidth);
     if (!LLblendon) glDisable(GL_BLEND);
@@ -654,6 +999,28 @@ void primBeveledRectSolid(rectangle *rect, color c, uword xb, uword yb)
     cull = glIsEnabled(GL_CULL_FACE) ? TRUE : FALSE;
     glDisable(GL_CULL_FACE);
 
+    if (rlPart2DBegin())
+    {
+        const ubyte r = colRed(c), g = colGreen(c), b = colBlue(c), a = P2D_A3;
+        p2dV(0, SX((X0 + X1)/2.0), SY((Y0 + Y1)/2.0), r, g, b, a);
+        p2dV(1, SX(X0+xb), SY(Y0), r, g, b, a);
+        p2dV(2, SX(X1-xb), SY(Y0), r, g, b, a);
+        p2dV(3, SX(X1), SY(Y0+yb), r, g, b, a);
+        p2dV(4, SX(X1), SY(Y1-yb), r, g, b, a);
+        p2dV(5, SX(X1-xb), SY(Y1), r, g, b, a);
+        p2dV(6, SX(X0+xb), SY(Y1), r, g, b, a);
+        p2dV(7, SX(X0), SY(Y1-yb), r, g, b, a);
+        p2dV(8, SX(X0), SY(Y0+yb), r, g, b, a);
+        p2dV(9, SX(X0+xb), SY(Y0), r, g, b, a);
+        p2dEmit(GL_TRIANGLE_FAN, 10, FALSE, 0.0f);
+        p2dEnd(9);
+        if (cull)
+        {
+            glEnable(GL_CULL_FACE);
+        }
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     primColor3ub(colRed(c), colGreen(c), colBlue(c));
     glBegin(GL_TRIANGLE_FAN);
     glVertex2f(SX((X0 + X1)/2.0), SY((Y0 + Y1)/2.0));
@@ -718,21 +1085,39 @@ void primRoundRectOutline(rectangle *rect, sdword thickness, color c, uword xb, 
     oval o;
     sdword segs = SEGS;
     GLfloat linewidth;
-    glGetFloatv(GL_LINE_WIDTH, &linewidth);
 
-    primColor3ub(colRed(c), colGreen(c), colBlue(c));
-    glLineWidth((GLfloat)thickness);
-    glBegin(GL_LINES);
-    glVertex2f(SX(X0+xb), SY(Y0));
-    glVertex2f(SX(X1-xb), SY(Y0));
-    glVertex2f(SX(X1), SY(Y0+yb));
-    glVertex2f(SX(X1), SY(Y1-yb));
-    glVertex2f(SX(X1-xb), SY(Y1));
-    glVertex2f(SX(X0+xb), SY(Y1));
-    glVertex2f(SX(X0), SY(Y1-yb));
-    glVertex2f(SX(X0), SY(Y0+yb));
-    glEnd();
-    glLineWidth(linewidth);
+    if (rlPart2DBegin())
+    {
+        const ubyte r = colRed(c), g = colGreen(c), b = colBlue(c), a = P2D_A3;
+        p2dV(0, SX(X0+xb), SY(Y0), r, g, b, a);
+        p2dV(1, SX(X1-xb), SY(Y0), r, g, b, a);
+        p2dV(2, SX(X1), SY(Y0+yb), r, g, b, a);
+        p2dV(3, SX(X1), SY(Y1-yb), r, g, b, a);
+        p2dV(4, SX(X1-xb), SY(Y1), r, g, b, a);
+        p2dV(5, SX(X0+xb), SY(Y1), r, g, b, a);
+        p2dV(6, SX(X0), SY(Y1-yb), r, g, b, a);
+        p2dV(7, SX(X0), SY(Y0+yb), r, g, b, a);
+        p2dEmit(GL_LINES, 8, FALSE, (real32)thickness);
+        p2dEnd(7);
+    }
+    else
+    {
+        P2D_COUNT(XRCOUNT_2D_OLD);
+        glGetFloatv(GL_LINE_WIDTH, &linewidth);
+        primColor3ub(colRed(c), colGreen(c), colBlue(c));
+        glLineWidth((GLfloat)thickness);
+        glBegin(GL_LINES);
+        glVertex2f(SX(X0+xb), SY(Y0));
+        glVertex2f(SX(X1-xb), SY(Y0));
+        glVertex2f(SX(X1), SY(Y0+yb));
+        glVertex2f(SX(X1), SY(Y1-yb));
+        glVertex2f(SX(X1-xb), SY(Y1));
+        glVertex2f(SX(X0+xb), SY(Y1));
+        glVertex2f(SX(X0), SY(Y1-yb));
+        glVertex2f(SX(X0), SY(Y0+yb));
+        glEnd();
+        glLineWidth(linewidth);
+    }
 
 //    if (xb > 4 || yb > 4)
 //        segs *= 2;
@@ -939,6 +1324,32 @@ void primCircleSolid2(sdword x, sdword y, sdword rad, sdword nSlices, color c)
     radiusX = primScreenToGLScaleX(rad);
     radiusY = primScreenToGLScaleY(rad);
 
+    if (nSlices + 2 <= P2D_MAX)
+    {
+        glDisable(GL_CULL_FACE);
+        if (rlPart2DBegin())
+        {
+            const ubyte r = colRed(c), g = colGreen(c), b = colBlue(c), a = P2D_A4(colAlpha(c));
+            sdword n = 0;
+            p2dV(n++, centre.x, centre.y, r, g, b, a);
+            for (index = 0, theta = 0.0; index < nSlices; index++)
+            {
+                v[0] = centre.x + (real32)(sin(theta)) * radiusX;
+                v[1] = centre.y + (real32)(cos(theta)) * radiusY;
+                theta += 2.0 * PI / (double)nSlices;
+                p2dV(n++, v[0], v[1], r, g, b, a);
+            }
+            p2dV(n++, centre.x, centre.y + radiusY, r, g, b, a);
+            p2dEmit(GL_TRIANGLE_FAN, n, FALSE, 0.0f);
+            p2dEnd(n - 1);
+            if (cull)
+            {
+                glEnable(GL_CULL_FACE);
+            }
+            return;
+        }
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     primColor4ub(colRed(c), colGreen(c),
                colBlue(c), colAlpha(c));
     v[0] = centre.x;
@@ -1006,6 +1417,48 @@ void primCircleBorder(sdword x, sdword y, sdword radInner, sdword radOuter, sdwo
 
     glShadeModel(GL_SMOOTH);
     glEnable(GL_BLEND);
+    if (nSlices * 9 <= P2D_MAX && rlPart2DBegin())
+    {   // each slice's fan (5 points) as its 3 triangles
+        sdword n = 0;
+        for (index = 0; index < nSlices; index++)
+        {
+            real32 cx0 = x0, cy0 = y0;
+            sinTheta = (real32)sin(theta);
+            cosTheta = (real32)cos(theta);
+            x0 = centreX + sinTheta * radXInner;
+            y0 = centreY + cosTheta * radYInner;
+            x1 = centreX + sinTheta * radXOuter;
+            y1 = centreY + cosTheta * radYOuter;
+            p2dV(n + 0, cx0, cy0, red, green, blue, P2D_A4(255));
+            p2dV(n + 1, centreX, centreY, red, green, blue, P2D_A4(255));
+            p2dV(n + 2, x0, y0, red, green, blue, P2D_A4(255));
+            p2dV(n + 3, x1, y1, red, green, blue, P2D_A4(0));
+            p2dV(n + 4, x2, y2, red, green, blue, P2D_A4(0));
+            n += 5;
+            x2 = x1;
+            y2 = y1;
+            theta += addAmount;
+        }
+        {   // fans to triangles (p2dEmit takes one primitive)
+            sdword k, o = 0;
+            for (k = 0; k < n; k += 5)
+            {
+                sdword i;
+                for (i = 1; i < 4; i++)
+                {
+                    p2dOut(o++, k, FALSE);
+                    p2dOut(o++, k + i, FALSE);
+                    p2dOut(o++, k + i + 1, FALSE);
+                }
+            }
+            rlPart2DAdd(GL_TRIANGLES, (const real32 (*)[2])p2dOutXY, (const ubyte (*)[4])p2dOutCol, NULL, o, 0.0f);
+        }
+        p2dEnd(n - 1);
+        glDisable(GL_BLEND);
+        glShadeModel(GL_FLAT);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     for (index = 0; index < nSlices; index++)
     {
         glBegin(GL_TRIANGLE_FAN);
@@ -1107,6 +1560,25 @@ void primBlurryPoint2(sdword x, sdword y, color c)
     ubyte *alpha, red = colRed(c), green = colGreen(c), blue = colBlue(c);
 
     glEnable(GL_BLEND);
+    if (rlPart2DBegin())
+    {
+        sdword n = 0;
+        alpha = &p2dAlphaArray1[0][0];
+        for (iY = PD1_FuzzyPointYStart; iY <= PD1_FuzzyPointYEnd; iY++)
+        {
+            for (iX = PD1_FuzzyPointXStart; iX <= PD1_FuzzyPointXEnd; iX++, alpha++)
+            {
+                p2dV(n++, primScreenToGLX((x + iX)), primScreenToGLY((y + iY)), red, green, blue, P2D_A4(*alpha));
+            }
+        }
+        p2dEmit(GL_POINTS, n, FALSE, 0.0f);
+        rlPartEnd();
+        P2D_COUNT(XRCOUNT_2D);
+        primColor4ub(0, 0, 0, 0xff);
+        glDisable(GL_BLEND);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_POINTS);
     alpha = &p2dAlphaArray1[0][0];
     for (iY = PD1_FuzzyPointYStart; iY <= PD1_FuzzyPointYEnd; iY++)
@@ -1127,6 +1599,25 @@ void primBlurryPoint22(sdword x, sdword y, color c)
     ubyte *alpha, red = colRed(c), green = colGreen(c), blue = colBlue(c);
 
     glEnable(GL_BLEND);
+    if (rlPart2DBegin())
+    {
+        sdword n = 0;
+        alpha = &p2dAlphaArray2[0][0];
+        for (iY = PD2_FuzzyPointYStart; iY <= PD2_FuzzyPointYEnd; iY++)
+        {
+            for (iX = PD2_FuzzyPointXStart; iX <= PD2_FuzzyPointXEnd; iX++, alpha++)
+            {
+                p2dV(n++, primScreenToGLX((x + iX)), primScreenToGLY((y + iY)), red, green, blue, P2D_A4(*alpha));
+            }
+        }
+        p2dEmit(GL_POINTS, n, FALSE, 0.0f);
+        rlPartEnd();
+        P2D_COUNT(XRCOUNT_2D);
+        primColor4ub(0, 0, 0, 0xff);
+        glDisable(GL_BLEND);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_POINTS);
     alpha = &p2dAlphaArray2[0][0];
     for (iY = PD2_FuzzyPointYStart; iY <= PD2_FuzzyPointYEnd; iY++)

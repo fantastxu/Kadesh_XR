@@ -82,6 +82,9 @@ typedef struct
 rlStereo;
 
 void rlStereoBegin(rlStereo *st, const GLfloat modelview[16], const GLfloat projection[16]);
+// The right eye's projection for the next rlStereoBegin calls instead of looking it up
+// (NULL: look it up): for draws queued while another mapping was current (rlpart.c).
+void rlStereoRightOverride(const GLfloat *right);
 void rlStereoDrawArrays(rlStereo *st, GLint uMVP, GLenum mode, GLint first, GLsizei count);
 void rlStereoEnd(rlStereo *st);
 

@@ -23,6 +23,10 @@
 #include "main.h"
 #include "texreg.h"
 #include "Twiddle.h"
+#include "rlpart.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 
 /*=============================================================================
@@ -533,6 +537,86 @@ bool32 glfontDisplayCharacter(fontheader* font, char ch, sdword x, sdword y, col
 }
 
 /*-----------------------------------------------------------------------------
+    Render layer (3B stage D-5): a string's glyphs go into the particle queue (rlpart.c)
+    when rlPart2DBegin allows: the same quads (the strip's two triangles), texture
+    coordinates and colours as glfontDisplayCharacter, one run per font page. Within a
+    deferred pass (render.c) consecutive strings go in a few native draws.
+-----------------------------------------------------------------------------*/
+#define GLFONT_QUEUE_GLYPHS     128
+
+static real32 gfqXY[GLFONT_QUEUE_GLYPHS * 6][2];
+static real32 gfqUV[GLFONT_QUEUE_GLYPHS * 6][2];
+static ubyte gfqColor[GLFONT_QUEUE_GLYPHS * 6][4];
+static sdword gfqN;                     // vertices
+static GLuint gfqPage;                  // font page of the queued glyphs
+
+static void glfontQueueFlush(void)
+{
+    if (gfqN > 0)
+    {
+        rlPart2DTexture(gfqPage);
+        rlPart2DAdd(GL_TRIANGLES, (const real32 (*)[2])gfqXY, (const ubyte (*)[4])gfqColor,
+                    (const real32 (*)[2])gfqUV, gfqN, 0.0f);
+        gfqN = 0;
+    }
+}
+
+// glfontDisplayCharacter into the queue (alpha as primColor3ub sets it)
+static bool32 glfontQueueCharacter(fontheader* font, char ch, sdword x, sdword y, color c, ubyte alpha)
+{
+    static const int order[6] = { 0, 1, 2, 2, 1, 3 };  // the strip's triangles
+    glfontheader* glfont = (glfontheader*)font->glFont;
+    sdword charIndex = (sdword)((ubyte)ch), i;
+    charheader* fcharacter = font->character[charIndex];
+    glfontcharacter* character = &glfont->character[charIndex];
+    glfontpage* page = character->page;
+    real32 sBegin, sEnd, tBegin, tEnd, vx[4], vy[4], vs[4], vt[4];
+
+    if (page == NULL)
+    {
+        return FALSE;
+    }
+    sBegin = (real32)character->u * page->oneOverWidth;
+    sEnd   = (real32)(character->u + fcharacter->width) * page->oneOverWidth;
+    tBegin = (real32)character->v * page->oneOverHeight;
+    tEnd   = (real32)(character->v + fcharacter->height) * page->oneOverHeight;
+    if (page->glhandle != gfqPage || gfqN + 6 > GLFONT_QUEUE_GLYPHS * 6)
+    {
+        glfontQueueFlush();
+        gfqPage = page->glhandle;
+    }
+    vs[0] = sBegin; vt[0] = tEnd;
+    vx[0] = primScreenToGLX(x + fcharacter->offsetX);
+    vy[0] = primScreenToGLY(y + fcharacter->offsetY);
+    vs[1] = sBegin; vt[1] = tBegin;
+    vx[1] = primScreenToGLX(x + fcharacter->offsetX);
+    vy[1] = primScreenToGLY(y + fcharacter->offsetY + fcharacter->height);
+    vs[2] = sEnd; vt[2] = tEnd;
+    vx[2] = primScreenToGLX(x + fcharacter->offsetX + fcharacter->width);
+    vy[2] = primScreenToGLY(y + fcharacter->offsetY);
+    vs[3] = sEnd; vt[3] = tBegin;
+    vx[3] = primScreenToGLX(x + fcharacter->offsetX + fcharacter->width);
+    vy[3] = primScreenToGLY(y + fcharacter->offsetY + fcharacter->height);
+    for (i = 0; i < 6; i++, gfqN++)
+    {
+        const int k = order[i];
+        gfqXY[gfqN][0] = vx[k];
+        gfqXY[gfqN][1] = vy[k];
+        gfqUV[gfqN][0] = vs[k];
+        gfqUV[gfqN][1] = vt[k];
+        gfqColor[gfqN][0] = colRed(c);
+        gfqColor[gfqN][1] = colGreen(c);
+        gfqColor[gfqN][2] = colBlue(c);
+        gfqColor[gfqN][3] = alpha;
+    }
+    lastGLHandle = page->glhandle;
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_GLYPHS, 1);
+#endif
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
     Name        : glfontDisplayString
     Description : display a string of characters from a GL font
     Inputs      : font - the font
@@ -553,6 +637,8 @@ bool32 glfontDisplayString(fontheader* font, char* string, sdword x, sdword y, c
     bool32 rval;
     sdword brights[3];
     color bright, colour;
+    bool32 queued = FALSE;
+    color lastColour = 0;
 
     glfont = (glfontheader*)font->glFont;
 
@@ -584,6 +670,23 @@ bool32 glfontDisplayString(fontheader* font, char* string, sdword x, sdword y, c
     rndAdditiveBlends(FALSE);
     glShadeModel(GL_FLAT);
     rndTextureEnvironment(RTE_Modulate);
+
+    {   // the render layer's queue: the state with the first glyph's page bound (as drawing it would)
+        for (charp = string; *charp != '\0'; charp++)
+        {
+            if (glfont->character[(ubyte)*charp].page != NULL)
+            {
+                break;
+            }
+        }
+        if (*charp != '\0' && rlPart2DOn())
+        {
+            glBindTexture(GL_TEXTURE_2D, glfont->character[(ubyte)*charp].page->glhandle);
+            queued = rlPart2DBegin();
+            gfqN = 0;
+            gfqPage = glfont->character[(ubyte)*charp].page->glhandle;
+        }
+    }
 
     //initial screen location
     sx = x;
@@ -628,9 +731,34 @@ bool32 glfontDisplayString(fontheader* font, char* string, sdword x, sdword y, c
         }
         fcharacter = font->character[(ubyte)*charp];
         //display the character
-        (void)glfontDisplayCharacter(font, *charp, sx, sy, colour);
+        if (queued)
+        {
+            if (glfontQueueCharacter(font, *charp, sx, sy, colour,
+                                     (ubyte)(primAlphaScale == 255 ? 255 : primAlphaScale)))
+            {
+                lastColour = colour;
+            }
+        }
+        else
+        {
+#ifdef HW_ENABLE_XR
+            xrPerfCount(XRCOUNT_GLYPHS_OLD, 1);
+#endif
+            (void)glfontDisplayCharacter(font, *charp, sx, sy, colour);
+        }
         //advance screen location
         sx += fcharacter->width + fontCurrentFont->spacing;
+    }
+
+    if (queued)
+    {   // queued; the state drawing them would leave: the last page bound, the last colour
+        glfontQueueFlush();
+        rlPartEnd();
+        if (lastGLHandle != 0)
+        {
+            glBindTexture(GL_TEXTURE_2D, lastGLHandle);
+            primColor3ub(colRed(lastColour), colGreen(lastColour), colBlue(lastColour));
+        }
     }
 
     //reset state

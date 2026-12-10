@@ -2438,6 +2438,9 @@ int xrFrameBegin(void)
                              perfCounts[XRCOUNT_CLOUD_TRIS] / (double)fpsFrames, perfCounts[XRCOUNT_CLOUD_OLD] / (double)fpsFrames,
                              perfCounts[XRCOUNT_HS] / (double)fpsFrames, perfCounts[XRCOUNT_HS_OLD] / (double)fpsFrames,
                              perfCounts[XRCOUNT_HS_CLIP] / (double)fpsFrames, perfCounts[XRCOUNT_HS_CLIP_OLD] / (double)fpsFrames);
+                        LOGI("perf new renderer: 2D primitives and cursor %.0f queued, %.0f old path; text %.0f glyphs queued, %.0f old path per frame (all passes)",
+                             perfCounts[XRCOUNT_2D] / (double)fpsFrames, perfCounts[XRCOUNT_2D_OLD] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_GLYPHS] / (double)fpsFrames, perfCounts[XRCOUNT_GLYPHS_OLD] / (double)fpsFrames);
                     }
                 }
                 memset(perfTicks, 0, sizeof(perfTicks));
