@@ -3173,6 +3173,29 @@ static bool32 smViewportUpdate(void)
     return TRUE;
 }
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : smXrFarPlane
+    Description : Far clip distance of the map in the headset. The flat view's projection
+                  ends with glScalef(smProjectionScale) (0.5), which halves depth too, so
+                  nothing is ever beyond its far plane. The eyes can't use that scale, and the
+                  horizon ring (radius smCurrentCameraDistance * smWorldPlaneDistanceFactor
+                  around the look-at point) reaches past smCamera.clipPlaneFar when zoomed out:
+                  its far side was cut off. Reach past the ring's far side instead, with room
+                  for the eye's offset from the camera (head movement at the map's scale).
+----------------------------------------------------------------------------*/
+static real32 smXrFarPlane(void)
+{
+    vector d;
+    real32 cameraDistance, reach;
+
+    vecSub(d, smCamera.eyeposition, smCamera.lookatpoint);
+    cameraDistance = fsqrt(vecMagnitudeSquared(d));
+    reach = (cameraDistance * 1.5f + smCurrentCameraDistance * smWorldPlaneDistanceFactor) * 1.1f;
+    return max(smCamera.clipPlaneFar, reach);
+}
+#endif
+
 static void smLookAt(void)
 {
 #if RND_CAMERA_OFFSET
@@ -3223,7 +3246,7 @@ static void smViewportDraw(void)
     }
     else if (eyePass || uiPass)
     {   // the eye's frustum or the UI layer's; no projection scale, which would break stereo
-        rndXrSensorsProjection(smCamera.fieldofview, smCamera.clipPlaneNear, smCamera.clipPlaneFar);
+        rndXrSensorsProjection(smCamera.fieldofview, smCamera.clipPlaneNear, smXrFarPlane());
     }
     else
 #endif
