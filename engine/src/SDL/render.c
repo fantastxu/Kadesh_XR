@@ -3712,6 +3712,61 @@ static void rndShipMeshPrepass(Camera *camera)
     rlMeshBatchEnd();
 }
 
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Name        : rndXrLodScaleUpdate
+    Description : LOD in the headset. The game picks a ship's level of detail by its distance
+                  from the camera (lodLevelGet: squared distance against the LOD table times
+                  lodScaleFactor). Two things made ships drop to their crude meshes while still
+                  tens of pixels big in the headset:
+                  - auto-LOD (AutoLOD.c) lowers lodScaleFactor until the polygons drawn fit the
+                    options' detail budget (22 * detail, 1892 at the default 86: a 1999
+                    graphics card's), so in any sizeable fleet it sits at its minimum, 0.1
+                    (switch distances x0.32). The headset isn't limited by polygons (it is CPU
+                    bound per ship), so the eyes use the factor's largest value instead.
+                  - the table is tuned for the flat view: the window's height over the camera's
+                    vertical field of view. The eyes see the same angles (the eye is at the
+                    camera, at any world scale) with more pixels per radian (x1.18 on Quest 3),
+                    so the distances are scaled by that ratio (squared: the table holds squared
+                    distances) and a ship switches at the same size in headset pixels.
+                  debug.hw.xrlod (Android property, read twice a second): 0 = the flat game's
+                  LOD, 1 = pixel ratio only (auto-LOD kept), 2 = both (default).
+    Inputs      : camera - the main view's camera (an eye or UI pass), NULL: flat LOD
+----------------------------------------------------------------------------*/
+static void rndXrLodScaleUpdate(Camera *camera)
+{
+    static Uint32 next = 0;
+    static sdword mode = 2;
+    float t[4];
+    int eyeWidth, eyeHeight;
+    real32 flatPixels, eyePixels, base;
+    Uint32 now = SDL_GetTicks();
+
+#ifdef __ANDROID__
+    if (now >= next)
+    {
+        char value[PROP_VALUE_MAX];
+        next = now + 500;
+        mode = __system_property_get("debug.hw.xrlod", value) > 0 ? atoi(value) : 2;
+    }
+#endif
+    if (camera == NULL || mode == 0)
+    {
+        lodXrScaleFactor = 0.0f;
+        return;
+    }
+    // pixels per unit of tangent at the view's centre: the flat window, the eye's recommended
+    // size (not the XR menu's eye resolution, which only trades sharpness for speed).
+    // alodGetMax(): auto-LOD's largest factor (AutoLOD.script), the one it uses with noLOD.
+    flatPixels = (real32)MAIN_WindowHeight / 2.0f / (real32)tan(DEG_TO_RAD(camera->fieldofview) / 2.0f);
+    xrEyeMaxSize(&eyeWidth, &eyeHeight);
+    xrEyeFrustum(0, t);
+    eyePixels = (real32)eyeHeight / (t[3] - t[2]);
+    base = mode == 2 ? alodGetMax() : lodScaleFactor;
+    lodXrScaleFactor = base * (eyePixels * eyePixels) / (flatPixels * flatPixels);
+}
+#endif
+
 void rndMainViewRenderFunction(Camera *camera)
 {
     Node *objnode;
@@ -3744,6 +3799,10 @@ void rndMainViewRenderFunction(Camera *camera)
     // and picking need (selection circles and their scaling, LODs, the move disc callback),
     // not the drawing itself, which costs as much CPU as an eye pass.
     bool32 noDraw = rndUiLayerPass;
+
+#ifdef HW_ENABLE_XR
+    rndXrLodScaleUpdate(rndEyeIndex >= 0 || rndUiLayerPass ? camera : NULL);
+#endif
 
 #ifdef HW_ENABLE_XR
     if (!rndXrPicking)      // (picking: the pick camera pass after the UI pass sets it)

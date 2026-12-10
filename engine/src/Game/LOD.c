@@ -85,6 +85,7 @@ scriptStructEntry lodScriptTable[] =
 
 //scaling factor for the LOD's
 real32 lodScaleFactor = LOD_ScaleFactor;
+real32 lodXrScaleFactor = 0.0f;
 
 //fixed version of above factor for debugging reasons
 #if LOD_SCALE_DEBUG
@@ -267,7 +268,7 @@ sdword lodDrawingMode = FALSE;
 #endif
 lod *lodLevelGet(void *spaceObj, vector *camera, vector *ship)
 {
-    real32 distance;
+    real32 distance, scaleFactor;
     //TODO(type safety, 2026-04-24): Take SpaceObj* instead of void*
     SpaceObj *obj = (SpaceObj *)spaceObj;
     lodinfo *info = obj->staticinfo->LOD;
@@ -283,7 +284,8 @@ lod *lodLevelGet(void *spaceObj, vector *camera, vector *ship)
         lodScaleFactor = lodDebugScaleFactor;
     }
 #endif
-    if (distance > info->level[obj->currentLOD].bOff * lodScaleFactor)
+    scaleFactor = lodXrScaleFactor != 0.0f ? lodXrScaleFactor : lodScaleFactor;
+    if (distance > info->level[obj->currentLOD].bOff * scaleFactor)
     {                                                       //if drop a level of detail
         do
         {
@@ -294,11 +296,11 @@ lod *lodLevelGet(void *spaceObj, vector *camera, vector *ship)
                 break;
             }
         }
-        while (distance > info->level[obj->currentLOD].bOff * lodScaleFactor);
+        while (distance > info->level[obj->currentLOD].bOff * scaleFactor);
     }
     else
     {
-        while (obj->currentLOD > 0 && distance < info->level[obj->currentLOD - 1].bOn * lodScaleFactor)
+        while (obj->currentLOD > 0 && distance < info->level[obj->currentLOD - 1].bOn * scaleFactor)
         {                                                   //if go higher level of detail
             obj->currentLOD--;                              //go to higher level
         }

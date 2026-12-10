@@ -103,6 +103,8 @@ extern sdword lodDrawingMode;
 
 //scaling factor for the LOD's
 extern real32 lodScaleFactor;
+//XR: if not 0, used instead of lodScaleFactor (set each frame by render.c, rndXrLodScaleUpdate)
+extern real32 lodXrScaleFactor;
 
 #if LOD_SCALE_DEBUG
 extern real32 lodDebugScaleFactor;
