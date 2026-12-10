@@ -19,6 +19,7 @@
 #include "Memory.h"
 #include "render.h"
 #include "rglu.h"
+#include "rlbg.h"
 #include "texreg.h"
 #include "Universe.h"
 #include "Vector.h"
@@ -49,6 +50,8 @@ static GLfloat _bgColor[4];
 static GLubyte _bgByte[4];
 
 static sdword btgFade = 255;
+
+static udword btgSerial = 0;    // changes at each load (render layer: rlbg.c)
 
 typedef struct btgTransVertex
 {
@@ -1081,6 +1084,77 @@ void btgConvertVerts(void)
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, btgHead->numPolys * 3 * sizeof(uword), btgIndices, GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     }
+    btgSerial++;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : btgRenderLayerSet
+    Description : hands the converted background to the render layer (rlbg.c): the
+                  polygons as triangles with each vertex's colour and alpha * brightness,
+                  the star sprites (those with a texture) as two triangles each
+    Inputs      :
+    Outputs     :
+    Return      :
+----------------------------------------------------------------------------*/
+static void btgRenderLayerSet(void)
+{
+    static const int corner[6] = { 0, 1, 2, 2, 1, 3 };  // the triangle strip ll, lr, ul, ur
+    rlBgPolyVertex* verts;
+    rlBgTexVertex*  stars;
+    udword*         textures;
+    udword          i, k, nStars;
+
+    verts = memAlloc(3 * btgHead->numPolys * sizeof(rlBgPolyVertex) + 1, "btg rl verts", 0);
+    for (i = 0; i < 3 * btgHead->numPolys; i++)
+    {
+        udword n = btgIndices[i];
+        btgVertex* in = btgVerts + n;
+        verts[i].x = btgTransVerts[n].position.x;
+        verts[i].y = btgTransVerts[n].position.y;
+        verts[i].z = btgTransVerts[n].position.z;
+        verts[i].r = (ubyte)in->red;
+        verts[i].g = (ubyte)in->green;
+        verts[i].b = (ubyte)in->blue;
+        verts[i].pad = 0;
+        verts[i].weight = (real32)(in->alpha * in->brightness);
+    }
+
+    stars = memAlloc(6 * btgHead->numStars * sizeof(rlBgTexVertex) + 1, "btg rl stars", 0);
+    textures = memAlloc(btgHead->numStars * sizeof(udword) + 1, "btg rl textures", 0);
+    for (i = 0, nStars = 0; i < btgHead->numStars; i++)
+    {
+        const btgStar* in = btgStars + i;
+        const btgTransStar* t = btgTransStars + i;
+        const vector* pos[4];
+        const GLfloat* uv[4];
+        if (in->glhandle == 0)
+        {
+            continue;
+        }
+        pos[0] = &t->ll; uv[0] = t->llt;
+        pos[1] = &t->lr; uv[1] = t->lrt;
+        pos[2] = &t->ul; uv[2] = t->ult;
+        pos[3] = &t->ur; uv[3] = t->urt;
+        for (k = 0; k < 6; k++)
+        {
+            rlBgTexVertex* v = &stars[nStars * 6 + k];
+            v->x = pos[corner[k]]->x;
+            v->y = pos[corner[k]]->y;
+            v->z = pos[corner[k]]->z;
+            v->u = uv[corner[k]][0];
+            v->v = uv[corner[k]][1];
+            v->r = (ubyte)in->red;
+            v->g = (ubyte)in->green;
+            v->b = (ubyte)in->blue;
+            v->a = (ubyte)in->alpha;
+        }
+        textures[nStars++] = in->glhandle;
+    }
+
+    rlBgBtgSet(btgSerial, verts, (sdword)(3 * btgHead->numPolys), stars, textures, (sdword)nStars);
+    memFree(textures);
+    memFree(stars);
+    memFree(verts);
 }
 
 /*-----------------------------------------------------------------------------
@@ -1175,6 +1249,7 @@ void btgRender(void)
     GLboolean texOn, blendOn, depthOn;
     udword* dlast;
     udword* dnext;
+    bool32 native;
     static sdword lastFade = 255;
 
 #if MR_KEYBOARD_CHEATS
@@ -1213,6 +1288,35 @@ void btgRender(void)
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_BLEND);
     rndAdditiveBlends(FALSE);
+
+    //the render layer (rlbg.c) draws it from static buffers
+    native = rlBgReady();
+#if MR_KEYBOARD_CHEATS
+    if (gMosaic)
+    {   // (flat shading)
+        native = FALSE;
+    }
+#endif
+    if (native)
+    {
+        if (!rlBgBtgHas(btgSerial))
+        {
+            btgRenderLayerSet();
+        }
+        if (btgFade < 0)
+        {
+            btgFade = 255;
+        }
+        rlBgBtgDrawPolys(btgFade, _bgByte);
+
+        glEnable(GL_BLEND);
+        rndAdditiveBlends(TRUE);
+        trClearCurrent();
+        glEnable(GL_TEXTURE_2D);
+        rndTextureEnvironment(RTE_Modulate);
+        rlBgBtgDrawStars();
+        goto restore;
+    }
 
     if (useVBO) glBindBuffer(GL_ARRAY_BUFFER, vboTransVerts);
 
@@ -1277,6 +1381,7 @@ void btgRender(void)
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
 
+restore:
     glDisable(GL_BLEND);
 
     rndAdditiveBlends(FALSE);

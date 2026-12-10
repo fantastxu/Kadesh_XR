@@ -7,6 +7,7 @@
 =============================================================================*/
 
 #include "rlayer.h"
+#include "rlbg.h"
 #include "render.h"
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
@@ -2538,11 +2539,11 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
     if (bDrawStars && gameIsRunning)
     {
         bool32 blends, pointSize;
+        real32 smallSize = 1.0f, bigSize = 1.0f;
+        sdword numSmall = universe.star3dinfo->Num3dStars - NUM_BIG_STARS;
 
         blends = TRUE;
         pointSize = TRUE;
-
-        glPointSize(1.0f);
 
         if (blends)
         {
@@ -2552,9 +2553,28 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
             rndAdditiveBlends(showBackgrounds);
             if (pointSize && (MAIN_WindowWidth > 1024))
             {
-                glPointSize(1.2f);
+                smallSize = 1.2f;
             }
         }
+        if (blends && pointSize)
+        {
+            switch (MAIN_WindowWidth)
+            {
+            case 640:
+            case 800:
+                bigSize = 2.1f;
+                break;
+            case 1024:
+                bigSize = 2.5f;
+                break;
+            case 1280:
+                bigSize = 2.65f;
+                break;
+            default:
+                bigSize = 2.8f;
+            }
+        }
+        glPointSize(smallSize);
 
         //need to reset the projection matrix
         glMatrixMode(GL_PROJECTION);
@@ -2562,43 +2582,34 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
         rndPerspective(btgFieldOfView, rndAspectRatio,
                         rndNear(camera->clipPlaneNear), camera->clipPlaneFar);
 
-        //draw small stars
-        glEnableClientState(GL_COLOR_ARRAY);
-        glEnableClientState(GL_VERTEX_ARRAY);
-        if (useVBO) {
-            glBindBuffer(GL_ARRAY_BUFFER, vboStars);
-            glColorPointer(4, GL_UNSIGNED_BYTE, 16, 0);
-            glVertexPointer(3, GL_FLOAT, 16, (GLubyte*)4);
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-        } else {
-            glColorPointer(4, GL_UNSIGNED_BYTE, 16, (GLubyte*)stararray);
-            glVertexPointer(3, GL_FLOAT, 16, ((GLubyte*)stararray) + 4);
-        }
-        glDrawArrays(GL_POINTS, 0, universe.star3dinfo->Num3dStars - NUM_BIG_STARS);
-
-        if (blends && pointSize)
+        //the render layer (rlbg.c) draws them from a static buffer
+        if (rlBgReady() && rlBgStarsDraw(0, numSmall, smallSize))
         {
-            switch (MAIN_WindowWidth)
-            {
-            case 640:
-            case 800:
-                glPointSize(2.1f);
-                break;
-            case 1024:
-                glPointSize(2.5f);
-                break;
-            case 1280:
-                glPointSize(2.65f);
-                break;
-            default:
-                glPointSize(2.8f);
-            }
+            glPointSize(bigSize);
+            rlBgStarsDraw(numSmall, NUM_BIG_STARS, bigSize);
         }
+        else
+        {
+            //draw small stars
+            glEnableClientState(GL_COLOR_ARRAY);
+            glEnableClientState(GL_VERTEX_ARRAY);
+            if (useVBO) {
+                glBindBuffer(GL_ARRAY_BUFFER, vboStars);
+                glColorPointer(4, GL_UNSIGNED_BYTE, 16, 0);
+                glVertexPointer(3, GL_FLOAT, 16, (GLubyte*)4);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+            } else {
+                glColorPointer(4, GL_UNSIGNED_BYTE, 16, (GLubyte*)stararray);
+                glVertexPointer(3, GL_FLOAT, 16, ((GLubyte*)stararray) + 4);
+            }
+            glDrawArrays(GL_POINTS, 0, numSmall);
 
-        //draw big stars
-        glDrawArrays(GL_POINTS, (universe.star3dinfo->Num3dStars - NUM_BIG_STARS), NUM_BIG_STARS);
-        glDisableClientState(GL_COLOR_ARRAY);
-        glDisableClientState(GL_VERTEX_ARRAY);
+            //draw big stars
+            glPointSize(bigSize);
+            glDrawArrays(GL_POINTS, numSmall, NUM_BIG_STARS);
+            glDisableClientState(GL_COLOR_ARRAY);
+            glDisableClientState(GL_VERTEX_ARRAY);
+        }
 
         if (blends)
         {
@@ -3846,6 +3857,7 @@ void rndMainViewRenderFunction(Camera *camera)
                 ptr->v[2] = star->position.z;
             }
 
+            rlBgStarsSet(stararray, numstars);          // the render layer's copy (rlbg.c)
             if (useVBO) {
                 glGenBuffers(1, &vboStars);
                 glBindBuffer(GL_ARRAY_BUFFER, vboStars);
