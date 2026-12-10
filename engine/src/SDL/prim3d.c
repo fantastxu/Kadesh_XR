@@ -18,6 +18,11 @@
 #include "LinkedList.h"
 #include "Memory.h"
 #include "render.h"
+#include "rlpart.h"
+#include "texreg.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #ifdef _WIN32
     #include <windows.h>
@@ -36,6 +41,199 @@ typedef struct
 //globals
 LinkedList CircleList;
 
+/*-----------------------------------------------------------------------------
+    Render layer (3B stage D): lines, circles, points and the solid and textured
+    billboards go into the particle queue (rlpart.c) when rlPartPrimBegin allows (native
+    drawing, HW_RL_PRIM / debug.hw.rlprim not 0, lighting and fog off): same vertices and
+    colours, transformed to eye space there, drawn with others of the same state in one
+    native draw for both eyes. The GL state changes the old paths leave behind (blend
+    function, blending, shade model, point size) are made the same way. Within a deferred
+    stretch (rlPartDefer: the main view's render list, the post-object callback, the
+    sensors manager's blobs and movement mechanism) they wait for the next draw.
+-----------------------------------------------------------------------------*/
+#define PRIM3D_MAX_POINTS   1040    // circles up to 256 slices with spokes
+
+static real32 prim3dPoints[PRIM3D_MAX_POINTS][3];
+static ubyte prim3dColors[PRIM3D_MAX_POINTS][4];
+
+#ifdef HW_ENABLE_XR
+#define PRIM3D_COUNT(what)  xrPerfCount(what, 1)
+#else
+#define PRIM3D_COUNT(what)
+#endif
+
+static void prim3dPoint(sdword i, real32 x, real32 y, real32 z)
+{
+    prim3dPoints[i][0] = x;
+    prim3dPoints[i][1] = y;
+    prim3dPoints[i][2] = z;
+}
+
+// prim3dPoints[0..n) as line pairs, all in colour c (alpha a), blending as rlPartLines
+static void prim3dLinesQueue(sdword n, color c, ubyte a, sdword blend)
+{
+    GLfloat lineWidth = 1.0f;
+    sdword i;
+
+    for (i = 0; i < n; i++)
+    {
+        prim3dColors[i][0] = colRed(c);
+        prim3dColors[i][1] = colGreen(c);
+        prim3dColors[i][2] = colBlue(c);
+        prim3dColors[i][3] = a;
+    }
+    glGetFloatv(GL_LINE_WIDTH, &lineWidth);
+    rlPartLines((const real32 (*)[3])prim3dPoints, (const ubyte (*)[4])prim3dColors, n, blend, lineWidth);
+    rlPartEnd();
+    PRIM3D_COUNT(XRCOUNT_PRIM);
+}
+
+// one point in colour c (alpha a), point size, blending as rlPartPoints
+static void prim3dPointQueue(vector *p, real32 size, color c, ubyte a, sdword blend)
+{
+    prim3dPoint(0, p->x, p->y, p->z);
+    prim3dColors[0][0] = colRed(c);
+    prim3dColors[0][1] = colGreen(c);
+    prim3dColors[0][2] = colBlue(c);
+    prim3dColors[0][3] = a;
+    rlPartPoints((const real32 (*)[3])prim3dPoints, (const ubyte (*)[4])prim3dColors, 1, blend, size);
+    rlPartEnd();
+    PRIM3D_COUNT(XRCOUNT_PRIM);
+}
+
+// the old triangle fan (centre, nSlices points around from the top, the top again) as
+// triangles in colour c (alpha a), untextured or, with texturing left on, sampling the
+// bound texture at the current texture coordinate; FALSE if the queue can't draw it now
+static bool32 prim3dFanQueue(vector *centre, real32 radius, sdword nSlices, color c, ubyte a)
+{
+    GLboolean depthMask = GL_TRUE;
+    sdword index, n = 0, blend;
+    double theta;
+    real32 x0, y0;
+
+    rlPartMeshRun run;
+    bool32 textured;
+
+    if (nSlices < 1 || nSlices * 3 > PRIM3D_MAX_POINTS)
+    {
+        return FALSE;
+    }
+    textured = glIsEnabled(GL_TEXTURE_2D);
+    if (textured)
+    {   // texturing left on: the old fan samples the bound texture at the current coordinate
+        if (!rlPartMeshRunState(&run, TRUE) || run.untextured)
+        {
+            return FALSE;
+        }
+        blend = 0;
+    }
+    else
+    {
+        blend = rlPartBlendNow();
+        if (blend < 0)
+        {
+            return FALSE;
+        }
+    }
+    x0 = centre->x;                                         // the top point
+    y0 = centre->y + radius;
+    for (index = 0, theta = 0.0; index < nSlices; index++)
+    {
+        real32 x1, y1;
+        theta += 2.0 * PI / (double)nSlices;
+        if (index == nSlices - 1)
+        {                                                   // the closing point
+            x1 = centre->x;
+            y1 = centre->y + radius;
+        }
+        else
+        {
+            x1 = centre->x + (real32)(sin(theta)) * radius;
+            y1 = centre->y + (real32)(cos(theta)) * radius;
+        }
+        prim3dPoint(n++, centre->x, centre->y, centre->z);
+        prim3dPoint(n++, x0, y0, centre->z);
+        prim3dPoint(n++, x1, y1, centre->z);
+        x0 = x1;
+        y0 = y1;
+    }
+    if (textured)
+    {
+        static real32 uv[PRIM3D_MAX_POINTS][2];
+        GLfloat t[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+        glGetFloatv(GL_CURRENT_TEXTURE_COORDS, t);
+        for (index = 0; index < n; index++)
+        {
+            uv[index][0] = t[0];
+            uv[index][1] = t[1];
+        }
+        run.color[0] = colRed(c);
+        run.color[1] = colGreen(c);
+        run.color[2] = colBlue(c);
+        run.color[3] = a;
+        rlPartMeshTriangles(&run, (const real32 (*)[3])prim3dPoints, (const real32 (*)[2])uv, n);
+        rlPartEnd();
+        PRIM3D_COUNT(XRCOUNT_PRIM);
+        return TRUE;
+    }
+    for (index = 0; index < n; index++)
+    {
+        prim3dColors[index][0] = colRed(c);
+        prim3dColors[index][1] = colGreen(c);
+        prim3dColors[index][2] = colBlue(c);
+        prim3dColors[index][3] = a;
+    }
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    rlPartTriangles((const real32 (*)[3])prim3dPoints, (const ubyte (*)[4])prim3dColors, n, blend,
+                    depthMask, glIsEnabled(GL_CULL_FACE));
+    rlPartEnd();
+    PRIM3D_COUNT(XRCOUNT_PRIM);
+    return TRUE;
+}
+
+// the old textured square (triangle strip on z = 0 around p1) with the texture bound and
+// the state set now, colour c with alpha (textureAlpha: the texture has alpha, TRF_Alpha);
+// FALSE if the queue can't draw it now
+static bool32 prim3dTextureQueue(vector *p1, real32 halfsize, color c, real32 alpha, bool32 textureAlpha)
+{
+    static const real32 corner[6][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
+    real32 positions[6][3], uv[6][2];
+    rlPartMeshRun run;
+    sdword i;
+
+    if (!rlPartMeshRunStateEnv(&run, TRUE, TRUE) || run.untextured)
+    {
+        return FALSE;
+    }
+    run.color[3] = alpha <= 0.0f ? 0 : alpha >= 1.0f ? 255 : (ubyte)(alpha * 255.0f + 0.5f);
+    if (run.replace)
+    {   // GL_REPLACE: the texture's colour; its alpha, or for textures without one the colour's
+        run.color[0] = run.color[1] = run.color[2] = 255;
+        if (textureAlpha)
+        {
+            run.color[3] = 255;
+        }
+    }
+    else
+    {
+        run.color[0] = colRed(c);
+        run.color[1] = colGreen(c);
+        run.color[2] = colBlue(c);
+    }
+    for (i = 0; i < 6; i++)
+    {   // the strip's triangles: 0 1 2, 2 1 3
+        positions[i][0] = p1->x + corner[i][0] * halfsize;
+        positions[i][1] = p1->y + corner[i][1] * halfsize;
+        positions[i][2] = 0.0f;
+        uv[i][0] = corner[i][0] > 0.0f ? 1.0f : 0.0f;
+        uv[i][1] = corner[i][1] > 0.0f ? 1.0f : 0.0f;
+    }
+    rlPartMeshTriangles(&run, (const real32 (*)[3])positions, (const real32 (*)[2])uv, 6);
+    rlPartEnd();
+    PRIM3D_COUNT(XRCOUNT_PRIM);
+    return TRUE;
+}
+
 /*=============================================================================
     Functions:
 =============================================================================*/
@@ -50,6 +248,16 @@ LinkedList CircleList;
 void primLine3(vector *p1, vector *p2, color c)
 {
     bool32 blendon = FALSE;
+
+    if (rlPartPrimBegin())
+    {   // (blending on, alpha 1: as the old path; blending is back as it was)
+        rndAdditiveBlends(FALSE);
+        prim3dPoint(0, p1->x, p1->y, p1->z);
+        prim3dPoint(1, p2->x, p2->y, p2->z);
+        prim3dLinesQueue(2, c, 255, 1);
+        return;
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
 
     blendon = glIsEnabled(GL_BLEND);
     if (!blendon) glEnable(GL_BLEND);
@@ -84,6 +292,12 @@ void primCircleSolid3(vector *centre, real32 radius, sdword nSlices, color c)
     GLfloat v[3];
     double theta;
 
+    if (rlPartPrimBegin() && prim3dFanQueue(centre, radius, nSlices, c, 255))
+    {
+        return;
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
+
     v[0] = centre->x;
     v[1] = centre->y;
     v[2] = centre->z;
@@ -117,6 +331,16 @@ void primCircleSolid3Fade(vector *centre, real32 radius, sdword nSlices, color c
         glEnable(GL_BLEND);
         rndAdditiveBlends(FALSE);
     }
+
+    if (rlPartPrimBegin() && prim3dFanQueue(centre, radius, nSlices, c, (ubyte)(fade * 255.0f)))
+    {
+        if (!blend)
+        {
+            glDisable(GL_BLEND);
+        }
+        return;
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
 
     v[0] = centre->x;
     v[1] = centre->y;
@@ -239,6 +463,35 @@ void primCircleOutline3(vector *centre, real32 radius, sdword nSlices,
     {
         nSpokes = nSlices / nSpokes;
     }
+
+    if (nSlices <= 256 && rlPartPrimBegin())
+    {   // the loop's segments (rim point i to i + 1, the last back to the first) and the spokes
+        sdword n = 0;
+        glShadeModel(GL_SMOOTH);
+        rndAdditiveBlends(FALSE);
+        vec_ptr = &vertices->vertice[0];
+        for (index = 0; index <= nSlices; index++)
+        {
+            vector *next = &vertices->vertice[index < nSlices ? index + 1 : 0];
+            prim3dPoint(n++, centre->x + vec_ptr[index].x * radius, centre->y + vec_ptr[index].y * radius,
+                        centre->z + vec_ptr[index].z * radius);
+            prim3dPoint(n++, centre->x + next->x * radius, centre->y + next->y * radius,
+                        centre->z + next->z * radius);
+        }
+        if (nSpokes)
+        {
+            for (index = 0; index <= nSlices; index += nSpokes)
+            {
+                prim3dPoint(n++, centre->x, centre->y, centre->z);
+                prim3dPoint(n++, centre->x + vec_ptr[index].x * radius, centre->y + vec_ptr[index].y * radius,
+                            centre->z + vec_ptr[index].z * radius);
+            }
+        }
+        prim3dLinesQueue(n, color, 255, 1);                // (blending on, alpha 1)
+        glDisable(GL_BLEND);
+        return;
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
 
     c[0] = centre->x;                                       //compute centre point
     c[1] = centre->y;
@@ -419,6 +672,26 @@ void primEllipseOutlineZ(vector *centre, real32 rx, real32 ry, sdword nSegments,
     x = centre->x;
     y = centre->y;
     rim[2] = centre->z;
+    if (nSegments >= 1 && nSegments * 2 <= PRIM3D_MAX_POINTS && rlPartPrimBegin())
+    {
+        sdword blend = rlPartBlendNow();
+        if (blend >= 0)
+        {   // the strip's segments
+            sdword n = 0;
+            real32 x0 = x + (real32)sin(theta) * rx, y0 = y + (real32)cos(theta) * ry;
+            for (; nSegments > 0; nSegments--)
+            {
+                theta += thetaDelta;
+                prim3dPoint(n++, x0, y0, rim[2]);
+                x0 = x + (real32)sin(theta) * rx;
+                y0 = y + (real32)cos(theta) * ry;
+                prim3dPoint(n++, x0, y0, rim[2]);
+            }
+            prim3dLinesQueue(n, c, 255, blend);
+            return;
+        }
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
     glBegin(GL_LINE_STRIP);
     for (; nSegments >= 0; nSegments--)
     {
@@ -441,6 +714,18 @@ void primEllipseOutlineZ(vector *centre, real32 rx, real32 ry, sdword nSegments,
 ----------------------------------------------------------------------------*/
 void primPoint3(vector *p1, color c)
 {
+    if (rlPartPrimBegin())
+    {
+        sdword blend = rlPartBlendNow();
+        if (blend >= 0)
+        {
+            GLfloat size = 1.0f;
+            glGetFloatv(GL_POINT_SIZE, &size);
+            prim3dPointQueue(p1, size, c, 255, blend);
+            return;
+        }
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
     glBegin(GL_POINTS);
     glColor3ub(colRed(c), colGreen(c), colBlue(c));
     glVertex3f(p1->x, p1->y, p1->z);                        //!!! no size
@@ -523,6 +808,17 @@ void primEndPointSize3Fade(void)
 ----------------------------------------------------------------------------*/
 void primPointSize3(vector *p1, real32 size, color c)
 {
+    if (rlPartPrimBegin())
+    {
+        sdword blend = rlPartBlendNow();
+        if (blend >= 0)
+        {
+            prim3dPointQueue(p1, size, c, 255, blend);
+            glPointSize(1.0f);
+            return;
+        }
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
     glPointSize(size);
     glBegin(GL_POINTS);
     glColor3ub(colRed(c), colGreen(c), colBlue(c));
@@ -539,6 +835,22 @@ void primPointSize3Fade(vector *p1, real32 size, color c, real32 fade)
     {
         glEnable(GL_BLEND);
     }
+
+    if (rlPartPrimBegin())
+    {
+        sdword mode = rlPartBlendNow();
+        if (mode >= 0)
+        {
+            prim3dPointQueue(p1, size, c, (ubyte)(fade * 255.0f), mode);
+            glPointSize(1.0f);
+            if (!blend)
+            {
+                glDisable(GL_BLEND);
+            }
+            return;
+        }
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
 
     glPointSize(size);
     glBegin(GL_POINTS);
@@ -660,6 +972,14 @@ void primSolidTexture3(vector *p1, real32 size, color c, trhandle tex)
         rndAdditiveBlends(TRUE);
     }
 
+    if (rlPartPrimBegin() && prim3dTextureQueue(p1, halfsize, c, 1.0f, bitTest(reg->flags, TRF_Alpha)))
+    {
+        glDisable(GL_BLEND);
+        rndAdditiveBlends(FALSE);
+        return;
+    }
+    PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
+
     biasRed = colReal32(colRed(c));
     biasGreen = colReal32(colGreen(c));
     biasBlue = colReal32(colBlue(c));
@@ -703,6 +1023,14 @@ void primSolidTexture3Fade(vector *p1, real32 size, color c, trhandle tex, real3
       glDisable(GL_ALPHA_TEST);
       rndAdditiveBlends(TRUE);
    }
+
+   if (rlPartPrimBegin() && prim3dTextureQueue(p1, halfsize, c, fade, bitTest(reg->flags, TRF_Alpha)))
+   {
+      glDisable(GL_BLEND);
+      rndAdditiveBlends(FALSE);
+      return;
+   }
+   PRIM3D_COUNT(XRCOUNT_PRIM_OLD);
 
    biasRed = colReal32(colRed(c));
    biasGreen = colReal32(colGreen(c));

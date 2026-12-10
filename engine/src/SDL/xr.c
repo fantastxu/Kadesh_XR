@@ -2431,6 +2431,8 @@ int xrFrameBegin(void)
                              perfCounts[XRCOUNT_PART_OLD] / (double)fpsFrames, perfCounts[XRCOUNT_PART_MESH_OLD] / (double)fpsFrames,
                              perfCounts[XRCOUNT_PART_GLOW_OLD] / (double)fpsFrames, perfCounts[XRCOUNT_PART_POINT_OLD] / (double)fpsFrames,
                              rlPartBufferCount(), rlPartBufferBytes() / (1024.0 * 1024.0));
+                        LOGI("perf new renderer: 3D primitives (lines, circles, points; any pass) %.0f queued, %.0f old path per frame",
+                             perfCounts[XRCOUNT_PRIM] / (double)fpsFrames, perfCounts[XRCOUNT_PRIM_OLD] / (double)fpsFrames);
                     }
                 }
                 memset(perfTicks, 0, sizeof(perfTicks));

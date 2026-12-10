@@ -198,18 +198,23 @@ static rlpRun *rlpRuns;
 static sdword rlpNRuns, rlpRunAlloc;
 static GLfloat rlpProjection[16];
 static GLboolean rlpDepthTest;
+static GLint rlpDepthFunc;          // (overlays draw twice: depth test GL_GREATER, then GL_LEQUAL)
+static GLboolean rlpColorMask[4];   // (the UI layer pass runs the 3D with colour writes masked)
 static int rlpDeferred;
+static int rlpPrimSwitch = 1;       // HW_RL_PRIM=0 (debug.hw.rlprim): 3D primitives the old way
 
 static void rlpBeforeDraw(void)
 {
     rlPartFlush();
 }
 
-static bool32 rlpReady(void)
+// the switches; a new GL context resets the queue
+static void rlpSwitches(void)
 {
     if (rlpGeneration != rlGeneration())
     {   // a new GL context: the old program and buffer are gone with the old one
         const char *on = getenv("HW_RL_PART");
+        const char *prim = getenv("HW_RL_PRIM");
         const char *tint = getenv("HW_RL_TINT");
         rlpGeneration = rlGeneration();
         rlpProgram = 0;
@@ -220,8 +225,10 @@ static bool32 rlpReady(void)
         }
         rlpNVertices = rlpNRuns = 0;
         rlpSwitch = on == NULL || atoi(on) != 0;
+        rlpPrimSwitch = prim == NULL || atoi(prim) != 0;
         rlpTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
         printf("rl: particles %s\n", rlpSwitch ? "on" : "off (HW_RL_PART=0)");
+        printf("rl: 3D primitives %s\n", rlpPrimSwitch ? "on" : "off (HW_RL_PRIM=0)");
     }
 #ifdef __ANDROID__
     {   // switch while running (A/B on a paused frame)
@@ -235,6 +242,10 @@ static bool32 rlpReady(void)
             {
                 rlpSwitch = atoi(value) != 0;
             }
+            if (__system_property_get("debug.hw.rlprim", value) > 0)
+            {
+                rlpPrimSwitch = atoi(value) != 0;
+            }
             if (__system_property_get("debug.hw.rltint", value) > 0)
             {
                 rlpTint = atoi(value) != 0 ? 0.6f : 0.0f;
@@ -242,6 +253,11 @@ static bool32 rlpReady(void)
         }
     }
 #endif
+}
+
+static bool32 rlpReady(void)
+{
+    rlpSwitches();
     if (!rlpSwitch || rlpProgramFailed || !rlNativeAvailable())
     {
         return FALSE;
@@ -270,7 +286,8 @@ static bool32 rlpReady(void)
 static bool32 rlpBegin(bool32 mesh)
 {
     GLfloat projection[16];
-    GLboolean depthTest;
+    GLboolean depthTest, colorMask[4];
+    GLint depthFunc = GL_LESS;
 
     if (!rlEnabled() || !rlpReady())
     {
@@ -282,18 +299,33 @@ static bool32 rlpBegin(bool32 mesh)
     }
     glGetFloatv(GL_PROJECTION_MATRIX, projection);
     depthTest = glIsEnabled(GL_DEPTH_TEST);
+    glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+    glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
     if (rlpNVertices != 0 &&
-        (depthTest != rlpDepthTest || memcmp(projection, rlpProjection, sizeof(projection)) != 0))
+        (depthTest != rlpDepthTest || depthFunc != rlpDepthFunc || memcmp(colorMask, rlpColorMask, sizeof(colorMask)) != 0 ||
+         memcmp(projection, rlpProjection, sizeof(projection)) != 0))
     {
         rlPartFlush();
     }
     memcpy(rlpProjection, projection, sizeof(projection));
     rlpDepthTest = depthTest;
+    rlpDepthFunc = depthFunc;
+    memcpy(rlpColorMask, colorMask, sizeof(colorMask));
     return TRUE;
 }
 
 bool32 rlPartBegin(void)
 {
+    return rlpBegin(FALSE);
+}
+
+bool32 rlPartPrimBegin(void)
+{
+    rlpSwitches();
+    if (!rlpPrimSwitch)
+    {
+        return FALSE;
+    }
     return rlpBegin(FALSE);
 }
 
@@ -600,6 +632,11 @@ bool32 rlPartMeshBegin(void)
 
 bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords)
 {
+    return rlPartMeshRunStateEnv(run, texCoords, FALSE);
+}
+
+bool32 rlPartMeshRunStateEnv(rlPartMeshRun *run, bool32 texCoords, bool32 replaceOk)
+{
     extern udword rndTextureEnviron;
     rlpState s;
     GLfloat c[4];
@@ -611,10 +648,11 @@ bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords)
         return FALSE;
     }
     textured = glIsEnabled(GL_TEXTURE_2D);
-    if (textured && (!texCoords || rndTextureEnviron != GL_MODULATE))
+    if (textured && (!texCoords || (rndTextureEnviron != GL_MODULATE && !(replaceOk && rndTextureEnviron == GL_REPLACE))))
     {   // no texture coordinates per vertex (the current one for all), other environments
         return FALSE;
     }
+    run->replace = textured && rndTextureEnviron == GL_REPLACE ? 1 : 0;
     blend = rlPartBlendNow();
     if (blend < 0)
     {
@@ -786,7 +824,8 @@ void rlPartFlush(void)
     rlNativeStereo ns;
     GLint arrayBuffer = 0, unit = -1, texture = -1, depthMask = -1, cull = 0;
     GLint textureWas = 0, blendSrc = GL_ONE, blendDst = GL_ZERO;
-    GLboolean blendWas, cullWas, depthTestWas, depthMaskWas = GL_TRUE;
+    GLboolean blendWas, cullWas, depthTestWas, depthMaskWas = GL_TRUE, colorMaskWas[4];
+    GLint depthFuncWas = GL_LESS;
     GLfloat lineWidthWas = 1.0f, lineWidth = -1.0f, pointSize = -1.0f;
     sdword textureEnabledWas;
     sdword i;
@@ -814,12 +853,19 @@ void rlPartFlush(void)
     glGetIntegerv(GL_BLEND_DST, &blendDst);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureWas);
     glGetFloatv(GL_LINE_WIDTH, &lineWidthWas);
+    glGetIntegerv(GL_DEPTH_FUNC, &depthFuncWas);
+    glGetBooleanv(GL_COLOR_WRITEMASK, colorMaskWas);
 
     rlNativeBegin();
     // the queue's state, as the old paths had it
     textureEnabledWas = rndTextureEnable(TRUE);
     glDisable(GL_CULL_FACE);
     if (rlpDepthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (rlpDepthFunc != depthFuncWas) glDepthFunc((GLenum)rlpDepthFunc);
+    if (memcmp(rlpColorMask, colorMaskWas, sizeof(colorMaskWas)) != 0)
+    {
+        glColorMask(rlpColorMask[0], rlpColorMask[1], rlpColorMask[2], rlpColorMask[3]);
+    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -885,6 +931,11 @@ void rlPartFlush(void)
     if (depthTestWas) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (cullWas) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
     glDepthMask(depthMaskWas);
+    if (rlpDepthFunc != depthFuncWas) glDepthFunc((GLenum)depthFuncWas);
+    if (memcmp(rlpColorMask, colorMaskWas, sizeof(colorMaskWas)) != 0)
+    {
+        glColorMask(colorMaskWas[0], colorMaskWas[1], colorMaskWas[2], colorMaskWas[3]);
+    }
     if (lineWidth >= 0.0f)
     {
         glLineWidth(lineWidthWas);

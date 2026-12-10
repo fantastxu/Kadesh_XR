@@ -44,6 +44,7 @@
 #include "Randy.h"
 #include "Region.h"
 #include "render.h"
+#include "rlpart.h"
 #include "rglu.h"
 #include "SaveGame.h"
 #include "Select.h"
@@ -3322,7 +3323,9 @@ blobs:
     glGetFloatv(GL_MODELVIEW_MATRIX, (GLfloat *)(&rndCameraMatrix));
     glGetFloatv(GL_PROJECTION_MATRIX, (GLfloat *)(&rndProjectionMatrix));
 
+    rlPartDefer(TRUE);          // (points, lines and circles queued until something else draws, rlpart.c)
     selectedBlob = smBlobsDraw(&smCamera, &universe.collBlobList, &rndCameraMatrix, &rndProjectionMatrix, universe.curPlayerPtr->sensorLevel);
+    rlPartDefer(FALSE);
 
 #ifdef HW_ENABLE_XR
     if (pickPass)
@@ -3348,7 +3351,9 @@ blobs:
         pieLineDrawCallback = NULL;
         piePlaneDrawCallback = piePlaneDraw;
         pieMovementCursorDrawCallback = pieMovementCursorDraw;
+        rlPartDefer(TRUE);
         piePointSpecDraw();                                 //draw the movement mechanism
+        rlPartDefer(FALSE);
     }
 
     primModeSet2();

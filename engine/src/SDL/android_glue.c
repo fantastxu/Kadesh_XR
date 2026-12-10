@@ -122,6 +122,10 @@ static void setupPaths(void)
         {
             setenv("HW_RL_PART", value, 1);     // render layer: 0 = particles the old way (rlpart.c)
         }
+        if (__system_property_get("debug.hw.rlprim", value) > 0)
+        {
+            setenv("HW_RL_PRIM", value, 1);     // render layer: 0 = 3D primitives the old way (prim3d.c)
+        }
         if (__system_property_get("debug.hw.rlbg", value) > 0)
         {
             setenv("HW_RL_BG", value, 1);       // render layer: 0 = background the old way (rlbg.c)

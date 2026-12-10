@@ -13,6 +13,9 @@
 // Start a billboard system or a trail. Returns FALSE if the render layer can't take it
 // (not enabled, no native drawing, lighting or fog on): the caller then draws the old way.
 bool32 rlPartBegin(void);
+// The same for the 3D primitives (prim3d.c: lines, circles, points, billboard squares);
+// also FALSE if HW_RL_PRIM=0 (debug.hw.rlprim, read again twice a second on Android).
+bool32 rlPartPrimBegin(void);
 // One sprite: centre in eye (camera) space, corners (x, y) in the plane facing the eye,
 // texture coordinates per corner, colour. Drawn with the texture bound now and the alpha
 // test on now; blendMode 0 blending off, 1 alpha, 2 additive. biasMode: the old path's
@@ -62,11 +65,15 @@ typedef struct
     real32 modelview[16];
     ubyte color[4];
     ubyte blend, untextured;
+    ubyte replace;              // texture environment GL_REPLACE (rlPartMeshRunStateEnv only)
 }
 rlPartMeshRun;
 extern bool32 rlPartMeshCapture;
 bool32 rlPartMeshBegin(void);
 bool32 rlPartMeshRunState(rlPartMeshRun *run, bool32 texCoords);
+// the same, also taking texture environment GL_REPLACE (run->replace: the caller makes the
+// colour white, alpha its own for textures without alpha)
+bool32 rlPartMeshRunStateEnv(rlPartMeshRun *run, bool32 texCoords, bool32 replaceOk);
 void rlPartMeshTriangles(const rlPartMeshRun *run, const real32 (*positions)[3], const real32 (*uv)[2], sdword n);
 // End of the system or trail: draws what is queued, unless deferred.
 void rlPartEnd(void);

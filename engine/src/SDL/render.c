@@ -4631,7 +4631,9 @@ renderDefault:
 
     if (rndPostObjectCallback != NULL)
     {                                                       //render the post-object callback if needed
+        rlPartDefer(TRUE);      // (the movement mechanism's lines, rlpart.c)
         rndPostObjectCallback();
+        rlPartDefer(FALSE);
         rndPostObjectCallback = NULL;
     }
     rndPostRenderDebug3DStuff(camera);
