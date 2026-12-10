@@ -419,6 +419,43 @@ void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, 
 #endif
 }
 
+void rlPartTriangles(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
+                     bool32 depthMask, bool32 cull)
+{
+    GLfloat m[16];
+    rlpState s;
+    rlpVertex *v;
+    sdword i;
+
+    n -= n % 3;
+    if (n <= 0)
+    {
+        return;
+    }
+    glGetFloatv(GL_MODELVIEW_MATRIX, m);
+    rlpStateNow(&s, FALSE, GL_TRIANGLES, 0.0f);
+    s.depthMask = depthMask ? 1 : 0;
+    s.cull = cull ? 1 : 0;
+    v = rlpAddState(n, &s);
+    for (i = 0; i < n; i++, v++)
+    {
+        const real32 *p = points[i];
+        memset(v, 0, sizeof(*v));
+        v->x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+        v->y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+        v->z = m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14];
+        v->r = colors[i][0];
+        v->g = colors[i][1];
+        v->b = colors[i][2];
+        v->a = colors[i][3];
+        v->blend = (GLubyte)blendMode;
+        v->untextured = 1;
+    }
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_PART_TRAIL_TRIS, n / 3);
+#endif
+}
+
 /*-----------------------------------------------------------------------------
     Mesh particles. partRenderMeshSystem sets rlPartMeshCapture around its mesh draws;
     meshObjectRender and meshMorphedObjectRender then set each material run's state as

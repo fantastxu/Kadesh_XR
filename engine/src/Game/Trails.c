@@ -1098,6 +1098,48 @@ void trailDrawCapitalGlow(shiptrail* trail, sdword LOD)
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
+/*-----------------------------------------------------------------------------
+    The engine glow sprite (primSolidTexture3 billboarded at pos, size rad) into the
+    render layer's queue (rlpart.c). The glow texture is bound. Returns FALSE if not
+    queued: the caller draws it the old way.
+-----------------------------------------------------------------------------*/
+static bool32 trailGlowQueued(vector *pos, real32 rad, color c)
+{
+    static const real32 uv[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+    hvector world, eye;
+    real32 centre[3], corners[4][2], colour[4], half = 0.5f * rad;
+    sdword i;
+    texreg *reg = trStructureGet(g_glowHandle);
+
+    if (!bitTest(reg->flags, TRF_Alpha) || !rlPartBegin())
+    {   // (the old path's blending without an alpha texture is whatever is on)
+        return FALSE;
+    }
+    glDisable(GL_ALPHA_TEST);           // as primSolidTexture3
+    world.x = pos->x;
+    world.y = pos->y;
+    world.z = pos->z;
+    world.w = 1.0f;
+    hmatMultiplyHMatByHVec(&eye, &rndCameraMatrix, &world);    // as rndBillboardEnable
+    centre[0] = eye.x;
+    centre[1] = eye.y;
+    centre[2] = eye.z;
+    for (i = 0; i < 4; i++)
+    {   // strip order: (-,-) (+,-) (-,+) (+,+)
+        corners[i][0] = (i & 1) ? half : -half;
+        corners[i][1] = (i & 2) ? half : -half;
+    }
+    colour[0] = colReal32(colRed(c));
+    colour[1] = colReal32(colGreen(c));
+    colour[2] = colReal32(colBlue(c));
+    colour[3] = 1.0f;                   // the caller's glColor4ub(255,255,255,255)
+    rlPartQuad(centre, corners, uv, colour, NULL, 0, 2);
+    rlPartEnd();
+    glDisable(GL_BLEND);                // the state primSolidTexture3 leaves
+    rndAdditiveBlends(FALSE);
+    return TRUE;
+}
+
 void trailDrawBillboardedSquareThingz(shiptrail* trail, trailsegment* seg, real32 rad, Ship* ship, color c)
 {
     vector pos, vel;
@@ -1149,9 +1191,12 @@ void trailDrawBillboardedSquareThingz(shiptrail* trail, trailsegment* seg, real3
         trMakeCurrent(g_glowHandle);
         partFilter(TRUE);
 
-        rndBillboardEnable(&pos);
-        primSolidTexture3((vector*)&origin, rad, c, g_glowHandle);
-        rndBillboardDisable();
+        if (!trailGlowQueued(&pos, rad, c))
+        {
+            rndBillboardEnable(&pos);
+            primSolidTexture3((vector*)&origin, rad, c, g_glowHandle);
+            rndBillboardDisable();
+        }
     }
     else
     {
@@ -1299,6 +1344,68 @@ void trailLineInit(shiptrail* trail, sdword n)
 #define PYRAMID_ALPHA_HI  143
 
 /*-----------------------------------------------------------------------------
+    Near ships' ribbon trails (LOD 0-2) into the render layer's queue (rlpart.c) instead
+    of one gl4es draw per segment and piece. A trail's ribbons and sheaths (no culling)
+    and its pyramids (back faces culled) are collected and queued as two runs: all of
+    them blend additively without depth writes, so their order doesn't matter.
+-----------------------------------------------------------------------------*/
+#define TRAIL_Q_MAX (40 * 24)
+
+typedef struct
+{
+    real32 p[TRAIL_Q_MAX][3];
+    ubyte c[TRAIL_Q_MAX][4];
+    sdword n;
+}
+trailQBuffer;
+
+static bool32 trailQOn;                 // collecting (trailDraw)
+static trailQBuffer trailQFlat, trailQCulled;
+
+static void trailQVertex(trailQBuffer *q, const vector *v, color c, ubyte a)
+{
+    if (q->n < TRAIL_Q_MAX)
+    {
+        q->p[q->n][0] = v->x;
+        q->p[q->n][1] = v->y;
+        q->p[q->n][2] = v->z;
+        q->c[q->n][0] = colRed(c);
+        q->c[q->n][1] = colGreen(c);
+        q->c[q->n][2] = colBlue(c);
+        q->c[q->n][3] = a;
+        q->n++;
+    }
+}
+
+// a 4-vertex triangle strip, as its two triangles (unculled, so any winding)
+static void trailQStrip(const vector *v[4], const color c[4], ubyte a)
+{
+    static const int order[6] = { 0, 1, 2, 2, 1, 3 };
+    sdword i;
+    if (trailQFlat.n + 6 > TRAIL_Q_MAX)
+    {
+        return;
+    }
+    for (i = 0; i < 6; i++)
+    {
+        trailQVertex(&trailQFlat, v[order[i]], c[order[i]], a);
+    }
+}
+
+// the old path's strip: immediate mode
+static void trailStrip(const vector *v[4], const color c[4], ubyte a)
+{
+    sdword i;
+    glBegin(GL_TRIANGLE_STRIP);
+    for (i = 0; i < 4; i++)
+    {
+        COLx(c[i], a);
+        glVertex3fv((const GLfloat *)v[i]);
+    }
+    glEnd();
+}
+
+/*-----------------------------------------------------------------------------
     Name        : trailLinePyramid
     Description : draws a translucent pyramid, the outer sheath of engine trails at
                   particular LODs
@@ -1413,75 +1520,49 @@ void trailLinePyramid(
     b0hi.y = b0.y + vert[i+1].y * temp;
     b0hi.z = b0.z + vert[i+1].z * temp;
 
-    //render
+    //render: four sides, two triangles each; a* vertices in colour c, b* in cb
+    {
+        const vector *pv[24] =
+        {
+            &a1, &b1, &b0hi,    &a1, &b0hi, &a0hi,
+            &a0hi, &b0hi, &b2,  &a0hi, &b2, &a2,
+            &a2, &b2, &b0lo,    &a2, &b0lo, &a0lo,
+            &a0lo, &b0lo, &b1,  &a0lo, &b1, &a1
+        };
+        static const ubyte pb[6] = { 0, 1, 1, 0, 1, 0 };
+        static const ubyte pa[12] =
+        {
+            PYRAMID_ALPHA_LO, PYRAMID_ALPHA_LO, PYRAMID_ALPHA_HI, PYRAMID_ALPHA_LO, PYRAMID_ALPHA_HI, PYRAMID_ALPHA_HI,
+            PYRAMID_ALPHA_HI, PYRAMID_ALPHA_HI, PYRAMID_ALPHA_LO, PYRAMID_ALPHA_HI, PYRAMID_ALPHA_LO, PYRAMID_ALPHA_LO
+        };
+        sdword k;
 
-    glEnable(GL_BLEND);
-    glDepthMask(GL_FALSE);
+        if (trailQOn)
+        {
+            if (trailQCulled.n + 24 <= TRAIL_Q_MAX)
+            {
+                for (k = 0; k < 24; k++)
+                {
+                    trailQVertex(&trailQCulled, pv[k], pb[k % 6] ? cb : c, pa[k % 12]);
+                }
+            }
+            return;
+        }
 
-    glBegin(GL_TRIANGLES);
-    //a
-    COLx(c,PYRAMID_ALPHA_LO);
-    VERT(a1);
-    COLx(cb,PYRAMID_ALPHA_LO);
-    VERT(b1);
-    COLx(cb,PYRAMID_ALPHA_HI);
-    VERT(b0hi);
+        glEnable(GL_BLEND);
+        glDepthMask(GL_FALSE);
 
-    COLx(c,PYRAMID_ALPHA_LO);
-    VERT(a1);
-    COLx(cb,PYRAMID_ALPHA_HI);
-    VERT(b0hi);
-    COLx(c,PYRAMID_ALPHA_HI);
-    VERT(a0hi);
-    
-    //b
-    COLx(c,PYRAMID_ALPHA_HI);
-    VERT(a0hi);
-    COLx(cb,PYRAMID_ALPHA_HI);
-    VERT(b0hi);
-    COLx(cb,PYRAMID_ALPHA_LO);
-    VERT(b2);
+        glBegin(GL_TRIANGLES);
+        for (k = 0; k < 24; k++)
+        {
+            COLx(pb[k % 6] ? cb : c, pa[k % 12]);
+            glVertex3fv((const GLfloat *)pv[k]);
+        }
+        glEnd();
 
-    COLx(c,PYRAMID_ALPHA_HI);
-    VERT(a0hi);
-    COLx(cb,PYRAMID_ALPHA_LO);
-    VERT(b2);
-    COLx(c,PYRAMID_ALPHA_LO);
-    VERT(a2);
-    
-    //c
-    COLx(c,PYRAMID_ALPHA_LO);
-    VERT(a2);
-    COLx(cb,PYRAMID_ALPHA_LO);
-    VERT(b2);
-    COLx(cb,PYRAMID_ALPHA_HI);
-    VERT(b0lo);
-
-    COLx(c,PYRAMID_ALPHA_LO);
-    VERT(a2);
-    COLx(cb,PYRAMID_ALPHA_HI);
-    VERT(b0lo);
-    COLx(c,PYRAMID_ALPHA_HI);
-    VERT(a0lo);
-    
-    //d
-    COLx(c,PYRAMID_ALPHA_HI);
-    VERT(a0lo);
-    COLx(cb,PYRAMID_ALPHA_HI);
-    VERT(b0lo);
-    COLx(cb,PYRAMID_ALPHA_LO);
-    VERT(b1);
-
-    COLx(c,PYRAMID_ALPHA_HI);
-    VERT(a0lo);
-    COLx(cb,PYRAMID_ALPHA_LO);
-    VERT(b1);
-    COLx(c,PYRAMID_ALPHA_LO);
-    VERT(a1);
-    glEnd();
-
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
 }
 
 /*-----------------------------------------------------------------------------
@@ -1556,25 +1637,26 @@ void trailLineFuzzySheath(sdword LOD, sdword i, vector* vectora, vector* vectorb
     b2.z = b0.z + horiz[i+1].z * temp;
 
     //render
+    {
+        const vector *v[4] = { &a1, &b1, &a2, &b2 };
+        const color cs[4] = { c, cb, c, cb };
 
-    glEnable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDepthMask(GL_FALSE);
+        if (trailQOn)
+        {
+            trailQStrip(v, cs, PYRAMID_ALPHA_MID);
+            return;
+        }
 
-    glBegin(GL_TRIANGLE_STRIP);
-    COLx(c, PYRAMID_ALPHA_MID);
-    VERT(a1);
-    COLx(cb, PYRAMID_ALPHA_MID);
-    VERT(b1);
-    COLx(c, PYRAMID_ALPHA_MID);
-    VERT(a2);
-    COLx(cb, PYRAMID_ALPHA_MID);
-    VERT(b2);
-    glEnd();
+        glEnable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
 
-    glDisable(GL_BLEND);
-    glEnable(GL_CULL_FACE);
-    glDepthMask(GL_TRUE);
+        trailStrip(v, cs, PYRAMID_ALPHA_MID);
+
+        glDisable(GL_BLEND);
+        glEnable(GL_CULL_FACE);
+        glDepthMask(GL_TRUE);
+    }
 }
 
 /*-----------------------------------------------------------------------------
@@ -1626,13 +1708,8 @@ void trailLineBillboard(
 
     //render
 
-    glEnable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDepthMask(GL_FALSE);
-
     alpha = usingShader ? (ubyte)(127.0f * meshFadeAlpha) : 127;
 
-    glBegin(GL_TRIANGLE_STRIP);
     if (i == 0)
     {
         cb = c;
@@ -1642,19 +1719,27 @@ void trailLineBillboard(
         VECCOPY(&from, &lastTo);
         VECCOPY(&fromHi, &lastToHi);
     }
-    COLx(cb,alpha);
-    VERT(from);
-    COLx(cb,alpha);
-    VERT(fromHi);
-    COLx(c,alpha);
-    VERT(to);
-    COLx(c,alpha);
-    VERT(toHi);
-    glEnd();
+    {
+        const vector *v[4] = { &from, &fromHi, &to, &toHi };
+        const color cs[4] = { cb, cb, c, c };
 
-    glEnable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
+        if (trailQOn)
+        {
+            trailQStrip(v, cs, alpha);
+        }
+        else
+        {
+            glEnable(GL_BLEND);
+            glDisable(GL_CULL_FACE);
+            glDepthMask(GL_FALSE);
+
+            trailStrip(v, cs, alpha);
+
+            glEnable(GL_CULL_FACE);
+            glDisable(GL_BLEND);
+            glDepthMask(GL_TRUE);
+        }
+    }
 
     VECCOPY(&lastTo, &to);
     VECCOPY(&lastToHi, &toHi);
@@ -2176,6 +2261,8 @@ void trailDraw(vector *current, shiptrail *trail, sdword LOD, sdword teamIndex)
             else
             {
                 //complex trail
+                trailQOn = rlPartBegin();
+                trailQFlat.n = trailQCulled.n = 0;
                 for (i = 0; i < (n-1); i++)
                 {
                     trailLine(LOD, i, segments,
@@ -2188,6 +2275,16 @@ void trailDraw(vector *current, shiptrail *trail, sdword LOD, sdword teamIndex)
                         _HALFWIDTH -= HALFWIDTH_FALLOFF;
                         _HALFHEIGHT -= trailHeightScalar(activeTrail)*HALFWIDTH_FALLOFF;
                     }
+                }
+                if (trailQOn)
+                {
+                    sdword blend = rndAdditiveBlending ? 2 : 1;
+                    rlPartTriangles((const real32 (*)[3])trailQFlat.p, (const ubyte (*)[4])trailQFlat.c,
+                                    trailQFlat.n, blend, FALSE, FALSE);
+                    rlPartTriangles((const real32 (*)[3])trailQCulled.p, (const ubyte (*)[4])trailQCulled.c,
+                                    trailQCulled.n, blend, FALSE, TRUE);
+                    rlPartEnd();
+                    trailQOn = FALSE;
                 }
             }
 

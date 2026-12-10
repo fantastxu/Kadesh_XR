@@ -1599,7 +1599,7 @@ void meshMorphedSpecColour(vector* normal, real32* m, real32* minv)
     Return      : FALSE if a run's state isn't one the queue draws: nothing queued, the
                   caller draws the object the old way.
 ----------------------------------------------------------------------------*/
-#define MESH_PART_RUNS 8
+#define MESH_PART_RUNS 32      // the ion beam ribbon has 10 materials
 void meshLerpVerts(vector* c, vertexentry* a, vertexentry* b, real32 frac);
 static bool32 meshPartQueue(polygonobject *object1, polygonobject *object2, polyentry *uvPolys,
                             materialentry *materials, real32 frac, sdword iColorScheme)

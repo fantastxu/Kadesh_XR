@@ -24,6 +24,11 @@ void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32
 // point, blendMode as for sprites; drawn with the depth writing and alpha test on now.
 void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
                  real32 lineWidth);
+// Triangles (n vertices, 3 per triangle) in the current model-view's space, colour per
+// vertex, untextured; blendMode as for sprites; back faces culled if cull; drawn with the
+// alpha test on now (near ships' ribbon trails, Trails.c).
+void rlPartTriangles(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,
+                     bool32 depthMask, bool32 cull);
 // Mesh particles (partRenderMeshSystem). It sets rlPartMeshCapture, after
 // rlPartMeshBegin returned TRUE, around its mesh draws; meshObjectRender and
 // meshMorphedObjectRender then hand each material run to the queue: rlPartMeshRunState

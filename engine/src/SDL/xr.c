@@ -2417,9 +2417,10 @@ int xrFrameBegin(void)
                              perfCounts[XRCOUNT_RL_QUEUED] / (double)fpsFrames, perfCounts[XRCOUNT_RL_DRAWS] / (double)fpsFrames,
                              perfCounts[XRCOUNT_RL_POLYS] / (double)fpsFrames, rlMeshBufferCount(),
                              rlMeshBufferBytes() / (1024.0 * 1024.0));
-                        LOGI("perf new renderer: particles, trails %.1f ms (%.0f sprites, %.0f mesh triangles, %.0f lines in %.0f flushes, %.0f draws per frame; old path %.0f sprites, %.0f meshes)",
+                        LOGI("perf new renderer: particles, trails %.1f ms (%.0f sprites, %.0f mesh triangles, %.0f trail triangles, %.0f lines in %.0f flushes, %.0f draws per frame; old path %.0f sprites, %.0f meshes)",
                              perfTicks[XRPERF_RL_PART] / f, perfCounts[XRCOUNT_PART_QUADS] / (double)fpsFrames,
                              perfCounts[XRCOUNT_PART_MESH_TRIS] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_PART_TRAIL_TRIS] / (double)fpsFrames,
                              perfCounts[XRCOUNT_PART_LINES] / (double)fpsFrames, perfCounts[XRCOUNT_PART_FLUSHES] / (double)fpsFrames,
                              perfCounts[XRCOUNT_PART_DRAWS] / (double)fpsFrames,
                              perfCounts[XRCOUNT_PART_OLD] / (double)fpsFrames, perfCounts[XRCOUNT_PART_MESH_OLD] / (double)fpsFrames);
