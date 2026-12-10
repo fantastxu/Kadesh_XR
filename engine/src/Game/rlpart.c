@@ -27,6 +27,7 @@
 
 #include "rlpart.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@
 
 #include <SDL2/SDL.h>
 
+#include "FastMath.h"
 #include "glinc.h"
 #include "render.h"
 #include "rlayer.h"
@@ -380,6 +382,50 @@ void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32
         v->y = centre[1] + corners[k][1];
         v->u = uv[k][0];
         v->v = uv[k][1];
+    }
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_PART_QUADS, 1);
+#endif
+}
+
+void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real32 color[4], sdword blendMode)
+{
+    real32 ring[65][2];
+    rlpVertex *v, proto;
+    double theta;
+    sdword i, k;
+
+    if (nSlices < 1 || nSlices > 64)
+    {
+        return;
+    }
+    for (i = 0, theta = 0.0; i < nSlices; i++)
+    {   // as partCircleSolid3 (sin for x, cos for y)
+        ring[i][0] = (real32)sin(theta) * radius;
+        ring[i][1] = (real32)cos(theta) * radius;
+        theta += 2.0 * PI / (double)nSlices;
+    }
+    ring[nSlices][0] = 0.0f;
+    ring[nSlices][1] = radius;
+
+    memset(&proto, 0, sizeof(proto));
+    proto.z = centre[2];
+    proto.r = rlpByte(color[0]);
+    proto.g = rlpByte(color[1]);
+    proto.b = rlpByte(color[2]);
+    proto.a = rlpByte(color[3]);
+    proto.blend = (GLubyte)blendMode;
+    proto.untextured = 1;
+
+    v = rlpAdd(3 * nSlices, FALSE, GL_TRIANGLES, 0.0f);
+    for (i = 0; i < nSlices; i++)
+    {   // the fan's triangles: centre, point i, point i + 1
+        for (k = 0; k < 3; k++, v++)
+        {
+            *v = proto;
+            v->x = centre[0] + (k == 0 ? 0.0f : ring[i + k - 1][0]);
+            v->y = centre[1] + (k == 0 ? 0.0f : ring[i + k - 1][1]);
+        }
     }
 #ifdef HW_ENABLE_XR
     xrPerfCount(XRCOUNT_PART_QUADS, 1);

@@ -20,6 +20,10 @@ bool32 rlPartBegin(void);
 // (partBindAlternate), 2 with the texture itself.
 void rlPartQuad(const real32 centre[3], const real32 corners[4][2], const real32 uv[4][2],
                 const real32 color[4], const real32 bias[3], sdword biasMode, sdword blendMode);
+// An untextured sprite (partCircleSolid3: a triangle fan, nSlices around plus the closing
+// point at the top), centre in eye space, in the plane facing the eye; colour, blendMode
+// as rlPartQuad; drawn with the alpha test on now.
+void rlPartFan(const real32 centre[3], real32 radius, sdword nSlices, const real32 color[4], sdword blendMode);
 // Lines (GL_LINES pairs: n points, n even) in the current model-view's space, colour per
 // point, blendMode as for sprites; drawn with the depth writing and alpha test on now.
 void rlPartLines(const real32 (*points)[3], const ubyte (*colors)[4], sdword n, sdword blendMode,

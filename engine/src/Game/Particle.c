@@ -771,6 +771,42 @@ static void partBillboardBatched(particle *p, vector pos, bool32 isWorldspace, t
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : partFanBatched
+    Description : one untextured sprite of partRenderBillSystem (partCircleSolid3, of
+                  radius p->scale) for the render layer (rlpart.c)
+    Inputs      : additive - the additive blending state now
+----------------------------------------------------------------------------*/
+static void partFanBatched(particle *p, vector pos, bool32 isWorldspace, udword slices,
+                           bool32 additive)
+{
+    hvector world, eye;
+    real32 centre[3], colour[4];
+    sdword k;
+
+    if (!isWorldspace)
+    {   // as partBillboardEnable: object -> world
+        vector v;
+        vecSubFrom(pos, shipposition);
+        matMultiplyMatByVec(&v, &shiprotmatrix, &pos);
+        vecAdd(pos, v, shipposition);
+    }
+    world.x = pos.x;
+    world.y = pos.y;
+    world.z = pos.z;
+    world.w = 1.0f;
+    hmatMultiplyHMatByHVec(&eye, &rndCameraMatrix, &world);    // as rndBillboardEnable
+    centre[0] = eye.x;
+    centre[1] = eye.y;
+    centre[2] = eye.z;
+    for (k = 0; k < 4; k++)
+    {   // the old path's bytes (colRealToUbyte truncates; rlPartFan rounds to the same byte)
+        colour[k] = (real32)colRealToUbyte(p->icolor[k]) / 255.0f;
+    }
+    // blending on unless the particle's alpha is 1, with the blend function on now
+    rlPartFan(centre, p->scale, (sdword)slices, colour, p->icolor[3] == 1.0f ? 0 : additive ? 2 : 1);
+}
+
+/*-----------------------------------------------------------------------------
     Name        : partRenderBillSystem
     Description : render a billboard system
     Inputs      : n - number of particles
@@ -825,7 +861,7 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
         texWidth = reg->diskWidth;
         texHeight = reg->diskHeight;
         rndTextureEnable(TRUE);
-        batched = rlPartBegin();
+        batched = rlPartBegin();    // (FALSE for lit systems, which are rare: the old path)
 /*
         trMakeCurrent(tex);
         if (bitTest(reg->flags, TRF_Alpha))
@@ -835,6 +871,11 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
             rndAdditiveBlends(FALSE);
         }
 */
+    }
+    else if (!glIsEnabled(GL_TEXTURE_2D))
+    {   // untextured sprites (partCircleSolid3). With texturing left on, the old fans would
+        // sample whatever texture is bound: those stay on the old path.
+        batched = rlPartBegin();
     }
 
     additive = rndAdditiveBlending;
@@ -857,8 +898,15 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
         }
         if (batched)
         {
-            partBillboardBatched(p, pos, isWorldspace, currentTex, tex, uv, texWidth, texHeight,
-                                 &additive, &filtered);
+            if (currentTex == TR_Invalid)
+            {
+                partFanBatched(p, pos, isWorldspace, slices, additive);
+            }
+            else
+            {
+                partBillboardBatched(p, pos, isWorldspace, currentTex, tex, uv, texWidth, texHeight,
+                                     &additive, &filtered);
+            }
             continue;
         }
 #ifdef HW_ENABLE_XR
