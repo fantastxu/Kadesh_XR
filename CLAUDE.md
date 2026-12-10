@@ -17,7 +17,7 @@ Daily log lives in `Docs/devlog/YYYY-MM-DD.md`, written in Chinese.
 - Whenever meaningful work is done (code change, build result, decision, finding), append it to today's file; create the file if it doesn't exist. Sections: `## Done` / `## Conclusions / decisions` / `## Issues found` / `## Next steps`. Don't wait for the user to ask.
 - Record facts, not chat transcripts: commit hashes, file paths, versions, error causes, and why decisions were made.
 - When a phase or milestone in `Docs/implementation-plan.md` completes, also update the plan's status.
-- Every time you update the log, regenerate its last section `## Session stats` with `python3 -I scripts/session-stats.py --date YYYY-MM-DD` and replace the section's content with the output (don't append a second copy). It covers every session that day plus their subagents: wall-clock vs active time, and tokens split into uncached input / cache write / cache read / output, per model. Tokens of the turn in progress are only partly counted, so the numbers lag slightly until the next update.
+- Every time you update the log, regenerate its last section `## Session stats` with `python3 -I scripts/session-stats.py --date YYYY-MM-DD` and replace the section's content with the output (don't append a second copy). It covers every session that day plus their subagents (each labelled with its Agent call's description, from `subagents/agent-<id>.meta.json`): wall-clock vs active time, and tokens split into uncached input / cache write / cache read / output, per model. Tokens of the turn in progress are only partly counted, so the numbers lag slightly until the next update.
 
 ## Layout
 

@@ -46,6 +46,53 @@ def load(path, date):
     return sorted(stamps), usage
 
 
+def clean_label(text, limit=60):
+    """One short line, safe inside a markdown table cell."""
+    text = " ".join(str(text).split()).replace("|", "/").replace("`", "'")
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def spawn_descriptions(main_path):
+    """{agentId: description} from the Agent tool results in the parent transcript."""
+    out = {}
+    for line in main_path.open():
+        if '"agentId"' not in line:
+            continue
+        try:
+            res = json.loads(line).get("toolUseResult")
+        except json.JSONDecodeError:
+            continue
+        if isinstance(res, dict) and res.get("agentId") and res.get("description"):
+            out.setdefault(res["agentId"], res["description"])
+    return out
+
+
+def agent_label(path, spawned):
+    """What a subagent was for: its Agent call's description, else its prompt's first line."""
+    meta = path.with_suffix(".meta.json")
+    try:
+        desc = json.loads(meta.read_text()).get("description")
+    except (OSError, json.JSONDecodeError):
+        desc = None
+    desc = desc or spawned.get(path.stem.removeprefix("agent-"))
+    if desc:
+        return clean_label(desc)
+    for line in path.open():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if rec.get("type") != "user":
+            continue
+        content = (rec.get("message") or {}).get("content")
+        if isinstance(content, list):
+            content = next((b.get("text") for b in content if isinstance(b, dict) and b.get("type") == "text"), None)
+        if isinstance(content, str) and content.strip():
+            return clean_label(content.strip().splitlines()[0])
+        break
+    return ""
+
+
 def durations(stamps):
     if not stamps:
         return dt.timedelta(), dt.timedelta()
@@ -98,20 +145,27 @@ def report(session_id, date):
 
     agents = []
     sub_dir = PROJECT_DIR / session_id / "subagents"
+    spawned = None
     for p in sorted(sub_dir.glob("*.jsonl")) if sub_dir.is_dir() else []:
         s_stamps, s_usage = load(p, date)
         if not s_stamps:
             continue
+        if spawned is None:
+            spawned = spawn_descriptions(main_path)
         s_wall, _ = durations(s_stamps)
-        agents.append((p.stem, s_stamps[0], s_wall))
+        label = agent_label(p, spawned)
+        short = p.stem.removeprefix("agent-")[:8]
+        tag = f" ({label})" if label else ""
+        name = short + tag
+        agents.append((f"`{short}`{tag}", s_stamps[0], s_wall))
         for model, c in sorted(tally(s_usage).items()):
-            lines.append(row(f"Subagent {p.stem.removeprefix('agent-')[:8]} · {model}", c))
+            lines.append(row(f"Subagent {name} · {model}", c))
             grand.update(c)
     lines.append(row("**Total**", grand))
     lines.append("")
     if agents:
         lines.append(f"Subagents ({len(agents)}): " + "; ".join(
-            f"`{name.removeprefix('agent-')[:8]}` from {start:%H:%M}, took {fmt_td(wall)}" for name, start, wall in agents))
+            f"{name} from {start:%H:%M}, took {fmt_td(wall)}" for name, start, wall in agents))
     else:
         lines.append("Subagents: none")
     return "\n".join(lines)
