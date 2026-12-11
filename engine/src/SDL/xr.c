@@ -178,6 +178,11 @@ static int debugTwoPasses;          // 4b-2 test: <data>/xr-debug-2pass -> two p
 enum { HAND_LEFT, HAND_RIGHT };
 static int pointerHand = HAND_RIGHT, modifierHand = HAND_LEFT;
 
+int xrLeftHanded(void)
+{
+    return pointerHand == HAND_LEFT;
+}
+
 static XrActionSet actionSet;
 static XrAction aimAction, triggerAction, gripAction, stickAction, stickClickAction;
 static XrAction primaryAction, secondaryAction, menuAction;   // A/X, B/Y, left menu

@@ -36,6 +36,7 @@
 #include "texreg.h"
 #include "UIControls.h"
 #include "utility.h"
+#include "xr.h"
 
 #ifdef _WIN32
     #include <windows.h>
@@ -952,6 +953,72 @@ void tutDeallocateRootRegion(void)
     }
 }
 
+/*-----------------------------------------------------------------------------
+    Name        : tutXrResolveText
+    Description : The Quest build's English tutorial text (Tutorial1.kas,
+                  HW_ENABLE_XR) names controls for a right-handed player and marks
+                  every hand and face button word: {right} {Right} {left} {Left}
+                  {A} {B} {X} {Y}. Only these marked words change: the braces are
+                  dropped, and in left-handed mode the hands swap and so do the face
+                  buttons by role (A<->X, B<->Y). Free text such as "top right of the
+                  screen" is never touched. Resolved when measured and every time it
+                  is drawn, so it follows a handedness change while the text is up.
+    Inputs      : src - text as stored in the mission
+    Outputs     :
+    Return      : src itself if it has no '{', else a static buffer (valid until
+                  the next call)
+----------------------------------------------------------------------------*/
+static char *tutXrResolveText(char *src)
+{
+    static const struct { const char *token, *right, *left; } words[] =
+    {
+        { "{right}", "right", "left" }, { "{Right}", "Right", "Left" },
+        { "{left}", "left", "right" },  { "{Left}", "Left", "Right" },
+        { "{A}", "A", "X" }, { "{B}", "B", "Y" },
+        { "{X}", "X", "A" }, { "{Y}", "Y", "B" },
+    };
+    static char buf[1024];
+    bool32 leftHanded = FALSE;
+    char *s = src;
+    size_t n = 0;
+
+    if (src == NULL || strchr(src, '{') == NULL)
+        return src;
+#ifdef HW_ENABLE_XR
+    leftHanded = xrLeftHanded();
+#endif
+    while (*s && n < sizeof(buf) - 1)
+    {
+        const char *with = NULL;
+        size_t i, len = 0;
+
+        if (*s == '{')
+        {
+            for (i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+            {
+                len = strlen(words[i].token);
+                if (strncmp(s, words[i].token, len) == 0)
+                {
+                    with = leftHanded ? words[i].left : words[i].right;
+                    break;
+                }
+            }
+        }
+        if (with != NULL)
+        {
+            while (*with && n < sizeof(buf) - 1)
+                buf[n++] = *with++;
+            s += len;
+        }
+        else
+        {
+            buf[n++] = *s++;
+        }
+    }
+    buf[n] = 0;
+    return buf;
+}
+
 // This function will accept a string to be displayed in the current text box.
 // The current text box is set up with the tutSetTextDisplayBox() function.
 void tutShowText(char *szText)
@@ -973,7 +1040,7 @@ char        Line[256], *pString;
     }
 
     Height = 0;
-    pString = szText;
+    pString = tutXrResolveText(szText);
     currFont = fontMakeCurrent(tutTextFont);
 
     do {
@@ -1452,7 +1519,7 @@ rectangle   rect;
     y = rect.y0+5;
     Width = (rect.x1 - rect.x0) - 10;
 
-    pString = (char *)pAtom->pData;
+    pString = tutXrResolveText((char *)pAtom->pData);
 
     do {
         pString = tutGetNextTextLine(Line, pString, Width, 256); //256 defined above as size of Line

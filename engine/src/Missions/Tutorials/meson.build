@@ -2,6 +2,10 @@ tutorial_pp_command = [meson.get_compiler('c').cmd_array(), '-E', '-x', 'c', '@I
 if meson.get_compiler('c').get_id() == 'msvc'
     tutorial_pp_command = [meson.get_compiler('c').cmd_array(), '/nologo', '/EP', '/TC', '@INPUT@']
 endif
+# Quest build: controller wording for the English tutorial text (Tutorial1.kas).
+if c_base_args.contains('-DHW_ENABLE_XR')
+    tutorial_pp_command += ['-DHW_ENABLE_XR']
+endif
 
 tutorial_01_pp = custom_target('Tutorial1.kp',
                                input: 'Tutorial1.kas',

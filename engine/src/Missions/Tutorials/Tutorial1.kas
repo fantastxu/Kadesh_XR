@@ -10,10 +10,20 @@
     #include "../../Game/SpeechEvent.h"
 #endif
 
+// HW_ENABLE_XR (Quest build): the English line of the strings that name mouse
+// buttons or keys is replaced by controller wording, written for a right-handed
+// player. {right} {Right} {left} {Left} {A} {B} {X} {Y} are resolved when shown
+// (Tutor.c tutXrResolveText): left-handed mode swaps the hands and the face
+// buttons (A<->X, B<->Y). Other languages keep the original text.
+
     LOCALIZATION
 
         LSTRING_Intro
+#ifdef HW_ENABLE_XR
+            "Welcome to the Homeworld Training Mission.  Here we will teach you all the basic controls needed to play Homeworld.  \nLets begin!  \nPoint at the &N&e&x&t button and pull the {right} trigger to proceed."
+#else
             "Welcome to the Homeworld Training Mission.  Here we will teach you all the basic controls needed to play Homeworld.  \nLets begin!  \nleft click on the &N&e&x&t button to proceed."
+#endif
             "Bienvenue dans la mission d'entraînement de Homeworld. Ici, vous allez vous familiariser avec toutes les commandes de base dont vous aurez besoin pour jouer. \nAllons-y ! \nPour continuer, cliquez sur &S&u&i&v&a&n&t avec le bouton gauche de la souris."
             "Willkommen bei der Trainingsmission von Homeworld. Hier werden wir Ihnen alle Grundlagen erklären, die Sie zum Spielen von Homeworld benötigen. \nFangen wir an! \nMit einem Linksklick auf die Schaltfläche &W&e&i&t&e&r gehen Sie weiter."
             "Bienvenido a la misión de entrenamiento de Homeworld. Aquí te enseñaremos todos los controles básicos necesarios para jugar a Homeworld. \nComencemos. \nPulsa el botón &S&i&g&u&i&e&n&t&e para continuar."
@@ -39,7 +49,11 @@
 
 
         LSTRING_CameraMoveDescription
+#ifdef HW_ENABLE_XR
+            "To rotate the camera, push the {right} thumbstick in any direction.\n\nClick &N&e&x&t to continue."
+#else
             "To rotate the camera, hold the right mouse button and drag the mouse.\n\nClick &N&e&x&t to continue."
+#endif
             "Pour faire pivoter la caméra, faites glisser la souris en maintenant le bouton droit enfoncé.\n\nPour continuer, cliquez sur &S&u&i&v&a&n&t."
             "Drücken und halten Sie die rechte Maustaste und bewegen Sie die Maus, um die Kamera zu drehen.\n\nKlicken Sie auf &W&e&i&t&e&r."
             "Para girar la cámara, mantén pulsado el botón derecho del ratón y arrastra.\n\nHaz clic en &S&i&g&u&i&e&n&t&e para continuar."
@@ -76,7 +90,11 @@
 			"Ottimo! Riporta la telecamera sul piano orizzontale, poi ti mostrerò come usare lo zoom."
 
         LSTRING_CameraZoomDescription
+#ifdef HW_ENABLE_XR
+            "To zoom in or out, push the {left} thumbstick forward or back.\n\nClick &N&e&x&t to continue."
+#else
             "To zoom in or out, hold both mouse buttons and drag the mouse up or down.  If your mouse has a wheel, you can use the wheel to zoom as well.\n\nClick &N&e&x&t to continue."
+#endif
             "Pour faire un zoom avant ou arrière, maintenez les deux boutons de la souris enfoncés et faites glisser la souris vers le haut ou vers le bas. Si votre souris possède une molette, vous pouvez aussi l'utiliser pour les zooms.\n\nPour continuer, cliquez sur &S&u&i&v&a&n&t."
             "Um heran- oder wegzuzoomen, halten Sie beide Maustasten gedrückt und schieben die Maus nach oben oder unten. Wenn Sie eine Maus mit einem Steuerrädchen besitzen, können Sie auch das Rad einsetzen, um die Kamera zu zoomen.\n\nKlicken Sie auf &W&e&i&t&e&r."
             "Para acercar o alejar la vista de cámara, mantén pulsados los dos botones del ratón y arrastra arriba o abajo. Si tienes un ratón con rueda, puedes usarla como zoom.n\nHaz clic en &S&i&g&u&i&e&n&t&e para continuar."
@@ -111,14 +129,22 @@
 			"Lezione 2: Costruire le astronavi\n\nClicca sul pulsante &A&v&a&n&t&i per cominciare."
 
         LSTRING_TaskbarIntro
+#ifdef HW_ENABLE_XR
+            "Most of Homeworld's user controls are accessible from a popup taskbar.\n\nAim the pointer just below the bottom of the screen to see the taskbar."
+#else
             "Most of Homeworld's user controls are accessible from a popup taskbar.\n\nMove your cursor to the bottom of the screen to see the taskbar."
+#endif
             "La plupart des commandes de Homeworld est accessible à partir d'une barre de tâches basculante.\n\nDéplacez votre curseur vers le bas de l'écran pour faire apparaître la barre de tâches."
             "Die meisten Steuerelemente, die Homeworld dem Benutzer zur Verfügung stellt, können von einer Popup-Leiste aus erreicht werden.\n\nSchieben Sie den Mauszeiger an den unteren Bildschirmrand, und schon erscheint die Taskleiste."
             "Es posible acceder a la mayoría de los controles de usuario de Homeworld desde la barra de tareas emergente.\n\nPara verla, lleva el ratón a la parte inferior de la pantalla."
 			"La maggior parte dei comandi di Homeworld sono accessibili tramite una barra delle applicazioni a comparsa.\n\nPorta il cursore nella parte bassa dello schermo per farla apparire."
 
         LSTRING_TaskbarDescription
+#ifdef HW_ENABLE_XR
+            "There it is.  Normally the taskbar would disappear when you point away from it, but let's keep it up to take a closer look.\n\nClick &N&e&x&t to continue."
+#else
             "There it is.  Normally the taskbar would disappear when you move your cursor away from it, but let's keep it up to take a closer look.\n\nClick &N&e&x&t to continue."
+#endif
             "La voici. Normalement, la barre de tâches disparait dès que le curseur s'en éloigne, mais gardons-la à l'écran pour l'examiner. \n\nPour continuer, cliquez sur &S&u&i&v&a&n&t."
             "Da ist sie. Normalerweise würde die Taskleiste verschwinden, wenn Sie den Mauszeiger wieder entfernen, aber jetzt behalten wir sie mal da, um sie etwas genauer zu betrachten.\n\nKlicken Sie auf &W&e&i&t&e&r."
             "Aquí la tienes. Normalmente, la barra de tareas desaparece cuando se aparta el cursor de ella, pero dejémosla de momento para que la veas bien.\n\nHaz clic en &S&i&g&u&i&e&n&t&e para continuar."
@@ -130,7 +156,11 @@
 //            "German stuff here"
 
         LSTRING_TaskbarBuildManagerButton
+#ifdef HW_ENABLE_XR
+            "This button brings up the Build Manager.\n\nClick the Build button with the {right} trigger now."
+#else
             "This button brings up the Build Manager.\n\nleft click on the Build button now."
+#endif
             "Ce bouton fait apparaître l'Editeur de vaisseaux.\n\nCliquez sur Construction avec le bouton gauche de la souris."
             "Diese Schaltfläche ruft den Produktions-Manager auf.\n\nKlicken Sie jetzt mit der linken Maustaste auf die Schaltfläche BAUEN."
             "Este botón abre el Administrador de construcción.\n\nHaz clic en el botón Construir."
@@ -202,21 +232,33 @@
 //            "German stuff here"
 
         LSTRING_BuildManagerAddResCollector
+#ifdef HW_ENABLE_XR
+            "Let's build some ships.   Click the Resource Collector with the {right} trigger to select it."
+#else
             "Let's build some ships.   left click on the Resource Collector to select it."
+#endif
             "Construisons quelques vaisseaux. Cliquez sur Collecteur de Ressouces avec le bouton gauche de la souris pour le sélectionner."
             "Dann bauen wir mal ein paar Schiffe. Linksklicken Sie auf das Rohstoffernteschiff, um es anzuwählen."
             "Vamos a construir unas cuantas naves.  Haz clic en el recolector de recursos para seleccionarlo."
 			"Costruiamo qualche astronave. Clicca col pulsante sinistro sul Collettore di Risorse."
 
         LSTRING_BuildManagerIncrease
+#ifdef HW_ENABLE_XR
+            "Click the Resource Collector again to add one to the build queue."
+#else
             "Left click again on the Resource Collector to add one to the build queue."
+#endif
             "Cliquez de nouveau sur Collecteur de Ressouces avec le bouton gauche de la souris pour ajouter un vaisseau dans la ligne d'assemblage."
             "Mit einem weiteren Linksklick auf das Rohstoffernteschiff fügen Sie ein solches Schiff der Bau-Warteschlange hinzu."
             "Vuelve a hacer clic en el recolector de recursos para añadir uno a la cola de construcción."
 			"Clicca nuovamente col pulsante sinistro sul Collettore di Risorse per aggiungerne uno alla coda di produzione."
 
         LSTRING_BuildManagerBuildRC
+#ifdef HW_ENABLE_XR
+            "Click the &B&u&i&l&d button to begin construction."
+#else
             "Left click on the &B&u&i&l&d button to begin construction."
+#endif
             "Cliquez sur &C&o&n&s&t&r&u&c&t&i&o&n avec le bouton gauche de la souris pour le mettre en chantier."
             "Mit einem Linksklick auf die Schaltfläche &B&a&u&e&n beginnen Sie mit der Produktion."
             "Haz clic en el botón &C&o&n&s&t&r&u&i&r para dar comienzo a la construcción."
@@ -230,14 +272,22 @@
 			"Nota la barra dei progressi: qui viene riportato l'avanzamento dei lavori. Clicca su &A&v&a&n&t&i per continuare."
 
         LSTRING_BuildManagerBuildResearchShip
+#ifdef HW_ENABLE_XR
+            "Now add a Research Ship to the build queue.  Click twice on the Research Ship..."
+#else
             "Now add a Research Ship to the build queue.  left click twice on the Research Ship..."
+#endif
             "Maintenant, ajoutez un Vaisseau de Recherche à la file d'attente. Double-cliquez sur le Vaisseau de Recherche avec le bouton gauche de la souris"
             "Fügen Sie der Warteschlange jetzt ein Forschungsschiff hinzu. Linksklicken Sie zweimal auf das Forschungsschiff ..."
             "Ahora, añade una nave de investigación a la cola de construcción. Haz clic dos veces en la nave de investigación..."
 			"Ora aggiungi una Nave da Ricerca alla coda di produzione. Clicca due volte col pulsante sinistro sulla Nave da Ricerca..."
 
         LSTRING_BuildManagerHitBuildRS
+#ifdef HW_ENABLE_XR
+            "...then click the &B&u&i&l&d button."
+#else
             "...then left click on the &B&u&i&l&d button."
+#endif
             "..puis cliquez sur &C&o&n&s&t&r&u&c&t&i&o&n avec le bouton gauche de la souris"
             "... und linksklicken Sie dann auf die Schaltfläche &B&a&u&e&n."
             "...y pulsa el botón &C&o&n&s&t&r&u&i&r."
@@ -256,7 +306,11 @@
 //            "German stuff here"
 
         LSTRING_BuildManagerHitBuildScouts
+#ifdef HW_ENABLE_XR
+            "Good.  Now click the &B&u&i&l&d button to begin construction."
+#else
             "Good.  Now left click on the &B&u&i&l&d button to begin construction."
+#endif
             "Bien. Maintenant, cliquez sur &C&o&n&s&t&r&u&c&t&i&o&n avec le bouton gauche de la souris pour les mettre en chantier."
             "Gut. Mit einem Linksklick auf die Schaltfläche &B&a&u&e&n beginnen Sie mit der Produktion."
             "Bien. Ahora, haz clic en el botón &C&o&n&s&t&r&u&i&r para dar comienzo a la construcción."
@@ -292,7 +346,11 @@
 //            "German stuff here"
 
         LSTRING_BuildManagerClose
+#ifdef HW_ENABLE_XR
+            "To exit the Build Manager, click the &C&l&o&s&e button or press {B}.  Construction will continue."
+#else
             "To exit the Build Manager, left click on the &C&l&o&s&e button or press [ESCAPE].  Construction will continue."
+#endif
             "Pour quitter l'Editeur de Vaisseaux sans  interrompre la construction, cliquez sur &F&e&r&m&e&r avec le bouton gauche de la souris, ou appuyez sur la touche [ECHAP]. La construction ne s'arrêtera pas."
             "Sie verlassen den Produktions-Manager, indem Sie auf die Schaltfläche &S&c&h&l&e&i&s&s&e&n klicken oder auf [ESCAPE] drücken. Die Produktion läuft weiter."
             "Para salir del Administrador de construcción, haz clic en &C&e&r&r&a&r o pulsa la tecla [ESCAPE]. La construcción continúa."
@@ -328,7 +386,11 @@
 			"Riduci la visuale per vedere tutta l'Astronave Madre."
 
         LSTRING_SelectIntro
+#ifdef HW_ENABLE_XR
+            "Select the Mothership by pointing at it and pulling the {right} trigger."
+#else
             "Select the Mothership by left clicking on it."
+#endif
             "Cliquez sur le Vaisseau Mère avec le bouton gauche de la souris pour le sélectionner."
             "Wählen Sie das Mutterschiff mit einem Linksklick an."
             "Haz clic en la Nave nodriza para seleccionarla."
@@ -345,14 +407,22 @@
 //            "German stuff here"
 
         LSTRING_DeselectMothership
+#ifdef HW_ENABLE_XR
+            "De-select it by pointing at any empty space and pulling the {right} trigger."
+#else
             "De-select it by left clicking on any empty space."
+#endif
             "Pour annuler la sélection, cliquez sur un espace vide avec le bouton gauche de la souris."
             "Heben Sie die Markierung, also die Anwahl, wieder auf, indem Sie mit der linken Maustaste eine leere Stelle anklicken."
             "Para retirar la selección, haz clic en un espacio vacío."
 			"Deselezionala cliccando col pulsante sinistro in una zona vuota dello schermo."
 
         LSTRING_BandboxMothership
+#ifdef HW_ENABLE_XR
+            "Hold the {right} trigger and sweep the pointer to drag a selection box around the Mothership."
+#else
             "Hold down the left mouse button and drag a selection box around the Mothership."
+#endif
             "Maintenez le bouton gauche de la souris enfoncé et tracez un cadre de sélection autour du Vaisseau Mère."
             "Ziehen Sie mit gedrückter linker Maustaste einen Markierungsrahmen um das Mutterschiff auf."
             "Mantén pulsado el botón izquierdo del ratón y arrastra para crear un recuadro alrededor de la Nave nodriza."
@@ -378,14 +448,22 @@
 			"In alto a destra sullo schermo, si trova il settore delle informazioni, che mostra tutte le navi selezionate. \nClicca su &A&v&a&n&t&i per continuare."
 
         LSTRING_SelectBandboxAll
+#ifdef HW_ENABLE_XR
+            "Now hold the {right} trigger and drag a single selection box around as many ships as you can."
+#else
             "Now drag a single selection box around as many ships as you can."
+#endif
             "Maintenant, tracez un cadre de sélection de manière à y inclure le plus grand nombre possible de vaisseaux."
             "Ziehen Sie jetzt einen großen Markierungsrahmen um so viele Schiffe wie möglich auf."
             "Ahora, arrastra un cuadro de selección alrededor de todas las naves que puedas."
 			"Ora disegna un singolo riquadro di selezione intorno al maggior numero possibile di navi."
 
         LSTRING_SelectOverlayClick
+#ifdef HW_ENABLE_XR
+            "Notice how the Info Overlay lists all the selected ships.  Click the Resource Collector in the list with the {right} trigger to select it."
+#else
             "Notice how the Info Overlay lists all the selected ships.  Click on the Resource Collector in the list to select it."
+#endif
             "Remarquez dans le Cadran Info la liste de tous les vaisseaux sélectionnés. Cliquez sur le Collecteur de Ressources pour le sélectionner."
             "Achten Sie darauf, wie im Info-Bildschirm alle markierten Schiffe aufgelistet werden. Klicken Sie in der Liste auf das Rohstoffernteschiff, um es anzuwählen."
             "Observa que en el panel de información se enumeran todas las naves seleccionadas. Haz clic en el Recolector De Recursos, en la lista, para seleccionarlo."
@@ -399,7 +477,11 @@
 			"Ora il Collettore di Risorse è selezionato.\n\nClicca su &A&v&a&n&t&i per continuare."
 
         LSTRING_FocusResCollect
+#ifdef HW_ENABLE_XR
+            "Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus the camera on the Resource Collector, press {A}."
+#else
             "Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus the camera on the Resource Collector, click your middle mouse button or press the [F] key."
+#endif
             "La caméra de Homeworld se déplace toujours en arc de cercle autour d'un vaisseau ou d'une flottille : c'est son point focal de cadrage. \n\nPour cadrer le Collecteur de Ressources avec la caméra, cliquez sur le bouton central de la souris ou appuyez sur la touche [F]."
             "Die Kamera dreht sich bei Homeworld immer um ein Schiff oder eine Gruppe von Schiffen. Das wird Kamerafokus genannt.\n\nUm die Kamera auf das Rohstoffernteschiff zu fokussieren, klicken Sie mit der mittleren Maustaste oder drücken die [F]-Taste."
             "La cámara de Homeworld gira siempre alrededor de una nave o un grupo de naves. Se trata del enfoque de la cámara.\n\nPara enfocar el recolector de recursos, haz clic en él con el botón central del ratón o pulsa la tecla [F]."
@@ -413,7 +495,11 @@
 			"Perfetto. Ruota la telecamera e usa lo zoom: nota che rimane sempre centrata sul Collettore di Risorse.\n\nClicca su &A&v&a&n&t&i per proseguire."
 
         LSTRING_CameraFocusAgain
+#ifdef HW_ENABLE_XR
+            "Press {A} again to zoom in as close as possible."
+#else
             "Click the middle mouse button again, or press the [F] key again to zoom in as close as possible."
+#endif
             "Cliquez de nouveau sur le bouton central de la souris, ou appuyez sur la touche [F], pour obtenir un zoom aussi rapproché que possible."
             "Klicken Sie nochmals mit der mittleren Maustaste oder drücken Sie erneut die [F]-Taste, um so nah wie möglich heranzuzoomen."
             "Pulsa de nuevo el botón central del ratón o la tecla [F] para acercar la cámara todo lo posible."
@@ -427,21 +513,33 @@
 			"Riduci nuovamente la visuale per procedere."
 
         LSTRING_SelectScouts
+#ifdef HW_ENABLE_XR
+            "You have a line of Scouts in front of the Mothership.  Hold the {right} trigger and drag a selection box around all of them."
+#else
             "You have a line of Scouts in front of the Mothership.  Hold down the left mouse button and drag a selection box around all of them."
+#endif
             "Il y a une colonne d'Eclaireurs devant le Vaisseau Mère. Maintenez le bouton gauche de la souris enfoncé et tracez un cadre de sélection autour du groupe."
             "Vor dem Mutterschiff sehen Sie eine Reihe von Aufklärern. Ziehen Sie mit gedrückter linker Maustaste einen Markierungsrahmen um diese Schiffe herum auf."
             "Tienes una línea de exploradores delante de la Nave nodriza. Mantén pulsado el botón izquierdo del ratón y arrastra un cuadro de selección alrededor de todos ellos."
 			"Davanti all'Astronave Madre si trova una fila di Scout: tieni premuto il pulsante sinistro e disegna un riquadro di selezione intorno a loro."
 
         LSTRING_SelectFocusScouts
+#ifdef HW_ENABLE_XR
+            "Press {A} to focus on the Scouts."
+#else
             "Click the middle mouse button or press the [F] key."
+#endif
             "Cliquez sur le bouton central de la souris, ou appuyez sur [F]."
             "Klicken Sie mit der mittleren Maustaste oder drücken Sie die [F]-Taste."
             "Pulsa el botón central del ratón o la tecla [F]."
 			"Clicca il pulsante mediano del mouse, o premi il tasto 'F'."
 
         LSTRING_ScoutsCenteredFocusIn
+#ifdef HW_ENABLE_XR
+            "Now the camera is focused on all your Scouts.  Press {A} again."
+#else
             "Now the camera is focused on all your Scouts.  Click the middle mouse button or press the [F] key again."
+#endif
             "Maintenant, les Eclaireurs deviennent le point de référence de la caméra. Cliquez de nouveau sur le bouton central de la souris, ou appuyez sur [F]."
             "Jetzt ist die Kamera auf Ihre Aufklärer fokussiert. Klicken Sie mit der mittleren Maustaste oder drücken Sie nochmals die [F]-Taste."
             "Ahora, la cámara enfoca todos tus exploradores. Pulsa de nuevo el botón central del ratón o la tecla [F]."
@@ -481,14 +579,22 @@
 			"Questa è la barra dell'energia dell'astronave, e fa riferimento alla nave selezionata. Quando essa subisce dei danni, la mappa si accorcia e cambia colore.\n\nClicca su &A&v&a&n&t&i per procedere."
 
         LSTRING_SelectResCollContextMenu
+#ifdef HW_ENABLE_XR
+            "When selected, a ship's functions are accessible through its menu.\n\nPoint at the Resource Collector and squeeze the {right} grip to bring up this menu."
+#else
             "When selected, a ship's functions are accessible through its rightclick menu.\n\nRight click on the Resource Collector to bring up this menu."
+#endif
             "Lorsqu'un vaisseau est sélectionné, ses fonctions sont accessibles à partir du menu du bouton droit de la souris. \n\nCliquez sur le Collecteur de Ressources avec le bouton droit de la souris pour afficher ce menu."
             "Die Funktionen eines angewählten Schiffs sind über sein Rechtsklick-Menü erreichbar.\n\nEin Rechtsklick auf das Rohstoffernteschiff ruft dieses Menü auf."
             "Es posible acceder a las funciones de la nave seleccionada por medio del menú contextual.\n\nHaz clic derecho en el recolector de recursos para abrir el menú de la nave."
 			"Quando una nave è selezionata, le sue funzioni sono accessibili tramite il menu che compare cliccando col pulsante destro.\n\nClicca col pulsante destro sul Collettore di Risorse per aprire questo menu."
 
         LSTRING_SelectResCollDescribeContextMenu
+#ifdef HW_ENABLE_XR
+            "Begin harvesting by clicking &H&a&r&v&e&s&t in the menu with the {right} trigger."
+#else
             "Begin harvesting by left clicking on &H&a&r&v&e&s&t in the menu."
+#endif
             "Commencez votre collecte en cliquant sur &C&o&l&l&e&c&t&e avec le bouton gauche de la souris dans le menu."
             "Beginnen Sie mit der Ernteaktion, indem Sie im Menü auf &E&r&n&t&e&n linksklicken."
             "Para empezar a recolectar, haz clic en el comando &R&e&c&o&l&e&c&t&a&r de este menú."
@@ -525,14 +631,22 @@
 			"Lezione 4: Ricercare nuove tecnologie.\n\nClicca su &A&v&a&n&t&i per cominciare."
 
         LSTRING_ResearchIntro
+#ifdef HW_ENABLE_XR
+            "This is a Research Ship.  The more you have of these, the faster you can research.\n\nTo access the Research Manager, bring up the taskbar by aiming the pointer just below the bottom of the screen."
+#else
             "This is a Research Ship.  The more you have of these, the faster you can research.\n\nTo access the Research Manager, bring up the taskbar by moving your cursor to the bottom of the screen."
+#endif
             "Ceci est un Vaisseau de Recherche. Plus vous en avez, plus vos recherches progressent rapidement.\n\nPour accéder au Gestionnaire de Recherche, déplacez votre curseur vers le bas de l'écran et faites apparaître la barre de tâches."
             "Das hier ist ein Forschungsschiff. Je mehr Exemplare Sie von diesem Schiffstyp besitzen, desto schneller können Sie die Forschungen vorantreiben.\n\nSie gelangen in den Forschungs-Manager, indem Sie die Taskleiste sichtbar machen. Schieben Sie dazu den Cursor an den unteren Bildschirmrand."
             "Ésta es una nave de investigación. Cuantas más tengas, más rápidamente avanzará tu investigación.\n\nPara acceder al Administrador de investigación, lleva el cursor a la parte inferior de la pantalla para mostrar la barra de tareas."
 			"Questa è una nave da ricerca: più vascelli di questo tipo hai, più velocemente possono progredire le tue ricerche.\n\nPer accedere al menu delle ricerche, apri la barra delle applicazioni portando il cursore del mouse in fondo allo schermo."
 
         LSTRING_TaskbarResearchManagerButton
+#ifdef HW_ENABLE_XR
+            "This button brings up the Research Manager.  Click it with the {right} trigger now."
+#else
             "This button brings up the Research Manager.  left click on it now."
+#endif
             "Ce bouton fait apparaître le Gestionnaire de Recherche. Cliquez dessus avec le bouton gauche de la souris."
             "Dieser Button ruft den Forschungs-Manager auf. Klicken Sie ihn jetzt mit der linken Maustaste an."
             "Este botón abre el Administrador de investigación  Haz clic en él."
@@ -575,7 +689,11 @@
 			"Il punto verde indica che la tecnologia del motore della Nave da Guerra nemica è già stata sviluppata.\n\nClicca su &A&v&a&n&t&i per procedere."
 
         LSTRING_ResearchManagerSelectTech
+#ifdef HW_ENABLE_XR
+            "Click the Capital Ship Chassis technology to select it."
+#else
             "Left click on the Capital Ship Chassis technology to select it."
+#endif
             "Sélectionnez Technologie de Châssis d'Unité Lourde en cliquant dessus avec le bouton gauche de la souris."
             "Linksklicken Sie auf die Schlachtschiff-Chassis-Technologie, um sie anzuwählen."
             "Haz clic en la tecnología de chasis de Nave capital para seleccionarla."
@@ -583,7 +701,11 @@
 
 
         LSTRING_ResearchManagerTopicDescription
+#ifdef HW_ENABLE_XR
+            "Click the &R&e&s&e&a&r&c&h button."
+#else
             "Left click on the &R&e&s&e&a&r&c&h button."
+#endif
             "Cliquez sur &R&e&c&h&e&r&c&h&e avec le bouton gauche de la souris"
             "Linksklicken Sie auf die Schaltfläche &F&o&r&s&c&h&e&n."
             "Pulsa el botón &I&n&v&e&s&t&i&g&a&r."
@@ -597,7 +719,11 @@
 			"Nota che esiste una barra dei progressi anche per la tecnologia; essa indica la percentuale di ricerche svolte.\n\nClicca su &A&v&a&n&t&i per proseguire."
 
         LSTRING_ResearchManagerClose
+#ifdef HW_ENABLE_XR
+            "Click the &C&l&o&s&e button to exit the Research Manager."
+#else
             "Left click on the &C&l&o&s&e button to exit the Research Manager."
+#endif
             "Pour quitter le Gestionnaire de Recherche, cliquez sur &F&e&r&m&e&r avec le bouton gauche de la souris."
             "Mit einem Linksklick auf die Schaltfläche &S&c&h&l&i&e&s&s&e&n verlassen Sie den Forschungs-Manager."
             "Haz clic en el botón &C&e&r&r&a&r para salir del Administrador de investigación."
@@ -724,7 +850,11 @@
 			"Adesso riduci al minimo la visuale."
 
         LSTRING_MoveContextMenu
+#ifdef HW_ENABLE_XR
+            "This gives us a nice view for moving the ships.  Point at one of the Scouts and squeeze the {right} grip to bring up its menu."
+#else
             "This gives us a nice view for moving the ships.  Rightclick on one of the Scouts to bring up its menu."
+#endif
             "Ceci nous donne un point de vue avantageux pour le déplacement des vaisseaux. Cliquez sur un des Eclaireurs avec le bouton droit de la souris pour faire apparaître son menu"
             "Das gibt uns einen guten Überblick, wenn wir die Schiffe bewegen. Mit einem Rechtsklick auf einen der Aufklärer rufen Sie sein Menü auf."
             "Así tendrás una buena visión para mover las naves. Haz clic derecho en uno de los exploradores para abrir su menú contextual."
@@ -738,7 +868,11 @@
 			"Seleziona l'opzione &M&u&o&v&i dal menu."
 
         LSTRING_MovePizzaDishIntro
+#ifdef HW_ENABLE_XR
+            "This is the Movement Disc.  Point anywhere and pull the {right} trigger to move the Scouts there."
+#else
             "This is the Movement Disc.  left click anywhere on the screen to move the Scouts there."
+#endif
             "Ceci est le Disque de Déplacement. Cliquez n'importe où sur l'écran avec le bouton gauche de la souris pour y déplacer les Eclaireurs."
             "Das ist die Bewegungsscheibe. Linksklicken Sie auf eine beliebige Stelle des Bildschirms, um die Aufklärer an diese Position zu bewegen."
             "Éste es el disco de movimiento. Haz clic en cualquier lugar de la pantalla para desplazar a él los exploradores."
@@ -752,7 +886,11 @@
 			"Il movimento delle navi è molto importante, per cui proviamoci di nuovo.\n\nClicca su &A&v&a&n&t&i per procedere."
 
         LSTRING_MoveHitM
+#ifdef HW_ENABLE_XR
+            "As a shortcut, bring up the Movement Disc by pressing in the {right} thumbstick."
+#else
             "As a shortcut, bring up the Movement Disc by pressing the [M] key."
+#endif
             "Un raccourci vous permet de faire apparaître le Disque de Déplacement : appuyez sur la touche [D]."
             "Die Taste [W] ist das Tastaturkürzel, mit dem Sie die Bewegungsscheibe aufrufen können."
             "También puedes presentar el disco de movimiento pulsando la tecla [D]."
@@ -766,7 +904,11 @@
 			"Questa volta, ruota e modifica la visuale della telecamera prima di inviare il comando di movimento."
 
         LSTRING_MoveHitM2
+#ifdef HW_ENABLE_XR
+            "Now let's try moving in 3D.  Bring up the Movement Disc again ({right} thumbstick)."
+#else
             "Now let's try moving in 3D.  Bring up the Movement Disc again."
+#endif
             "Maintenant, essayons les déplacements en 3D. Faites de nouveau apparaître le Disque de Déplacement."
             "Und jetzt üben wir die Bewegung im dreidimensionalen Raum. Rufen Sie die Bewegungsscheibe wieder auf."
             "Ahora vamos a probar el movimiento tridimensional. Presenta de nuevo el disco de movimiento."
@@ -799,14 +941,22 @@
 //            "German stuff here"
 
         LSTRING_MoveUp
+#ifdef HW_ENABLE_XR
+            "Hold the {left} grip and point up or down to change the height of your destination point.\n\nWhen you have found an acceptable height, release the {left} grip."
+#else
             "Hold the [SHIFT] key and drag the mouse up or down to change the height of your destination point.\n\nWhen you have found an acceptable height, release the [SHIFT] key."
+#endif
             "Maintenez la touche [MAJ] enfoncée et faites glisser la souris vers le haut ou vers le bas pour déterminer la hauteur de votre point d'arrivée.\n\nLorsque vous avez trouvé la hauteur appropriée, relâchez la touche [MAJ]."
             "Halten Sie die [UMSCHALTEN]-Taste gedrückt und ziehen Sie die Maus nach oben oder unten, um die Höhe Ihres Zielpunkts zu verändern.\n\nWenn Sie eine passende Höhe gefunden haben, lassen Sie die [UMSCHALTEN]-Taste wieder los."
             "Mantén pulsada la tecla [MAYÚS] y arrastra el ratón arriba o abajo para cambiar la altura del punto de destino.\n\nCuando hayas encontrado una altura aceptable, suelta la tecla [MAYÚS]."
 			"Tieni premuto il tasto 'Shift' e sposta il mouse su e giù per modificare l'altezza del punto di destinazione.\n\nQuando hai trovato un'altezza soddisfacente, lascia andare il tasto 'Shift'."
 
         LSTRING_MoveUpRelease
+#ifdef HW_ENABLE_XR
+            "Now the height of the destination is fixed.  Point around to move the destination cursor at this level.\n\nPull the {right} trigger to move the Scouts in 3D."
+#else
             "Now the height of the destination is fixed.  Drag the mouse to move the destination cursor at this level.\n\nleft click to move the Scouts in 3D."
+#endif
             "Maintenant, la hauteur du point d'arrivée est fixée. Faites glisser la souris pour déplacer le curseur de destination sur cet axe.\n\nCliquez avec le bouton gauche de la souris pour mettre les Eclaireurs en 3D."
             "Die Höhe des Zielpunkts steht jetzt fest. Verschieben Sie die Maus, um den Ziel-Cursor auf diesem Level zu bewegen.\n\nLinksklicken Sie, um die Aufklärer in 3D zu bewegen."
             "Ahora está fijada la altura de destino. Arrastra el ratón para llevar el cursor de destino a este nivel.\n\nHaz clic para mover los exploradores en tres dimensiones."
@@ -843,7 +993,11 @@
 			"Il sistema dei sensori è una mappa su larga scala di Homeworld.\n\nPer accedervi, comincia con l'aprire la barra delle applicazioni, in fondo allo schermo."
 
         LSTRING_SMPressSensors
+#ifdef HW_ENABLE_XR
+            "Click this button with the {right} trigger to enter the Sensors Manager."
+#else
             "Left click on this button to enter the Sensors Manager."
+#endif
             "Cliquez sur ce bouton avec le bouton gauche de la souris pour accéder au Gestionnaire de Cap."
             "Linksklicken Sie auf diese Schaltfläche, um auf den Sensor-Manager zuzugreifen."
             "Haz clic en este botón para entrar en el Administrador de sensores."
@@ -898,14 +1052,22 @@
 //            "German stuff here"
 
         LSTRING_SMBandBox
+#ifdef HW_ENABLE_XR
+            "Click on any of your ships to exit the Sensors Manager and move the camera to that position."
+#else
             "Left click on any of your ships to exit the Sensors Manager and move the camera to that position."
+#endif
             "Cliquez sur n'importe lequel de vos vaisseaux avec le bouton gauche de la souris pour quitter le Gestionnaire de Cap et amener la caméra sur cette position."
             "Linksklicken Sie eines Ihrer Schiffe an, um den Sensor-Manager zu verlassen und die Kamera an diese Position zu bringen."
             "Haz clic en cualquiera de tus naves para salir del Administrador de sensores y llevar la cámara a esa posición."
 			"Clicca col pulsante sinistro su una qualsiasi delle tue astronavi per chiudere il sistema dei sensori e spostare la telecamera su quella posizione."
 
         LSTRING_SMExit
+#ifdef HW_ENABLE_XR
+            "In this way you can cover large distances quickly.\n\nUse the taskbar or briefly press in the {left} thumbstick to get back into the Sensors Manager."
+#else
             "In this way you can cover large distances quickly.\n\nUse the taskbar or press [SPACE] to get back into the Sensors Manager."
+#endif
             "Voici un moyen de couvrir rapidement des distances importantes.\n\nServez-vous de la barre de tâches ou bien appuyez sur la barre d'espace pour revenir au Gestionnaire de Cap."
             "Auf diese Weise können Sie große Entfernungen schnell überbrücken.\n\nBenutzen Sie die Taskleiste oder drücken Sie die [LEERTASTE], um zum Sensor-Manager zurückzukehren."
             "De esta forma puedes cubrir rápidamente grandes distancias.\n\nUsa la barra de tareas o pulsa [ESPACIO] para volver al Administrador de sensores."
@@ -919,7 +1081,11 @@
 			"Le astronavi selezionate vengono mostrate come punti lampeggianti, nel sistema dei sensori.\n\nClicca su &A&v&a&n&t&i per proseguire."
 
         LSTRING_SMMoveButton
+#ifdef HW_ENABLE_XR
+            "The Sensors Manager allows you to move ships the same way you do normally.\n\nPress in the {right} thumbstick to bring up the movement disc and set a destination."
+#else
             "The Sensors Manager allows you to move ships the same way you do normally.\n\nPress [M] to bring up the movement disc and set a destination."
+#endif
             "Le Gestionnaire de Cap vous permet de déplacer vos vaisseaux en suivant la procédure normale.\n\nAppuyez sur [D] pour activer le Disque de Déplacement et choisir une destination."
             "Im Sensor-Manager können Sie Schiffe wie gewohnt bewegen.\n\nDrücken Sie auf [W], um die Bewegungsscheibe aufzurufen und ein Ziel festzulegen."
             "El Administrador de sensores permite desplazar naves de la forma habitual.\n\nPulsa [D] para mostrar el disco de movimiento y establece un destino."
@@ -931,7 +1097,11 @@
 //            "German stuff here"
 
          LSTRING_SMFocus
+#ifdef HW_ENABLE_XR
+            "Focusing also works normally in the Sensors Manager.  Press {A} to focus on the selected ships."
+#else
             "Focusing also works normally in the Sensors Manager.  Press [F] or click the middle mouse button to focus on the selected ships."
+#endif
             "On peut également se servir de la fonction cadrage dans le Gestionnaire de Cap. Appuyez sur la touche [F] ou cliquez avec le bouton central de la souris pour cadrer les vaisseaux sélectionnés."
             "Auch die Fokussierung funktioniert im Sensor-Manager wie gewohnt. Drücken Sie auf [F] oder klicken Sie mit der mittleren Maustaste, um den Fokus auf die gewählten Schiffe zu zentrieren."
             "El enfoque también funciona como de costumbre en el Administrador de sensores. Pulsa el botón central del ratón o la tecla [F] para enfocar las naves seleccionadas."
@@ -966,21 +1136,33 @@
 			"Lezione 7: Le formazioni\n\nClicca su &A&v&a&n&t&i per cominciare."
 
         LSTRING_FormationIntro
+#ifdef HW_ENABLE_XR
+            "Point at the scouts and squeeze the {right} grip to bring up their menu."
+#else
             "Right click on the scouts to bring up their menu."
+#endif
             "Cliquez sur les Eclaireurs avec le bouton droit de la souris pour faire apparaître leur menu."
             "Rufen Sie mit einem Rechtsklick auf die Aufklärer ihr Menü auf."
             "Haz clic derecho en los exploradores para abrir su menú contextual."
 			"Clicca col pulsante destro sugli Scout per aprire il loro menu."
 
         LSTRING_FormationDelta
+#ifdef HW_ENABLE_XR
+            "Point at &F&o&r&m&a&t&i&o&n and then click &D&e&l&t&a."
+#else
             "Move your cursor to &F&o&r&m&a&t&i&o&n and then left click on &D&e&l&t&a."
+#endif
             "Déplacez votre curseur jusqu'à &F&o&r&m&a&t&i&o&n et cliquez sur &D&e&l&t&a avec le bouton gauche de la souris."
             "Schieben Sie den Cursor auf &F&o&r&m&a&t&i&o&n und linksklicken Sie auf &D&e&l&t&a."
             "Lleva el cursor a &F&o&r&m&a&c&i&ó&n y haz clic en &D&e&l&t&a."
 			"Porta il cursore su '&F&o&r&m&a&z&i&o&n&e' e quindi clicca col pulsante sinistro su '&D&e&l&t&a'."
 
         LSTRING_FormationDeltaBroad
+#ifdef HW_ENABLE_XR
+            "Now the fighters are in the Delta formation.\n\nSqueeze the {right} grip on the scouts again to assign Broad formation."
+#else
             "Now the fighters are in the Delta formation.\n\nUse the rightclick menu again to assign Broad formation."
+#endif
             "Les chasseurs sont maintenant en formation Delta.\n\nFaites apparaître le menu du bouton droit de la souris pour ordonner une formation Etendue."
             "Jetzt haben die Jäger die DELTA-Formation eingenommen.\n\nWeisen Sie mit Hilfe des Rechtsklick-Menüs jetzt die PHALANX als Formation zu."
             "Ahora los cazas están en formación Delta.\n\nVuelve a abrir el menú contextual y elige la formación abierta."
@@ -994,21 +1176,33 @@
 			"Bene. Ora prova la formazione a X."
 
         LSTRING_FormationXClaw
+#ifdef HW_ENABLE_XR
+            "Formations can also be changed with the {left} thumbstick.  Push it all the way right and hold it there for a moment to set Claw formation."
+#else
             "Formations can also be assigned using the [TAB] key.  Press [TAB] to set Claw formation."
+#endif
             "Les formations peuvent aussi être ordonnées au moyen de la touche de tabulation. Appuyez sur la touche de tabulation pour ordonner une formation en Tenaille."
             "Formationen können auch mit der Tabulatortaste zugewiesen werden. Drücken Sie auf [TAB], um die KLAUE-Formation zuzuweisen."
             "También se pueden elegir formaciones pulsando la tecla [TAB]. Pulsa [TAB] para establecer la formación en garra."
 			"Puoi attivare una formazione anche usando il tasto 'Tab': premendo 'Tab' ora selezioni la formazione ad Artiglio."
 
         LSTRING_FormationClawWall
+#ifdef HW_ENABLE_XR
+            "Notice that this cycles to the next formation.  Push the {left} thumbstick right again to see how."
+#else
             "Notice that [TAB] will cycle to the next formation.  Press [TAB] again to see how."
+#endif
             "Vous remarquez que la touche de tabulation fait passer à la prochaine formation. Appuyez sur [TAB] de nouveau et observez le processus."
             "Wie Sie sehen, schaltet [TAB] zur nächsten Formation weiter. Drücken Sie nochmals auf [TAB], um das genauer zu sehen."
             "Como verás, [TAB] pasa siempre a la formación siguiente. Pulsa [TAB] de nuevo y observa qué ocurre."
 			"Nota che con il tasto 'Tab' passi alla formazione seguente: premilo nuovamente per capire il meccanismo."
 
         LSTRING_FormationWallSphere
+#ifdef HW_ENABLE_XR
+            "This is the Wall.  Push the {left} thumbstick right for Sphere formation.\n\n(The quick menu also has it: hold in the {left} thumbstick, then FORMATION, NEXT.)"
+#else
             "This is the Wall.  Press [TAB] for Sphere formation."
+#endif
             "Celle-ci, c'est le Mur. Appuyez sur [TAB] pour passer en formation en Sphère."
             "Das ist der WALL. Drücken Sie auf [TAB], um die KUGEL-Formation aufzurufen."
             "Ésta es la formación de muro. Pulsa [TAB] para establecer la formación de esfera."
@@ -1020,7 +1214,11 @@
 //            "German stuff here"
 
         LSTRING_FormationPractice
+#ifdef HW_ENABLE_XR
+            "Take some time to familiarize yourself with the formations.\n\nWhen you're ready to continue, put the Scouts into Claw formation and click the &N&e&x&t button."
+#else
             "Take some time to familiarize yourself with the formations.\n\nWhen you're ready to continue, put the Scouts into Claw formation and left click on the &N&e&x&t button."
+#endif
              "Prenez le temps de vous familiariser avec les diverses formations.\n\nLorsque vous êtes prêt à continuer, mettez les Eclaireurs en formation Tenaille et cliquez sur &S&u&i&v&a&n&t avec le bouton gauche de la souris."
             "Lassen Sie sich Zeit und machen Sie sich mit den Formationen vertraut.\n\nWenn Sie dann für Neues bereit sind, weisen Sie den Aufklärern die KLAUE-Formation zu und klicken auf &W&e&i&t&e&r."
             "Dedica un rato a familiarizarte con las formaciones.\n\nCuando estés listo para continuar, pon los exploradores en formación de garra y pulsa el botón &S&i&g&u&i&e&n&t&e."
@@ -1064,7 +1262,11 @@
 			"Lezione 8: Il combattimento\n\nClicca su &A&v&a&n&t&i per cominciare."
 
         LSTRING_AttackingMouseOver
+#ifdef HW_ENABLE_XR
+            "Rotate the camera so you can see the enemy ships.  Point at one of them and pull the {right} trigger to attack it."
+#else
             "Rotate the camera so you can see the enemy ships.  left click on one of them to attack it."
+#endif
             "Faites pivoter la caméra de manière à voir les vaisseaux ennemis. Cliquez sur l'un d'entre eux avec le bouton gauche de la souris pour l'attaquer."
             "Drehen Sie die Kamera so, dass Sie die feindlichen Schiffe sehen können. Klicken Sie eines mit der linken Maustaste an, um es anzugreifen."
             "Gira la cámara para ver las naves enemigas. Haz clic en una de ellas para atacarla."
@@ -1076,7 +1278,11 @@
 //            "German stuff here"
 
         LSTRING_AttackingBandbox
+#ifdef HW_ENABLE_XR
+            "Good.  To attack them all at once, hold the {left} trigger and drag a selection box around the enemy ships with the {right} trigger."
+#else
             "Good.  To attack them all at once, hold down [CTRL] and drag a selection box around the enemy ships."
+#endif
             "Bien.  Pour les attaquer tous à la fois, maintenez la touche [CTRL] enfoncée et tracez un cadre de sélection autour de l'ensemble des vaisseaux ennemis."
             "Gut. Um alle Schiffe gleichzeitig anzugreifen, halten Sie [STRG] gedrückt und ziehen einen Rahmen um die feindlichen Schiffe auf."
             "Bien. Para atacarlas todas a la vez, mantén pulsada la tecla [CTRL] y arrastra un cuadro de selección alrededor de las naves enemigas."
@@ -1114,7 +1320,11 @@
 			"Lezione 09 - Alt-centrare"
 
         LSTRING_LessonTitleAltFocus
+#ifdef HW_ENABLE_XR
+            "Lesson 9: Focusing with {X}\n\nClick &N&e&x&t to begin."
+#else
             "Lesson 9: [Alt]-Focusing\n\nClick &N&e&x&t to begin."
+#endif
             "Leçon N° 9: Cadrage avec la touche [ALT]\n\nPour commencer, cliquez sur &S&u&i&v&a&n&t."
             "Lektion 9: [Alt]-Fokussieren\n\nKlicken Sie auf &W&e&i&t&e&r, um anzufangen."
             "Lección 9: Enfoque con [ALT]\n\nHaz clic en &S&i&g&u&i&e&n&t&e para comenzar."
@@ -1126,21 +1336,33 @@
 //            "German stuff here"
 
         LSTRING_AltFocus
+#ifdef HW_ENABLE_XR
+            "Hold down {X} and click on any ship with the {right} trigger.  You can even use this to focus on enemy ships."
+#else
             "Hold down the [ALT] key and left click on any ship.  You can even use this to focus on enemy ships."
+#endif
             "Maintenez la touche [ALT] enfoncée et cliquez sur n'importe quel vaisseau avec le bouton gauche de la souris ; cette manipulation vous permettra également de cadrer des vaisseaux ennemis."
             "Halten Sie die [ALT]-Taste gedrückt und linksklicken Sie auf ein beliebiges Schiff. Sie können den Fokus auf diese Weise sogar auf feindliche Schiffe richten."
             "Mantén pulsada la tecla [ALT] y haz clic en cualquier nave. También puedes enfocar naves enemigas."
 			"Tieni premuto il tasto 'Alt' e clicca col pulsante sinistro su qualsiasi astronave. Puoi usare questo metodo anche per centrare la visuale sui nemici."
 
         LSTRING_AltFocusBandbox
+#ifdef HW_ENABLE_XR
+            "You can also focus on multiple ships at once by holding {X} and dragging a selection box around them.  Try it now."
+#else
             "You can also focus on multiple ships at once by holding [ALT] and dragging a selection box around them.  Try it now."
+#endif
             "Vous pouvez aussi cadrer sur plusieurs vaisseaux à la fois : maintenez la touche [ALT] enfoncée et tracez un cadre de sélection autour de l'ensemble de ces vaisseaux. Faites l'essai."
             "Sie können den Fokus auch auf mehrere Schiffe gleichzeitig richten, indem Sie [ALT] gedrückt halten und einen Rahmen um sie aufziehen. Versuchen Sie das jetzt."
             "Si quieres enfocar varias naves a la vez, mantén pulsada la tecla [ALT] y arrastra un cuadro de selección a su alrededor. Inténtalo ahora."
 			"Puoi anche centrare la visuale su più navi, tenendo premuto il tasto 'Alt' e disegnando un riquadro di selezione. Provaci."
 
         LSTRING_PracticeAndUnPause
+#ifdef HW_ENABLE_XR
+            "Good.  Now practice focusing until you're ready to move on.\n\n  Press the menu button on the left controller to unpause the action."
+#else
             "Good.  Now practice focusing until you're ready to move on.\n\n  Press [P] to unpause the action."
+#endif
             "Bon, maintenant exercez-vous au cadrage jusqu'à ce que vous soyez prêt à passer à l'étape suivante.\n\n Tapez [P] pour annuler la pause."
             "Gut. Üben Sie das Fokussieren, bis Sie für etwas Neues bereit sind.\n\nDrücken Sie auf [P], damit die Action weitergeht."
             "Bien. Ahora, practica con el enfoque hasta que estés listo para seguir.\n\n Pulsa [P] para reanudar la acción."
@@ -1168,7 +1390,11 @@
 			"Costruisci una Fregata d'Assalto."
 
         LSTRING_BuildFrigateUnderway
+#ifdef HW_ENABLE_XR
+            "Let's return to your Scouts.  Click the &C&l&o&s&e button."
+#else
             "Let's return to your Scouts.  left click on the &C&l&o&s&e button."
+#endif
             "Revenons à vos Eclaireurs. Cliquez sur &F&e&r&m&e&r avec le bouton gauche de la souris."
             "Kehren wir zu unseren Aufklärern zurück. Linksklicken Sie auf die Schaltfläche S&c&h&l&e&i&s&s&e&n."
             "Volvamos con los exploradores. Pulsa el botón &C&e&r&r&a&r."
@@ -1196,7 +1422,11 @@
 			"Lezione 10: Attraccare\n\nClicca su &A&v&a&n&t&i per cominciare."
 
         LSTRING_Docking
+#ifdef HW_ENABLE_XR
+            "Some of your scouts might be damaged or low on fuel.  To dock them with the Mothership, first bring up their menu with the {right} grip."
+#else
             "Some of your scouts might be damaged or low on fuel.  To dock them with the Mothership, first bring up the rightclick menu."
+#endif
             "Certains de vos Eclaireurs peuvent être endommagés ou être à court de carburant. Pour les amarrer au Vaisseau Mère, commencez par faire  apparaître le menu du bouton droit de la souris."
             "Einige Ihrer Aufklärer wurden möglicherweise beschädigt oder brauchen Treibstoff. Damit sie am Mutterschiff andocken können, rufen Sie zunächst das Rechtsklick-Menü auf."
             "Es posible que algunos de tus exploradores estén dañados o bajos de combustible. Para anclarlos a la Nave nodriza, empieza por abrir el menú contextual."
@@ -1240,7 +1470,11 @@
 			"Hai imparato come impartire degli ordini; ora capirai come annullarne uno.\n\nClicca su &A&v&a&n&t&i per scoprire come fare."
 
         LSTRING_CancelCommandContextMenu
+#ifdef HW_ENABLE_XR
+            "Point at the scouts and squeeze the {right} grip to bring up their menu."
+#else
             "Rightclick on the scouts and bring up their menu."
+#endif
             "Cliquez sur les Eclaireurs avec le bouton droit de la souris pour faire apparaître leur menu."
             "Rufen Sie mit einem Rechtsklick auf die Aufklärer ihr Menü auf."
             "Haz clic derecho en los exploradores para abrir su menú contextual."
