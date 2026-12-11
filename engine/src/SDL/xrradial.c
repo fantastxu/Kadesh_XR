@@ -572,6 +572,18 @@ static const char *itemState(const RingItem *it, int *on, char *buf, size_t size
     return NULL;
 }
 
+// A sub-ring is greyed out (it still opens) when none of its commands can run now, e.g.
+// formations and tactics with no ships selected.
+static int ringAvailable(int r)
+{
+    for (int i = 0; i < rings[r].sectors; i++)
+    {
+        const RingItem *it = &rings[r].items[i];
+        if (it->type == IT_RING || (it->type == IT_CMD && xrcmdAvailable((XrCmd)it->target, itemMods(it)))) return 1;
+    }
+    return 0;
+}
+
 // The centre: where we are, and what a pick does now.
 static void drawCentre(void)
 {
@@ -644,7 +656,7 @@ void xrRadialDraw(void)
         int on = 0;
         if (it->type == IT_EMPTY) continue;
         const char *st = itemState(it, &on, buf, sizeof(buf));
-        int avail = it->type == IT_RING || xrcmdAvailable((XrCmd)it->target, itemMods(it));
+        int avail = it->type == IT_RING ? ringAvailable(it->target) : xrcmdAvailable((XrCmd)it->target, itemMods(it));
         color c = !avail ? COL_TEXT_OFF : on ? COL_TEXT_ON : COL_TEXT;
         char label[48];
         snprintf(label, sizeof(label), "%s%s", it->label, it->type == IT_RING ? " >" : "");
