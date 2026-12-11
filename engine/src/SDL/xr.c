@@ -207,6 +207,15 @@ static int gameKeyTapFrames[K_COUNT];
 static int leftButtonDown, rightButtonDown;
 static int pointerTrigger, pointerGrip, modifierTrigger, modifierGrip;  // with hysteresis
 static int flickArmed = 1;
+// Modifier-stick left/right flicks (Tab / Shift+Tab, or Alt+arrow with X held). Only a
+// deliberate push counts, so zooming diagonally doesn't cycle formations by accident:
+#define FLICK_TAN_MAX       0.4663f // tan(25 deg): at most 25 degrees off pure left/right
+#define FLICK_MIN_X         0.9f    // pushed nearly all the way
+#define FLICK_REARM_X       0.3f    // back near the centre before the next flick
+#define FLICK_HOLD_MS       300     // Tab only: held this long (Alt+arrow fires at once)
+#define FLICK_AFTER_ZOOM_MS 300     // ignored this long after the stick last zoomed (thumb bounce)
+static int flickHolding;            // direction and magnitude met since flickHoldStart
+static Uint32 flickHoldStart, flickZoomTicks;
 static int menuButtonDown, menuLongPressDone;     // long press = XR menu, short press = P
 static Uint32 menuButtonDownTicks;
 #define MENU_LONG_PRESS_MS 600
@@ -1984,25 +1993,38 @@ static void updateInput(XrTime time, XrDuration period)
     // Flicks, re-armed near the centre:
     //   right = Tab (next formation), left = Shift+Tab (previous; tutorial lesson 7 needs Tab)
     //   with X (Alt) held: left/right = Alt+arrow, the game's own keys for focus back/forward
-    if (flickArmed && fabsf(m.stick.x) > 0.8f)
+    // A flick needs a nearly horizontal, nearly full push, not within FLICK_AFTER_ZOOM_MS of
+    // zooming (stick off the horizontal and past the deadzone); Tab also needs FLICK_HOLD_MS.
+    // TODO(R-1): haptic pulse when a flick fires.
+    Uint32 now = SDL_GetTicks();
+    float fx = fabsf(m.stick.x), fy = fabsf(m.stick.y);
+    int horizontal = fy <= fx * FLICK_TAN_MAX;
+    if (fy > STICK_DEADZONE && !horizontal) flickZoomTicks = now;
+    int flickPush = horizontal && fx > FLICK_MIN_X;
+    if (!flickPush) flickHolding = 0;
+    else if (!flickHolding)
+    {
+        flickHolding = 1;
+        flickHoldStart = now;
+    }
+    if (flickArmed && flickPush && now - flickZoomTicks >= FLICK_AFTER_ZOOM_MS)
     {
         int right = m.stick.x > 0.0f;
         if (gameKeyDown[K_ALT])
         {
             tapGameKey(right ? K_RIGHT : K_LEFT);
+            flickArmed = 0;
+            LOGI("flick: Alt+%s (stick %.2f,%.2f)", right ? "Right" : "Left", m.stick.x, m.stick.y);
         }
-        else if (right)
+        else if (now - flickHoldStart >= FLICK_HOLD_MS)
         {
+            if (!right) tapGameKey(K_SHIFT);    // pressed before Tab, released a few frames later
             tapGameKey(K_TAB);
+            flickArmed = 0;
+            LOGI("flick: %s (stick %.2f,%.2f)", right ? "Tab" : "Shift+Tab", m.stick.x, m.stick.y);
         }
-        else
-        {
-            tapGameKey(K_SHIFT);    // pressed before Tab, released a few frames later
-            tapGameKey(K_TAB);
-        }
-        flickArmed = 0;
     }
-    else if (fabsf(m.stick.x) < 0.3f)
+    else if (fx < FLICK_REARM_X)
     {
         flickArmed = 1;
     }
