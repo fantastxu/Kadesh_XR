@@ -117,6 +117,8 @@ void rndXrPickMatrices(Camera *camera, hmatrix *lookAt, hmatrix *uiProjection,
                        hmatrix *modelView, hmatrix *projection);
 void rndXrPickPointSet(vector *point);
 void rndXrCursorDraw(Camera *camera);
+bool32 rndXrSensorsOnePass(void);
+void rndXrAnchor2D(const vector *p);
 #endif
 extern real32 rndAspectRatio;                                      //aspect ratio of rendering context
 extern bool8  rndFogOn;

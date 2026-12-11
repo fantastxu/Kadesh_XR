@@ -37,6 +37,9 @@
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #endif
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 #define RLM_CLIP_DISTANCE2  0x3002  // GL_CLIP_DISTANCE2_EXT (gl_ClipDistance[2]: 0 and 1 are the eye's edges)
 
@@ -183,6 +186,105 @@ static const char rlmBatchVertexShader[] =
     "    rlmLighting();\n"
     "    rlStereoPosition(aModelView * vec4(aPosition, 1.0));\n"
     "}\n";
+
+// stage C, GL lighting (planets, rlMeshWorldRender): the fixed-function lighting gl4es does
+// for meshObjectRender's glBegin path, as its shader generator writes it (fpe_shader.c) for
+// what the game uses there: directional lights (w = 0), no spot, no colour material, one-sided
+// lighting or two-sided (the back colour picked in the fragment shader, as gl4es does),
+// infinite viewer, no separate specular. Light positions are in eye space (as GL
+// keeps them); a light that is off has zero products.
+static const char *const rlmLitAttribs[] = { "aPosition", "aNormal", "aTexCoord" };
+
+static const char rlmLitVertexShader[] =
+    "attribute vec3 aPosition;\n"
+    "attribute vec3 aNormal;\n"
+    "attribute vec2 aTexCoord;\n"
+    "uniform mat3 uNormalMatrix;\n"   // inverse transpose of the model-view's upper 3x3
+    "uniform float uNormalize;\n"     // GL_NORMALIZE (or GL_RESCALE_NORMAL)
+    "uniform float uTwoSide;\n"       // GL_LIGHT_MODEL_TWO_SIDE: also the back faces' colour
+    "uniform vec3 uLightPos[2];\n"    // eye space
+    // [0] front, [1] back material: rgb emission + ambient x model ambient, a diffuse alpha
+    "uniform vec4 uScene[2];\n"
+    "uniform vec3 uLightAmbient[4];\n"    // material x light: [side * 2 + light], 0 if off
+    "uniform vec3 uLightDiffuse[4];\n"
+    "uniform vec3 uLightSpecular[4];\n"
+    "uniform float uShininess[2];\n"  // <= 0: no exponent (gl4es's cm_front/back_nullexp)
+    "varying vec4 vColor;\n"
+    "varying vec4 vBackColor;\n"
+    "varying vec2 vTexCoord;\n"
+    RL_NATIVE_STEREO_GLSL
+    "void main()\n"
+    "{\n"
+    "    highp vec3 normal = uNormalMatrix * aNormal;\n"
+    "    if (uNormalize > 0.5)\n"
+    "    {\n"
+    "        normal = normalize(normal);\n"
+    "    }\n"
+    "    vec4 c = vec4(uScene[0].rgb, 1.0);\n"
+    "    vec4 b = vec4(uScene[1].rgb, 1.0);\n"
+    "    for (int i = 0; i < 2; i++)\n"
+    "    {\n"
+    "        highp vec3 VP = normalize(uLightPos[i]);\n"
+    "        highp float nVP = dot(normal, VP);\n"
+    "        highp vec3 dd = (nVP > 0.) ? (nVP * uLightDiffuse[i]) : vec3(0.);\n"
+    "        highp vec3 hi = normalize(VP + vec3(0., 0., 1.));\n"
+    "        highp float lVP = dot(normal, hi);\n"
+    "        highp vec3 ss;\n"
+    "        if (uShininess[0] > 0.)\n"
+    "        {\n"
+    "            ss = (nVP > 0. && lVP > 0.) ? (pow(lVP, uShininess[0]) * uLightSpecular[i]) : vec3(0.);\n"
+    "        }\n"
+    "        else\n"
+    "        {\n"
+    "            ss = (nVP > 0. && lVP > 0.) ? uLightSpecular[i] : vec3(0.);\n"
+    "        }\n"
+    "        c.rgb += uLightAmbient[i] + dd + ss;\n"
+    "        if (uTwoSide > 0.5)\n"
+    "        {\n"
+    "            highp vec3 bd = (nVP < 0.) ? (-nVP * uLightDiffuse[2 + i]) : vec3(0.);\n"
+    "            highp vec3 bs;\n"
+    "            if (uShininess[1] > 0.)\n"
+    "            {\n"
+    "                bs = (nVP < 0. && lVP < 0.) ? (pow(-lVP, uShininess[1]) * uLightSpecular[2 + i]) : vec3(0.);\n"
+    "            }\n"
+    "            else\n"
+    "            {\n"
+    "                bs = (nVP < 0. && lVP < 0.) ? uLightSpecular[2 + i] : vec3(0.);\n"
+    "            }\n"
+    "            b.rgb += uLightAmbient[2 + i] + bd + bs;\n"
+    "        }\n"
+    "    }\n"
+    "    vColor = vec4(clamp(c.rgb, 0., 1.), uScene[0].a);\n"
+    "    vBackColor = vec4(clamp(b.rgb, 0., 1.), uScene[1].a);\n"
+    "    vTexCoord = aTexCoord;\n"
+    "    rlStereoPosition(vec4(aPosition, 1.0));\n"
+    "}\n";
+
+static const char rlmLitFragmentShader[] =
+    "uniform sampler2D uTexture;\n"
+    "uniform float uTexMode;\n"         // 0 no texture, 1 modulate, 2 replace
+    "uniform float uTint;\n"
+    "uniform highp float uTwoSide;\n"  // (also in the vertex shader: the same precision)
+    "varying vec4 vColor;\n"
+    "varying vec4 vBackColor;\n"
+    "varying vec2 vTexCoord;\n"
+    "void main()\n"
+    "{\n"
+    "    vec4 c = (uTwoSide > 0.5 && !gl_FrontFacing) ? vBackColor : vColor;\n"
+    "    if (uTexMode > 0.5)\n"
+    "    {\n"
+    "        vec4 t = texture2D(uTexture, vTexCoord);\n"
+    "        c = uTexMode > 1.5 ? t : t * c;\n"
+    "    }\n"
+    "    gl_FragColor = vec4(mix(c.rgb, vec3(1.0, 0.0, 1.0), uTint), c.a);\n"
+    "}\n";
+
+static GLuint rlmLitProgram;        // 0: planets the old way
+static int rlmLitFailed;
+static rlNativeStereoUniforms lStereo;
+static GLint lNormalMatrix, lNormalize, lTwoSide, lScene, lLightPos, lLightAmbient, lLightDiffuse, lLightSpecular;
+static GLint lShininess, lTexture, lTexMode, lTint;
+static int rlmPlanetSwitch = 1;     // HW_RL_PLANET=0 (debug.hw.rlplanet): planets the old way
 
 static GLuint rlmProgram;
 static int rlmProgramFailed;
@@ -431,15 +533,20 @@ static bool32 rlmReady(void)
         rlmNative = 0;
         rlmBatchProgram = 0;
         rlmInstanceBuffer = 0;
+        rlmLitProgram = 0;
+        rlmLitFailed = 0;
         rlmGeneration = rlGeneration();
         {
             const char *tint = getenv("HW_RL_TINT");
             const char *stage = getenv("HW_RL_STAGE");
             const char *batch = getenv("HW_RL_BATCH");
+            const char *planet = getenv("HW_RL_PLANET");
             rlmTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
+            rlmPlanetSwitch = planet == NULL || atoi(planet) != 0;
             if (stage != NULL && atoi(stage) > 0) rlmStage = atoi(stage);
             rlmBatchSwitch = batch == NULL || atoi(batch) != 0;
-            printf("rl: mesh tint %.1f stage %d batch %d\n", rlmTint, rlmStage, rlmBatchSwitch);
+            printf("rl: mesh tint %.1f stage %d batch %d planets %d\n", rlmTint, rlmStage, rlmBatchSwitch,
+                   rlmPlanetSwitch);
         }
     }
     if (rlmProgram == 0 && !rlmProgramFailed && !rlmNative)
@@ -1061,6 +1168,287 @@ bool32 rlMeshObjectRender(polygonobject *object, materialentry *materials, sdwor
     xrPerfAdd(XRPERF_RL_MESH, SDL_GetPerformanceCounter() - start);
     xrPerfCount(XRCOUNT_RL_OBJECTS, 1);
     xrPerfCount(XRCOUNT_RL_POLYS, object->nPolygons);
+#endif
+    return TRUE;
+}
+
+/*-----------------------------------------------------------------------------
+    Planets (stage D): rndRenderAHomeworld draws a world's mesh with meshObjectRender, the
+    path with GL's own lighting (glNormal per vertex, gl4es's fixed-function shader). Drawn
+    natively from the object's buffer instead, with that lighting in rlmLitVertexShader. The
+    GL lighting state is read back per material run, after the game's meshCurrentMaterial set
+    it: with usingShader that sets only the specular colour (and the whole material for team
+    colours), so the ambient and diffuse are whatever an earlier material left, as gl4es
+    would use them.
+----------------------------------------------------------------------------*/
+static void rlmPlanetSwitchRead(void)
+{
+#ifdef __ANDROID__
+    static Uint32 next;
+    Uint32 now = SDL_GetTicks();
+    if (now >= next)
+    {   // switch while running (A/B on a paused frame)
+        char value[PROP_VALUE_MAX];
+        next = now + 500;
+        if (__system_property_get("debug.hw.rlplanet", value) > 0)
+        {
+            rlmPlanetSwitch = atoi(value) != 0;
+        }
+        if (__system_property_get("debug.hw.rltint", value) > 0)
+        {
+            rlmTint = atoi(value) != 0 ? 0.6f : 0.0f;
+        }
+    }
+#endif
+}
+
+static bool32 rlmLitReady(void)
+{
+    if (rlmLitProgram == 0 && !rlmLitFailed)
+    {
+        rlmLitProgram = rlNativeProgramBuild("mesh lit", rlmLitVertexShader, rlmLitFragmentShader, rlmLitAttribs,
+                                             (int)(sizeof(rlmLitAttribs) / sizeof(rlmLitAttribs[0])));
+        if (rlmLitProgram == 0)
+        {
+            rlmLitFailed = 1;           // logged; planets stay on the old path
+            return FALSE;
+        }
+        lStereo.mvp = rlNativeUniform(rlmLitProgram, "uMVP");
+        lStereo.eye = rlNativeUniform(rlmLitProgram, "uEye");
+        lStereo.eyeBase = rlNativeUniform(rlmLitProgram, "uEyeBase");
+        lStereo.eyeCount = rlNativeUniform(rlmLitProgram, "uEyeCount");
+        lNormalMatrix = rlNativeUniform(rlmLitProgram, "uNormalMatrix");
+        lNormalize = rlNativeUniform(rlmLitProgram, "uNormalize");
+        lTwoSide = rlNativeUniform(rlmLitProgram, "uTwoSide");
+        lScene = rlNativeUniform(rlmLitProgram, "uScene");
+        lLightPos = rlNativeUniform(rlmLitProgram, "uLightPos");
+        lLightAmbient = rlNativeUniform(rlmLitProgram, "uLightAmbient");
+        lLightDiffuse = rlNativeUniform(rlmLitProgram, "uLightDiffuse");
+        lLightSpecular = rlNativeUniform(rlmLitProgram, "uLightSpecular");
+        lShininess = rlNativeUniform(rlmLitProgram, "uShininess");
+        lTexture = rlNativeUniform(rlmLitProgram, "uTexture");
+        lTexMode = rlNativeUniform(rlmLitProgram, "uTexMode");
+        lTint = rlNativeUniform(rlmLitProgram, "uTint");
+    }
+    return rlmLitProgram != 0;
+}
+
+// the inverse transpose of the model-view's upper 3x3 (column-major, as GL's normal matrix)
+static bool32 rlmNormalMatrix(const GLfloat mv[16], GLfloat n[9])
+{
+    // a = upper 3x3, a[c * 3 + r] = mv[c * 4 + r]
+    GLfloat a[9], det, inv;
+    int c, r;
+    for (c = 0; c < 3; c++) for (r = 0; r < 3; r++) a[c * 3 + r] = mv[c * 4 + r];
+    // cofactor matrix = det * inverse transpose
+    n[0] = a[4] * a[8] - a[5] * a[7];
+    n[1] = a[5] * a[6] - a[3] * a[8];
+    n[2] = a[3] * a[7] - a[4] * a[6];
+    n[3] = a[2] * a[7] - a[1] * a[8];
+    n[4] = a[0] * a[8] - a[2] * a[6];
+    n[5] = a[1] * a[6] - a[0] * a[7];
+    n[6] = a[1] * a[5] - a[2] * a[4];
+    n[7] = a[2] * a[3] - a[0] * a[5];
+    n[8] = a[0] * a[4] - a[1] * a[3];
+    det = a[0] * n[0] + a[3] * n[3] + a[6] * n[6];
+    if (det == 0.0f)
+    {
+        return FALSE;
+    }
+    inv = 1.0f / det;
+    for (c = 0; c < 9; c++) n[c] *= inv;
+    return TRUE;
+}
+
+// the GL state is one this path draws the same as gl4es
+static bool32 rlmLitSupported(void)
+{
+    GLfloat v[4];
+    int i;
+    if (!glIsEnabled(GL_LIGHTING) || glIsEnabled(GL_COLOR_MATERIAL) || glIsEnabled(GL_FOG) ||
+        glIsEnabled(GL_ALPHA_TEST) || glIsEnabled(GL_CLIP_PLANE0))
+    {
+        return FALSE;
+    }
+    for (i = 2; i < 8; i++)
+    {
+        if (glIsEnabled(GL_LIGHT0 + i))
+        {
+            return FALSE;
+        }
+    }
+    for (i = 0; i < 2; i++)
+    {
+        if (glIsEnabled(GL_LIGHT0 + i))
+        {
+            glGetLightfv(GL_LIGHT0 + i, GL_POSITION, v);
+            if (v[3] != 0.0f)
+            {
+                return FALSE;           // a point light
+            }
+            glGetLightfv(GL_LIGHT0 + i, GL_SPOT_CUTOFF, v);
+            if (v[0] != 180.0f)
+            {
+                return FALSE;
+            }
+        }
+    }
+    return TRUE;
+}
+
+bool32 rlMeshWorldRender(polygonobject *object, materialentry *materials, sdword iColorScheme)
+{
+    rlmEntry *e;
+    rlNativeStereo ns;
+    GLfloat modelview[16], projection[16], normalMatrix[9];
+    GLfloat lightPos[2][3], lightAmbient[2][4], lightDiffuse[2][4], lightSpecular[2][4], modelAmbient[4];
+    bool32 lightOn[2];
+    sdword r, i, k;
+    GLint unit = -1;
+#ifdef HW_ENABLE_XR
+    Uint64 start = SDL_GetPerformanceCounter();
+#endif
+
+    if (!rlEnabled() || !rlmReady() || !rlmNative)
+    {
+        return FALSE;
+    }
+    rlmPlanetSwitchRead();
+    if (!rlmPlanetSwitch || g_WireframeHack || !rlmLitSupported() || !rlmLitReady())
+    {
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_PLANET_OLD, 1);
+#endif
+        return FALSE;
+    }
+    rlCurrentMatrices(modelview, projection);
+    if (!rlmNormalMatrix(modelview, normalMatrix))
+    {
+        return FALSE;
+    }
+    e = rlmFind(object, materials);
+    if (e == NULL)
+    {
+        return TRUE;                    // nothing to draw
+    }
+    alodIncPolys(object->nPolygons);
+
+    glGetFloatv(GL_LIGHT_MODEL_AMBIENT, modelAmbient);
+    for (i = 0; i < 2; i++)
+    {
+        lightOn[i] = glIsEnabled(GL_LIGHT0 + i);
+        if (lightOn[i])
+        {
+            GLfloat p[4];
+            glGetLightfv(GL_LIGHT0 + i, GL_POSITION, p);
+            for (k = 0; k < 3; k++) lightPos[i][k] = p[k];
+            glGetLightfv(GL_LIGHT0 + i, GL_AMBIENT, lightAmbient[i]);
+            glGetLightfv(GL_LIGHT0 + i, GL_DIFFUSE, lightDiffuse[i]);
+            glGetLightfv(GL_LIGHT0 + i, GL_SPECULAR, lightSpecular[i]);
+        }
+        else
+        {   // (any direction: the products are zero)
+            lightPos[i][0] = lightPos[i][1] = 0.0f;
+            lightPos[i][2] = 1.0f;
+        }
+    }
+
+    rlNativeBegin();
+    rlN.UseProgram(rlmLitProgram);
+    rlN.BindVertexArray(e->vao);
+    rlNativeStereoBegin(&ns, modelview, projection, &lStereo);
+    rlN.Uniform1f(lTint, rlmTint);
+    rlN.UniformMatrix3fv(lNormalMatrix, 1, GL_FALSE, normalMatrix);
+    rlN.Uniform1f(lNormalize, (glIsEnabled(GL_NORMALIZE) || glIsEnabled(GL_RESCALE_NORMAL)) ? 1.0f : 0.0f);
+    rlN.Uniform3fv(lLightPos, 2, lightPos[0]);
+    {
+        GLint twoSide = 0;
+        glGetIntegerv(GL_LIGHT_MODEL_TWO_SIDE, &twoSide);
+        rlN.Uniform1f(lTwoSide, twoSide ? 1.0f : 0.0f);
+    }
+
+    for (r = 0; r < e->nRuns; r++)
+    {
+        rlmRun *run = &e->runs[r];
+        GLfloat scene[2][4], prod[3][4][3], shininess[2];
+        sdword side;
+        GLint u;
+        meshCurrentMaterial(&materials[run->material], iColorScheme);
+        if (bFade)
+        {
+            glEnable(GL_BLEND);
+        }
+        for (side = 0; side < 2; side++)
+        {   // as gl4es: material x light products, scene colour = ambient x model ambient + emission
+            GLenum face = side == 0 ? GL_FRONT : GL_BACK;
+            GLfloat ambient[4], diffuse[4], specular[4], emission[4];
+            glGetMaterialfv(face, GL_AMBIENT, ambient);
+            glGetMaterialfv(face, GL_DIFFUSE, diffuse);
+            glGetMaterialfv(face, GL_SPECULAR, specular);
+            glGetMaterialfv(face, GL_EMISSION, emission);
+            glGetMaterialfv(face, GL_SHININESS, &shininess[side]);
+            for (k = 0; k < 3; k++)
+            {
+                scene[side][k] = ambient[k] * modelAmbient[k] + emission[k];
+                for (i = 0; i < 2; i++)
+                {
+                    prod[0][side * 2 + i][k] = lightOn[i] ? ambient[k] * lightAmbient[i][k] : 0.0f;
+                    prod[1][side * 2 + i][k] = lightOn[i] ? diffuse[k] * lightDiffuse[i][k] : 0.0f;
+                    prod[2][side * 2 + i][k] = lightOn[i] ? specular[k] * lightSpecular[i][k] : 0.0f;
+                }
+            }
+            scene[side][3] = diffuse[3];
+        }
+        rlN.Uniform4fv(lScene, 2, scene[0]);
+        rlN.Uniform3fv(lLightAmbient, 4, prod[0][0]);
+        rlN.Uniform3fv(lLightDiffuse, 4, prod[1][0]);
+        rlN.Uniform3fv(lLightSpecular, 4, prod[2][0]);
+        rlN.Uniform1fv(lShininess, 2, shininess);
+        if (meshPolyMode == MPM_Texture || meshPolyMode == MPM_SmoothTexture)
+        {
+            rlN.Uniform1f(lTexMode, rndTextureEnviron == RTE_Replace ? 2.0f : 1.0f);
+        }
+        else
+        {
+            rlN.Uniform1f(lTexMode, 0.0f);
+        }
+        u = rlNativeTextures();
+        if (u != unit)
+        {
+            unit = u;
+            rlN.Uniform1i(lTexture, unit);
+        }
+        if (rlmStage >= 3)
+        {
+            rlNativeStereoDrawArrays(&ns, GL_TRIANGLES, run->first, run->count);
+        }
+    }
+
+    rlNativeStereoEnd(&ns);
+    rlNativeEnd();
+    // what the old path leaves: smooth shading, blending off after a fade, and the current
+    // normal and texture coordinate of its last vertex
+    glShadeModel(GL_SMOOTH);
+    if (bFade)
+    {
+        glDisable(GL_BLEND);
+    }
+    {
+        polyentry *last = &object->pPolygonList[object->nPolygons - 1];
+        normalentry *n = &object->pNormalList[rlmSmooth(&materials[last->iMaterial]) ?
+                                              object->pVertexList[last->iV2].iVertexNormal : last->iFaceNormal];
+        glNormal3f(n->x, n->y, n->z);
+        if (meshPolyMode == MPM_Texture || meshPolyMode == MPM_SmoothTexture)
+        {
+            glTexCoord2f(last->s2, last->t2);
+        }
+    }
+
+#ifdef HW_ENABLE_XR
+    xrPerfAdd(XRPERF_RL_MESH, SDL_GetPerformanceCounter() - start);
+    xrPerfCount(XRCOUNT_RL_OBJECTS, 1);
+    xrPerfCount(XRCOUNT_RL_POLYS, object->nPolygons);
+    xrPerfCount(XRCOUNT_PLANET, 1);
 #endif
     return TRUE;
 }

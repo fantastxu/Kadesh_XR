@@ -101,6 +101,10 @@ void rlPart2DAdd(udword primitive, const real32 (*xy)[2], const ubyte (*colors)[
 // colour, under rlPart2DBegin's conditions. FALSE (draw it the old way) if the queue can't
 // take it or HW_RL_UI=0 (debug.hw.rlui, read again twice a second on Android).
 bool32 rlPartUIQuad(const real32 xy[8], const real32 uv[8]);
+// What is queued from now on is drawn shifted by (dx, dy) in the right eye's NDC when a
+// one-pass eye pass draws both eyes (render.c's rndXrAnchor2D: 2D at a point of the 3D
+// scene, projected with the left eye's matrices). 0, 0 for none.
+void rlPart2DEyeOffset(real32 dx, real32 dy);
 // End of the system or trail: draws what is queued, unless deferred.
 void rlPartEnd(void);
 // Deferred (rndMainViewRenderFunction, over its render list): the queue carries over and

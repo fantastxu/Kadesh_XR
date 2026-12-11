@@ -125,9 +125,11 @@ typedef struct
     void (*VertexAttribDivisor)(GLuint, GLuint);
     void (*Uniform1i)(GLint, GLint);
     void (*Uniform1f)(GLint, GLfloat);
+    void (*Uniform1fv)(GLint, GLsizei, const GLfloat *);
     void (*Uniform2fv)(GLint, GLsizei, const GLfloat *);
     void (*Uniform3fv)(GLint, GLsizei, const GLfloat *);
     void (*Uniform4fv)(GLint, GLsizei, const GLfloat *);
+    void (*UniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *);
     void (*UniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
     void (*DrawArrays)(GLenum, GLint, GLsizei);
     void (*DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
@@ -153,7 +155,8 @@ void rlNativeEnd(void);
 
 // vertex shader part for native stereo: declares uMVP[2], uEye[2], uEyeBase, uEyeCount and
 // rlStereoPosition(vec4 position), which sets gl_Position (and the clip distances);
-// position is what uMVP takes (object space, or eye space when uMVP holds projections)
+// position is what uMVP takes (object space, or eye space when uMVP holds projections).
+// A shader may define RL_EYE_OFFSET(eye) before it: an NDC shift for that eye.
 #define RL_NATIVE_STEREO_GLSL \
     "uniform mat4 uMVP[2];\n" \
     "uniform vec2 uEye[2];\n"          /* x' = x * scale + w * bias: the eye's half */ \
@@ -163,6 +166,9 @@ void rlNativeEnd(void);
     "{\n" \
     "    int eye = uEyeBase + gl_InstanceID % uEyeCount;\n" \
     "    vec4 p = uMVP[eye] * position;\n" \
+    "#ifdef RL_EYE_OFFSET\n"           /* a shift of the right eye's NDC (rlpart.c's 2D) */ \
+    "    p.xy += RL_EYE_OFFSET(eye) * p.w;\n" \
+    "#endif\n" \
     "#ifdef RL_CLIP\n" \
     "    gl_ClipDistance[0] = p.w + p.x;\n" \
     "    gl_ClipDistance[1] = p.w - p.x;\n" \

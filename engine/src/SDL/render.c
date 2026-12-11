@@ -1549,6 +1549,96 @@ void rndXrStereoSuspend(bool32 suspend)
         gl4es_xrStereoSuspend(suspend);
     }
 }
+
+/*-----------------------------------------------------------------------------
+    The sensors manager's eye passes in one pass too (3B D-7; HW_RL_SM=0 / debug.hw.rlsm=0:
+    each eye in a pass of its own, as before). Much of its map is 2D at points of the 3D
+    scene projected on the CPU (blob circles, ship icons, pings, bearing and hotkey
+    numbers, blurry points). Those are drawn for the left eye and queued (rlpart.c) with a
+    shift for the right eye: where the point is in the right eye, in whole pixels
+    (rndXrAnchor2D). A separate right-eye pass placed each item by its own projection; the
+    positions agree to the pixel's rounding, sizes (a blob's circle) are the left eye's.
+-----------------------------------------------------------------------------*/
+static sdword rndXrOnePassHeight;       // one-pass eye pass: the eye viewport's height
+static int rndXrSmSwitch = -1;          // -1 not read yet
+
+bool32 rndXrSensorsOnePass(void)
+{
+    if (rndXrSmSwitch < 0)
+    {
+        const char *on = getenv("HW_RL_SM");
+        rndXrSmSwitch = on == NULL || atoi(on) != 0;
+        printf("rl: sensors manager eyes in one pass %s\n", rndXrSmSwitch ? "on" : "off (HW_RL_SM=0)");
+    }
+#ifdef __ANDROID__
+    {   // switch while running (A/B on a paused frame)
+        static Uint32 next;
+        Uint32 now = SDL_GetTicks();
+        if (now >= next)
+        {
+            char value[PROP_VALUE_MAX];
+            next = now + 500;
+            if (__system_property_get("debug.hw.rlsm", value) > 0)
+            {
+                rndXrSmSwitch = atoi(value) != 0;
+            }
+        }
+    }
+#endif
+    return rndXrSmSwitch && rlEnabled() && rlNativeStereoOneDraw();
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrAnchor2D
+    Description : In a one-pass eye pass, 2D drawn from now on (through the render layer's
+                  queue) sits at world point p, projected with the left eye's matrices
+                  (rndCameraMatrix, rndProjectionMatrix): the right eye draws it shifted to
+                  where p is in the right eye, rounded to whole pixels. NULL: no shift.
+                  Does nothing in other passes.
+----------------------------------------------------------------------------*/
+void rndXrAnchor2D(const vector *p)
+{
+    const GLfloat *proj = (const GLfloat *)&rndProjectionMatrix, *right;
+    const GLfloat *mv = (const GLfloat *)&rndCameraMatrix;
+    GLfloat e[4], l[4], r[4];
+    real32 dx, dy;
+    sdword i;
+
+    if (!rndXrOnePass)
+    {
+        return;
+    }
+    if (p == NULL)
+    {
+        rlPart2DEyeOffset(0.0f, 0.0f);
+        return;
+    }
+    right = gl4es_xrStereoLookup(proj);
+    if (right == NULL)
+    {
+        rlPart2DEyeOffset(0.0f, 0.0f);
+        return;
+    }
+    for (i = 0; i < 4; i++)
+    {   // eye space (the left eye's view), then each eye's clip space
+        e[i] = mv[i] * p->x + mv[4 + i] * p->y + mv[8 + i] * p->z + mv[12 + i];
+    }
+    for (i = 0; i < 4; i++)
+    {
+        l[i] = proj[i] * e[0] + proj[4 + i] * e[1] + proj[8 + i] * e[2] + proj[12 + i] * e[3];
+        r[i] = right[i] * e[0] + right[4 + i] * e[1] + right[8 + i] * e[2] + right[12 + i] * e[3];
+    }
+    if (l[3] <= 0.0f || r[3] <= 0.0f)
+    {   // behind an eye: its 2D isn't drawn (or doesn't matter)
+        rlPart2DEyeOffset(0.0f, 0.0f);
+        return;
+    }
+    // whole pixels of the eye's viewport, as NDC
+    dx = (real32)floor((r[0] / r[3] - l[0] / l[3]) * (real32)rndXrOnePassOffset * 0.5f + 0.5f);
+    dy = (real32)floor((r[1] / r[3] - l[1] / l[3]) * (real32)rndXrOnePassHeight * 0.5f + 0.5f);
+    rlPart2DEyeOffset(dx * 2.0f / (real32)rndXrOnePassOffset, dy * 2.0f / (real32)rndXrOnePassHeight);
+    xrPerfCount(XRCOUNT_SM_ANCHORS, 1);
+}
 #endif
 
 static void rndPerspective(GLfloat fovy, GLfloat aspect, GLfloat zNear, GLfloat zFar)
@@ -2297,6 +2387,11 @@ int xrPerfSensorsActive(void)
     return smSensorsActive ? 1 : 0;
 }
 
+int xrPerfSensorsOnePass(void)
+{
+    return rndXrSensorsOnePass() ? 1 : 0;
+}
+
 /*-----------------------------------------------------------------------------
     Name        : rndXrSelectionRectDraw
     Description : Eye pass: the selection rectangle being dragged, as the cone it selects:
@@ -2978,7 +3073,10 @@ void rndRenderAHomeworld(void* voidCamera, void *voidWorld)
 
     rndNormalizeEnable(TRUE);
     glDisable(GL_DEPTH_TEST);
-    meshObjectRender(&worldMesh->object[0], worldMesh->localMaterial, colorScheme);
+    if (!rlMeshWorldRender(&worldMesh->object[0], worldMesh->localMaterial, colorScheme))
+    {   // (the render layer draws it natively with the same lighting, rlmesh.c)
+        meshObjectRender(&worldMesh->object[0], worldMesh->localMaterial, colorScheme);
+    }
     glEnable(GL_DEPTH_TEST);
     rndNormalizeEnable(FALSE);
 
@@ -5310,13 +5408,14 @@ static void rndRenderEyePass(sdword pass)
     glViewport(0, 0, w, h);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     rndScissorEnabled = FALSE;
-    // (not the sensors manager: much of its map is 2D at points projected per eye, and it is
-    // cheap enough drawn once per eye)
-    rndXrOnePass = pass == 0 && offscreen && xrSinglePassStereo() && !smSensorsActive;
+    // (the sensors manager: its 2D at points of the map is shifted for the right eye,
+    // rndXrAnchor2D; HW_RL_SM=0 draws it once per eye)
+    rndXrOnePass = pass == 0 && offscreen && xrSinglePassStereo() && (!smSensorsActive || rndXrSensorsOnePass());
     if (rndXrOnePass)
     {
         rndXrMainValid = FALSE;
         rndXrOnePassOffset = w;
+        rndXrOnePassHeight = h;
         gl4es_xrStereoBegin(w);
     }
     rlPartDeferPass(TRUE);      // (the render layer's queue: 2D in a row in a few draws, rlpart.c)
@@ -5333,6 +5432,7 @@ static void rndRenderEyePass(sdword pass)
         glFlush();                                      //(gl4es) submit the batched draws before the copy
         if (rndXrOnePass)
         {
+            rlPart2DEyeOffset(0.0f, 0.0f);              //(none left over)
             gl4es_xrStereoEnd();
             xrPassEndStereo();
             rndXrOnePassFrame = TRUE;

@@ -22,6 +22,7 @@
 #include "PiePlate.h"
 #include "prim2d.h"
 #include "ProximitySensor.h"
+#include "render.h"
 #include "SaveGame.h"
 #include "Select.h"
 #include "Sensors.h"
@@ -446,7 +447,13 @@ void pingListDraw(Camera *camera, hmatrix *modelView, hmatrix *projection, recta
                 o.centreY = primGLToScreenY(y);
                 o.radiusX = o.radiusY = primGLToScreenScaleX(radius);
                 nSegments = pieCircleSegmentsCompute(radius);
+#ifdef HW_ENABLE_XR
+                rndXrAnchor2D(&thisPing->centre);   // (one-pass stereo: the right eye's place)
+#endif
                 primOvalArcOutline2(&o, 0.0f, 2*PI, 1, nSegments, thisPing->c);
+#ifdef HW_ENABLE_XR
+                rndXrAnchor2D(NULL);
+#endif
 
                 /* starting to draw a new ping so play the sound */
                 if (!smZoomingIn && !smZoomingOut && !pingset)

@@ -184,6 +184,16 @@ bool32 ioSaveState;
 sdword smFuzzyBlobs = TRUE;
 
 smblurry smBlurryArray[SM_BlurryArraySize];
+
+// Stereo, both eyes in one pass (render.c's rndXrAnchor2D): 2D drawn at a point of the map
+// is shifted for the right eye to where that point is there. Set before such 2D, NULL after.
+#ifdef HW_ENABLE_XR
+#define SM_XR_ANCHOR(p)     rndXrAnchor2D(p)
+#define SM_XR_WORLD(a, p)   ((a).world = *(p))
+#else
+#define SM_XR_ANCHOR(p)
+#define SM_XR_WORLD(a, p)
+#endif
 sdword smBlurryIndex = 0;
 
 //cursor text font, from mouse.c
@@ -798,6 +808,10 @@ void smHorizonLineDraw(void *voidCam, hmatrix *modelView, hmatrix *projection, r
         dbgAssertOrIgnore(smTickTextIndex < SM_MaxTicksOnScreen);
 #ifdef HW_ENABLE_XR
         smTickTextWorld[smTickTextIndex] = horizPoint;
+        if (rndEyeIndex >= 0 && selCameraSpace.z >= 0.0f)
+        {   // the whole ring in stereo: no text for ticks behind the eye (they would project mirrored)
+            goto tickTextDone;
+        }
 #endif
         smTickText[smTickTextIndex].x = primGLToScreenX(x);
         smTickText[smTickTextIndex].y = primGLToScreenY(y);
@@ -833,6 +847,9 @@ void smHorizonLineDraw(void *voidCam, hmatrix *modelView, hmatrix *projection, r
         }
         smTickText[smTickTextIndex].x -= fontWidth(smTickText[smTickTextIndex].text) / 2;
         smTickTextIndex++;
+#ifdef HW_ENABLE_XR
+tickTextDone:
+#endif
         //draw the horizontal tick
         primLine3(&endPoint, &horizPoint, smCurrentWorldPlaneColor);
         horizPoint.x = (endPoint.x - cam->lookatpoint.x) * smHorizonTickHorizFactor + cam->lookatpoint.x;
@@ -893,9 +910,11 @@ void smTickTextDraw(void)
 
     for (smTickTextIndex--; smTickTextIndex >= 0; smTickTextIndex--)
     {
+        SM_XR_ANCHOR(&smTickTextWorld[smTickTextIndex]);
         fontPrint(smTickText[smTickTextIndex].x, smTickText[smTickTextIndex].y,
                   smCurrentWorldPlaneColor, smTickText[smTickTextIndex].text);
     }
+    SM_XR_ANCHOR(NULL);
     fontMakeCurrent(oldFont);
 }
 
@@ -932,6 +951,9 @@ void smBlobDrawClear(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatrix
         real32 radius;
         color c;
         ShipClass shipClass;
+#ifdef HW_ENABLE_XR
+        vector world;
+#endif
     }
     shipTO[SM_NumberTOs];
     sdword nBigDots = 0;
@@ -939,6 +961,9 @@ void smBlobDrawClear(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatrix
     {
         real32 x, y;
         color c;
+#ifdef HW_ENABLE_XR
+        vector world;
+#endif
     }
     bigDot[SM_NumberBigDots];
     real32 pointSize = 0.0;
@@ -987,6 +1012,7 @@ void smBlobDrawClear(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatrix
                             shipTO[nShipTOs].radius = ship->impactable.collInfo.selCircleRadius;
                             shipTO[nShipTOs].c = colRGB(colRed(c)/TO_IconColorFade, colGreen(c)/TO_IconColorFade, colBlue(c)/TO_IconColorFade);
                             shipTO[nShipTOs].shipClass = ship->staticinfo->shipclass;
+                            SM_XR_WORLD(shipTO[nShipTOs], &obj->posinfo.position);
                             nShipTOs++;
                         }
                     }
@@ -1095,6 +1121,7 @@ justRenderAsDot:
                                 shipTO[nShipTOs].radius = ship->impactable.collInfo.selCircleRadius;
                                 shipTO[nShipTOs].c = colRGB(colRed(c)/TO_IconColorFade, colGreen(c)/TO_IconColorFade, colBlue(c)/TO_IconColorFade);
                                 shipTO[nShipTOs].shipClass = ship->staticinfo->shipclass;
+                                SM_XR_WORLD(shipTO[nShipTOs], &obj->posinfo.position);
                                 nShipTOs++;
                             }
                         }
@@ -1124,6 +1151,7 @@ justRenderAsDot:
                         bigDot[nBigDots].x = ship->impactable.collInfo.selCircleX;
                         bigDot[nBigDots].y = ship->impactable.collInfo.selCircleY;
                         bigDot[nBigDots].c = c;
+                        SM_XR_WORLD(bigDot[nBigDots], &obj->posinfo.position);
                         nBigDots++;
                     }
                     else
@@ -1159,6 +1187,7 @@ justRenderAsDot:
                     bigDot[nBigDots].x = asteroid->impactable.collInfo.selCircleX;
                     bigDot[nBigDots].y = asteroid->impactable.collInfo.selCircleY;
                     bigDot[nBigDots].c = c;
+                    SM_XR_WORLD(bigDot[nBigDots], &obj->posinfo.position);
                     nBigDots++;
                 }
                 else
@@ -1193,6 +1222,7 @@ justRenderAsDot:
 #endif
                     smBlurryArray[smBlurryIndex].x = primGLToScreenX(screenSpace.x / screenSpace.w);
                     smBlurryArray[smBlurryIndex].y = primGLToScreenY(screenSpace.y / screenSpace.w);
+                    SM_XR_WORLD(smBlurryArray[smBlurryIndex], &obj->posinfo.position);
                     smBlurryIndex++;
                 }
                 break;
@@ -1291,8 +1321,10 @@ renderDerelictAsDot:
         primModeSet2();
         for (blurry = smBlurryArray; smBlurryIndex > 0; smBlurryIndex--, blurry++)
         {
+            SM_XR_ANCHOR(&blurry->world);
             primBlurryPoint22(blurry->x, blurry->y, blurry->c);
         }
+        SM_XR_ANCHOR(NULL);
 
         for (index = 0; index < nShipTOs; index++)
         {
@@ -1303,6 +1335,7 @@ renderDerelictAsDot:
             {
                 radius = max(shipTO[index].radius, smTORadius);
                 col = shipTO[index].c;
+                SM_XR_ANCHOR(&shipTO[index].world);
                 primLineLoopStart2(1, col);
 
                 for (i = icon->nPoints - 1; i >= 0; i--)
@@ -1312,7 +1345,7 @@ renderDerelictAsDot:
                 }
             }
             primLineLoopEnd2();
-
+            SM_XR_ANCHOR(NULL);
         }
         for (index = 0; index < nBigDots; index++)
         {
@@ -1320,8 +1353,10 @@ renderDerelictAsDot:
             rect.y0 = primGLToScreenY(bigDot[index].y);
             rect.x1 = rect.x0 + 2;
             rect.y1 = rect.y0 + 2;
+            SM_XR_ANCHOR(&bigDot[index].world);
             primRectSolid2(&rect, bigDot[index].c);
         }
+        SM_XR_ANCHOR(NULL);
         primModeClear2();
         rndLightingEnable(FALSE);
         rndTextureEnable(FALSE);
@@ -1450,8 +1485,10 @@ drawPoints:
         rect.y0 = primGLToScreenY(tempvec.y);
         rect.x1 = rect.x0 + 2;
         rect.y1 = rect.y0 + 2;
+        SM_XR_ANCHOR(&smWeird[i].location);
         primRectSolid2(&rect, smWeird[i].color);
     }
+    SM_XR_ANCHOR(NULL);
     primModeClear2();
 }
 
@@ -1543,6 +1580,9 @@ void smBlobDrawCloudy(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatri
     {
         real32 x, y;
         color c;
+#ifdef HW_ENABLE_XR
+        vector world;
+#endif
     }
     bigDot[SM_NumberBigDots];
     rectangle rect;
@@ -1623,6 +1663,7 @@ void smBlobDrawCloudy(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatri
             bigDot[nBigDots].c = c;
             bigDot[nBigDots].x = screenX;
             bigDot[nBigDots].y = screenY;
+            SM_XR_WORLD(bigDot[nBigDots], &subBlob->centre);
             nBigDots++;
         }
         else
@@ -1671,6 +1712,7 @@ void smBlobDrawCloudy(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatri
 #endif
                     smBlurryArray[smBlurryIndex].x = primGLToScreenX(screenSpace.x / screenSpace.w);
                     smBlurryArray[smBlurryIndex].y = primGLToScreenY(screenSpace.y / screenSpace.w);
+                    SM_XR_WORLD(smBlurryArray[smBlurryIndex], &obj->posinfo.position);
                     smBlurryIndex++;
                 }
                 break;
@@ -1697,6 +1739,7 @@ void smBlobDrawCloudy(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatri
                     bigDot[nBigDots].x = asteroid->impactable.collInfo.selCircleX;
                     bigDot[nBigDots].y = asteroid->impactable.collInfo.selCircleY;
                     bigDot[nBigDots].c = c;
+                    SM_XR_WORLD(bigDot[nBigDots], &obj->posinfo.position);
                     nBigDots++;
                 }
                 else
@@ -1721,6 +1764,7 @@ void smBlobDrawCloudy(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatri
                     bigDot[nBigDots].x = derelict->impactable.collInfo.selCircleX;
                     bigDot[nBigDots].y = derelict->impactable.collInfo.selCircleY;
                     bigDot[nBigDots].c = teFriendlyColor;
+                    SM_XR_WORLD(bigDot[nBigDots], &obj->posinfo.position);
                     nBigDots++;
                 }
                 else
@@ -1748,16 +1792,20 @@ dontRenderThisResource:;
         primModeSet2();
         for (blurry = smBlurryArray; smBlurryIndex > 0; smBlurryIndex--, blurry++)
         {
+            SM_XR_ANCHOR(&blurry->world);
             primBlurryPoint22(blurry->x, blurry->y, blurry->c);
         }
+        SM_XR_ANCHOR(NULL);
         for (index = 0; index < nBigDots; index++)
         {
             rect.x0 = primGLToScreenX(bigDot[index].x);
             rect.y0 = primGLToScreenY(bigDot[index].y);
             rect.x1 = rect.x0 + 2;
             rect.y1 = rect.y0 + 2;
+            SM_XR_ANCHOR(&bigDot[index].world);
             primRectSolid2(&rect, bigDot[index].c);
         }
+        SM_XR_ANCHOR(NULL);
         primModeClear2();
     }
     rndLightingEnable(FALSE);
@@ -1964,6 +2012,7 @@ blob *smBlobsDraw(Camera *camera, LinkedList *list, hmatrix *modelView, hmatrix 
                 nSegments = min(nSegments, SEL_SegmentsMax);
                 */
                 nSegments = pieCircleSegmentsCompute(thisBlob->screenRadius * smCircleBorder);
+                SM_XR_ANCHOR(&thisBlob->centre);
                 if (smFuzzyBlobs)
                 {
                     primCircleBorder(o.centreX, o.centreY, o.radiusX, radius, nSegments, c);
@@ -1972,6 +2021,7 @@ blob *smBlobsDraw(Camera *camera, LinkedList *list, hmatrix *modelView, hmatrix 
                 {
                     primCircleSolid2(o.centreX, o.centreY, radius, nSegments, c);
                 }
+                SM_XR_ANCHOR(NULL);
             }
         }
 #if BOB_VERBOSE_LEVEL >= 2
@@ -2051,7 +2101,9 @@ blob *smBlobsDraw(Camera *camera, LinkedList *list, hmatrix *modelView, hmatrix 
                     if (bitTest(thisBlob->flags, BTF_Mothership))
                     {
                         primModeSet2();
+                        SM_XR_ANCHOR(&thisBlob->centre);
                         fontPrint(primGLToScreenX(thisBlob->screenX) - mothershipHalfWidth, primGLToScreenY(thisBlob->screenY) + primGLToScreenScaleX(thisBlob->screenRadius), smTOColor, mothership);
+                        SM_XR_ANCHOR(NULL);
                         primModeClear2();
                         rndLightingEnable(FALSE);           //mouse is self-illuminated
                         rndTextureEnable(FALSE);
@@ -2059,7 +2111,9 @@ blob *smBlobsDraw(Camera *camera, LinkedList *list, hmatrix *modelView, hmatrix 
                     else if (bitTest(thisBlob->flags, BTF_Carrier))
                     {
                         primModeSet2();
+                        SM_XR_ANCHOR(&thisBlob->centre);
                         fontPrint(primGLToScreenX(thisBlob->screenX) - carrierHalfWidth, primGLToScreenY(thisBlob->screenY) + primGLToScreenScaleX(thisBlob->screenRadius), smTOColor, carrier);
+                        SM_XR_ANCHOR(NULL);
                         primModeClear2();
                         rndLightingEnable(FALSE);           //mouse is self-illuminated
                         rndTextureEnable(FALSE);
@@ -2972,9 +3026,11 @@ void smHotkeyGroupsDraw(void)
             selCircleComputeGeneral(&rndCameraMatrix, &rndProjectionMatrix, &centre, 1.0f, &x, &y, &radius);
             if (radius > 0.0f)
             {
+                SM_XR_ANCHOR(&centre);
                 fontPrint(primGLToScreenX(x) + smHotKeyOffsetX,
                            primGLToScreenY(y) + smHotKeyOffsetY,
                            selHotKeyNumberColor, selHotKeyString[index]);
+                SM_XR_ANCHOR(NULL);
             }
         }
     }

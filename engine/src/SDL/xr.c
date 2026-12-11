@@ -501,6 +501,7 @@ void xrPerfCount(int slot, int n)
 }
 extern int xrPerfShipCount(void);       // render.c
 extern int xrPerfSensorsActive(void);   // render.c
+extern int xrPerfSensorsOnePass(void);  // render.c
 const char *xrMenuTitle(void) { return menuPage == MENU_PAGE_CHEATS ? "XR SETTINGS  >  CHEATS" : "XR SETTINGS"; }
 const char *xrMenuCloseLabel(void) { return menuPage == MENU_PAGE_CHEATS ? "BACK" : "CLOSE"; }
 const char *xrMenuHint(void)
@@ -2447,6 +2448,9 @@ int xrFrameBegin(void)
                     }
                     if (newRenderer)
                     {
+                        LOGI("perf new renderer: planets %.0f native, %.0f old path per frame; sensors manager eyes in one pass %d (%.0f 2D items moved for the right eye per frame)",
+                             perfCounts[XRCOUNT_PLANET] / (double)fpsFrames, perfCounts[XRCOUNT_PLANET_OLD] / (double)fpsFrames,
+                             xrPerfSensorsOnePass(), perfCounts[XRCOUNT_SM_ANCHORS] / (double)fpsFrames);
                         LOGI("perf new renderer: front-end bitmaps, loading screen %.0f queued, %.0f old path per frame",
                              perfCounts[XRCOUNT_UI] / (double)fpsFrames, perfCounts[XRCOUNT_UI_OLD] / (double)fpsFrames);
                     }

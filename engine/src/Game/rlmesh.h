@@ -20,6 +20,10 @@ bool32 rlMeshBatchBegin(void);
 void rlMeshBatchShip(void *ship);   // NULL: no ship
 void rlMeshBatchEnd(void);
 bool32 rlMeshShipBatched(void *ship);
+// Draw a planet's polygon object (rndRenderAHomeworld) the way meshObjectRender does, with
+// GL's fixed-function lighting. FALSE if the render layer can't (or HW_RL_PLANET=0): the
+// caller then takes the old path.
+bool32 rlMeshWorldRender(polygonobject *object, materialentry *materials, sdword iColorScheme);
 // a mesh is being freed: drop its objects' buffers
 void rlMeshForget(meshdata *mesh);
 

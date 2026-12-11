@@ -66,6 +66,8 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_GLYPHS, XRCOUNT_GLYPHS_OLD,                 // text (font.c): glyphs queued, drawn the old way
        XRCOUNT_UI, XRCOUNT_UI_OLD,                         // front-end bitmaps, loading screen (rlPartUIQuad): queued, old path
        XRCOUNT_GL4ES_EYE,                                  // draws made through gl4es in the eye passes
+       XRCOUNT_PLANET, XRCOUNT_PLANET_OLD,                 // planets (rlMeshWorldRender): native, old path
+       XRCOUNT_SM_ANCHORS,                                 // sensors manager, one-pass eye pass: 2D items moved for the right eye
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

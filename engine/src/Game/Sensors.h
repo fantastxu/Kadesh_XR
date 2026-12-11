@@ -176,6 +176,9 @@ typedef struct
 {
     sdword x, y;
     color c;
+#ifdef HW_ENABLE_XR
+    vector world;                   // (stereo: where it is, for the right eye)
+#endif
 }
 smblurry;
 

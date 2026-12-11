@@ -63,7 +63,7 @@ extern void (*gl4es_xrBeforeDraw)(void);    // gl4es patch: called before gl4es 
     layers don't use the framebuffer's alpha, so it doesn't matter that it comes out
     differently.
 -----------------------------------------------------------------------------*/
-static const char *const rlpAttribs[] = { "aPosition", "aTexCoord", "aColor", "aBias", "aMode" };
+static const char *const rlpAttribs[] = { "aPosition", "aTexCoord", "aColor", "aBias", "aMode", "aEyeOffset" };
 
 static const char rlpVertexShader[] =
     "attribute vec3 aPosition;\n"
@@ -76,6 +76,8 @@ static const char rlpVertexShader[] =
     "varying vec3 vMode;\n"
     "varying vec2 vTexCoord;\n"
     "uniform float uPointSize;\n"      // GL_POINTS runs: the old glPointSize (square points)
+    "attribute vec2 aEyeOffset;\n"     // the right eye's NDC shift (rlPart2DEyeOffset)
+    "#define RL_EYE_OFFSET(e) ((e) == 1 ? aEyeOffset : vec2(0.0))\n"
     RL_NATIVE_STEREO_GLSL
     "void main()\n"
     "{\n"
@@ -219,6 +221,9 @@ rlpRun;
 
 static rlpVertex *rlpVertices;
 static sdword rlpNVertices, rlpVertexAlloc;
+// per vertex: the right eye's NDC shift (rlPart2DEyeOffset), uploaded after the vertices
+static GLfloat (*rlpEyeOffsets)[2];
+static GLfloat rlpEyeOffset[2];
 static rlpRun *rlpRuns;
 static sdword rlpNRuns, rlpRunAlloc;
 static GLboolean rlpDepthTest;      // now, for what is queued next
@@ -407,6 +412,12 @@ bool32 rlPartPrimBegin(void)
     return rlpBegin(FALSE);
 }
 
+void rlPart2DEyeOffset(real32 dx, real32 dy)
+{
+    rlpEyeOffset[0] = dx;
+    rlpEyeOffset[1] = dy;
+}
+
 bool32 rlPartNebOn(void)
 {
     rlpSwitches();
@@ -486,6 +497,7 @@ static rlpVertex *rlpAddState(sdword n, const rlpState *state)
             rlpVertexAlloc = rlpVertexAlloc ? rlpVertexAlloc * 2 : 1536;
         }
         rlpVertices = realloc(rlpVertices, (size_t)rlpVertexAlloc * sizeof(rlpVertex));
+        rlpEyeOffsets = realloc(rlpEyeOffsets, (size_t)rlpVertexAlloc * sizeof(rlpEyeOffsets[0]));
     }
 #if defined(HW_USE_GL4ES)
     if (rlpNVertices == 0)
@@ -494,6 +506,14 @@ static rlpVertex *rlpAddState(sdword n, const rlpState *state)
     }
 #endif
     v = &rlpVertices[rlpNVertices];
+    {
+        sdword i;
+        for (i = 0; i < n; i++)
+        {
+            rlpEyeOffsets[rlpNVertices + i][0] = rlpEyeOffset[0];
+            rlpEyeOffsets[rlpNVertices + i][1] = rlpEyeOffset[1];
+        }
+    }
     rlpNVertices += n;
     rlpRuns[rlpNRuns - 1].count += n;
     return v;
@@ -1124,7 +1144,8 @@ double rlPartBufferBytes(void)
 // binds a buffer (and its vertex array) the GPU is done with and uploads the queue into it
 static void rlpUpload(void)
 {
-    GLsizeiptr bytes = (GLsizeiptr)rlpNVertices * sizeof(rlpVertex);
+    GLsizeiptr vertexBytes = (GLsizeiptr)rlpNVertices * sizeof(rlpVertex);
+    GLsizeiptr bytes = vertexBytes + (GLsizeiptr)rlpNVertices * sizeof(rlpEyeOffsets[0]);
     rlpSlot *slot;
     sdword c = 0, k;
 
@@ -1154,7 +1175,7 @@ static void rlpUpload(void)
         rlN.VertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, r));
         rlN.VertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, br));
         rlN.VertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(rlpVertex), (const void *)offsetof(rlpVertex, blend));
-        for (i = 0; i < 5; i++)
+        for (i = 0; i < 6; i++)
         {
             rlN.EnableVertexAttribArray((GLuint)i);
         }
@@ -1171,7 +1192,9 @@ static void rlpUpload(void)
     }
     slot->frame = rndFrameCount;
     rlpNextSlot[c] = (k + 1) % rlpNSlots[c];
-    rlN.BufferSubData(GL_ARRAY_BUFFER, 0, bytes, rlpVertices);
+    rlN.BufferSubData(GL_ARRAY_BUFFER, 0, vertexBytes, rlpVertices);
+    rlN.BufferSubData(GL_ARRAY_BUFFER, vertexBytes, bytes - vertexBytes, rlpEyeOffsets);
+    rlN.VertexAttribPointer(5, 2, GL_FLOAT, GL_FALSE, 0, (const void *)vertexBytes);
 }
 
 void rlPartFlush(void)
