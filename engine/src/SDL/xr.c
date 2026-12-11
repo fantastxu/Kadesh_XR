@@ -26,6 +26,9 @@ long long rlMeshBufferBytes(void);
 // particle queue buffers (Game/rlpart.c)
 int rlPartBufferCount(void);
 double rlPartBufferBytes(void);
+// draws still made through gl4es (our gl4es patch; by source line: rlayer.c, glinc.h)
+extern unsigned int gl4es_xrDrawCount;
+void rlGl4esSitesLog(double frames);
 
 #include <android/log.h>
 #include <dlfcn.h>
@@ -2441,6 +2444,19 @@ int xrFrameBegin(void)
                         LOGI("perf new renderer: 2D primitives and cursor %.0f queued, %.0f old path; text %.0f glyphs queued, %.0f old path per frame (all passes)",
                              perfCounts[XRCOUNT_2D] / (double)fpsFrames, perfCounts[XRCOUNT_2D_OLD] / (double)fpsFrames,
                              perfCounts[XRCOUNT_GLYPHS] / (double)fpsFrames, perfCounts[XRCOUNT_GLYPHS_OLD] / (double)fpsFrames);
+                    }
+                    if (newRenderer)
+                    {
+                        LOGI("perf new renderer: front-end bitmaps, loading screen %.0f queued, %.0f old path per frame",
+                             perfCounts[XRCOUNT_UI] / (double)fpsFrames, perfCounts[XRCOUNT_UI_OLD] / (double)fpsFrames);
+                    }
+                    {   // what still draws through gl4es (glinc.h)
+                        static unsigned int gl4esLast;
+                        unsigned int gl4esNow = gl4es_xrDrawCount;
+                        LOGI("perf gl4es: %.1f draws per frame (eye passes %.1f)",
+                             (gl4esNow - gl4esLast) / (double)fpsFrames, perfCounts[XRCOUNT_GL4ES_EYE] / (double)fpsFrames);
+                        gl4esLast = gl4esNow;
+                        rlGl4esSitesLog((double)fpsFrames);
                     }
                 }
                 memset(perfTicks, 0, sizeof(perfTicks));

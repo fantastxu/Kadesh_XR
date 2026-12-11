@@ -5320,9 +5320,13 @@ static void rndRenderEyePass(sdword pass)
         gl4es_xrStereoBegin(w);
     }
     rlPartDeferPass(TRUE);      // (the render layer's queue: 2D in a row in a few draws, rlpart.c)
-    regFunctionsDrawOnly(mrRegionDraw);
-    smViewportEyeDraw();                                //the sensors manager's map, if it is up
-    rlPartDeferPass(FALSE);
+    {
+        unsigned int gl4esDraws = gl4es_xrDrawCount;
+        regFunctionsDrawOnly(mrRegionDraw);
+        smViewportEyeDraw();                            //the sensors manager's map, if it is up
+        rlPartDeferPass(FALSE);
+        xrPerfCount(XRCOUNT_GL4ES_EYE, (int)(gl4es_xrDrawCount - gl4esDraws));
+    }
     glDisable(GL_SCISSOR_TEST);
     {
         Uint64 perfBlit = SDL_GetPerformanceCounter();

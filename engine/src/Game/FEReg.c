@@ -19,6 +19,7 @@
 #include "Memory.h"
 #include "prim2d.h"
 #include "render.h"
+#include "rlpart.h"
 
 
 #define DRAW_CUTOUTS 1
@@ -1108,13 +1109,16 @@ void ferDraw(sdword x, sdword y, lifheader *texture)
                         primScreenToGLX(x + texture->width), primScreenToGLY(y),
                         primScreenToGLX(x), primScreenToGLY(y - texture->height),
                         primScreenToGLX(x + texture->width), primScreenToGLY(y - texture->height) };
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glVertexPointer(2, GL_FLOAT, 0, v);
-    glTexCoordPointer(2, GL_FLOAT, 0, t);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glDisableClientState(GL_VERTEX_ARRAY);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    if (!rlPartUIQuad(v, t))        // (the render layer's queue, rlpart.c)
+    {
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glVertexPointer(2, GL_FLOAT, 0, v);
+        glTexCoordPointer(2, GL_FLOAT, 0, t);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    }
 
     rndTextureEnvironment(oldMode);
     rndTextureEnable(oldTex);

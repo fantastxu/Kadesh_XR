@@ -95,6 +95,12 @@ bool32 rlPart2DBegin(void);
 void rlPart2DTexture(udword texture);
 void rlPart2DAdd(udword primitive, const real32 (*xy)[2], const ubyte (*colors)[4], const real32 (*uv)[2],
                  sdword n, real32 size);
+// Full-screen and front-end bitmaps (FEReg.c's ferDraw, HorseRace.c's loading screen): one
+// textured quad, its four corners as a GL_TRIANGLE_STRIP (xy in the model-view's space,
+// z = 0; uv per corner), drawn like glDrawArrays with the texture bound now and the current
+// colour, under rlPart2DBegin's conditions. FALSE (draw it the old way) if the queue can't
+// take it or HW_RL_UI=0 (debug.hw.rlui, read again twice a second on Android).
+bool32 rlPartUIQuad(const real32 xy[8], const real32 uv[8]);
 // End of the system or trail: draws what is queued, unless deferred.
 void rlPartEnd(void);
 // Deferred (rndMainViewRenderFunction, over its render list): the queue carries over and

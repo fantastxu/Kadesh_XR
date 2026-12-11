@@ -37,6 +37,7 @@
 #include "prim2d.h"
 #include "Region.h"
 #include "render.h"
+#include "rlpart.h"
 #include "SinglePlayer.h"
 #include "StringSupport.h"
 #include "Task.h"
@@ -812,13 +813,16 @@ void hrRectSolidTextured2(rectangle *rect)
     rndTextureEnvironment(RTE_Replace);
     rndTextureEnable(TRUE);
 
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glVertexPointer(2, GL_FLOAT, 0, v);
-    glTexCoordPointer(2, GL_FLOAT, 0, t);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glDisableClientState(GL_VERTEX_ARRAY);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    if (!rlPartUIQuad(v, t))        // (the render layer's queue, rlpart.c)
+    {
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glVertexPointer(2, GL_FLOAT, 0, v);
+        glTexCoordPointer(2, GL_FLOAT, 0, t);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    }
 
     rndTextureEnable(FALSE);
     rndTextureEnvironment(RTE_Modulate);
@@ -903,13 +907,16 @@ void hrDrawBackground(void)
         v[6] = primScreenToGLX(hrScaleMissionLoadingScreens ? feResRepositionScaledX(640) : feResRepositionCentredX(640));
         v[7] = primScreenToGLY(hrScaleMissionLoadingScreens ? feResRepositionScaledY(480) : feResRepositionCentredY(480));
 
-        glEnableClientState(GL_VERTEX_ARRAY);
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        glTexCoordPointer(2, GL_FLOAT, 0, t);
-        glVertexPointer(2, GL_FLOAT, 0, v);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glDisableClientState(GL_VERTEX_ARRAY);
-        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        if (!rlPartUIQuad(v, t))    // (the render layer's queue, rlpart.c)
+        {
+            glEnableClientState(GL_VERTEX_ARRAY);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_FLOAT, 0, t);
+            glVertexPointer(2, GL_FLOAT, 0, v);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisableClientState(GL_VERTEX_ARRAY);
+            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        }
 
         rndTextureEnvironment(oldMode);
         rndTextureEnable(oldTex);

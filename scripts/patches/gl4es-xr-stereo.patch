@@ -1,48 +1,53 @@
 diff --git a/src/gl/drawing.c b/src/gl/drawing.c
-index 498ecc5a..db50df36 100644
+index 498ecc5a..203edc0c 100644
 --- a/src/gl/drawing.c
 +++ b/src/gl/drawing.c
-@@ -455,6 +455,7 @@ if(count>500000) return;
+@@ -455,6 +455,8 @@ if(count>500000) return;
  #define MAX_BATCH  globals4es.maxbatch
  
  void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glDrawRangeElements(%s, %i, %i, %i, %s, @%p), inlist=%i, pending=%d\n", PrintEnum(mode), start, end, count, PrintEnum(type), indices, (glstate->list.active)?1:0, glstate->list.pending);)
      count = adjust_vertices(mode, count);
      
-@@ -559,6 +560,7 @@ AliasExport(void,glDrawRangeElements,EXT,(GLenum mode,GLuint start,GLuint end,GL
+@@ -559,6 +561,8 @@ AliasExport(void,glDrawRangeElements,EXT,(GLenum mode,GLuint start,GLuint end,GL
  
  
  void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glDrawElements(%s, %d, %s, %p), vtx=%p map=%p, pending=%d\n", PrintEnum(mode), count, PrintEnum(type), indices, (glstate->vao->vertex)?glstate->vao->vertex->data:NULL, (glstate->vao->elements)?glstate->vao->elements->data:NULL, glstate->list.pending);)
      // TODO: split for count > 65535?
      // special check for QUADS and TRIANGLES that need multiple of 4 or 3 vertex...
-@@ -667,6 +669,7 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
+@@ -667,6 +671,8 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
  AliasExport(void,glDrawElements,,(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices));
  
  void APIENTRY_GL4ES gl4es_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glDrawArrays(%s, %d, %d), list=%p pending=%d\n", PrintEnum(mode), first, count, glstate->list.active, glstate->list.pending);)
      // special check for QUADS and TRIANGLES that need multiple of 4 or 3 vertex...
      count = adjust_vertices(mode, count);
-@@ -771,6 +774,7 @@ AliasExport(void,glDrawArrays,EXT,(GLenum mode, GLint first, GLsizei count));
+@@ -771,6 +777,8 @@ AliasExport(void,glDrawArrays,EXT,(GLenum mode, GLint first, GLsizei count));
  
  void APIENTRY_GL4ES gl4es_glMultiDrawArrays(GLenum mode, const GLint *firsts, const GLsizei *counts, GLsizei primcount)
  {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glMultiDrawArrays(%s, %p, %p, %d), list=%p pending=%d\n", PrintEnum(mode), firsts, counts, primcount, glstate->list.active, glstate->list.pending);)
      if(!primcount) {
          noerrorShim();
-@@ -890,6 +894,7 @@ AliasExport(void,glMultiDrawArrays,,(GLenum mode, const GLint *first, const GLsi
+@@ -890,6 +898,8 @@ AliasExport(void,glMultiDrawArrays,,(GLenum mode, const GLint *first, const GLsi
  
  void APIENTRY_GL4ES gl4es_glMultiDrawElements( GLenum mode, GLsizei *counts, GLenum type, const void * const *indices, GLsizei primcount)
  {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glMultiDrawElements(%s, %p, %s, %p, %d), list=%p pending=%d\n", PrintEnum(mode), counts, PrintEnum(type), indices, primcount, glstate->list.active, glstate->list.pending);)
      if(!primcount) {
          noerrorShim();
-@@ -1026,6 +1031,7 @@ void APIENTRY_GL4ES gl4es_glMultiDrawElements( GLenum mode, GLsizei *counts, GLe
+@@ -1026,6 +1036,7 @@ void APIENTRY_GL4ES gl4es_glMultiDrawElements( GLenum mode, GLsizei *counts, GLe
  AliasExport(void,glMultiDrawElements,,( GLenum mode, GLsizei *count, GLenum type, const void * const *indices, GLsizei primcount));
  
  void APIENTRY_GL4ES gl4es_glMultiDrawElementsBaseVertex( GLenum mode, GLsizei *counts, GLenum type, const void * const *indices, GLsizei primcount, const GLint * basevertex) {
@@ -50,7 +55,7 @@ index 498ecc5a..db50df36 100644
      DBG(printf("glMultiDrawElementsBaseVertex(%s, %p, %s, @%p, %d, @%p), inlist=%i, pending=%d\n", PrintEnum(mode), counts, PrintEnum(type), indices, primcount, basevertex, (glstate->list.active)?1:0, glstate->list.pending);)
      // divide the call, should try something better one day...
      bool compiling = (glstate->list.active);
-@@ -1131,6 +1137,7 @@ AliasExport(void,glMultiDrawElementsBaseVertex,,( GLenum mode, GLsizei *count, G
+@@ -1131,6 +1142,7 @@ AliasExport(void,glMultiDrawElementsBaseVertex,,( GLenum mode, GLsizei *count, G
  AliasExport(void,glMultiDrawElementsBaseVertex,ARB,( GLenum mode, GLsizei *count, GLenum type, const void * const *indices, GLsizei primcount, const GLint * basevertex));
  
  void APIENTRY_GL4ES gl4es_glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLint basevertex) {
@@ -58,7 +63,7 @@ index 498ecc5a..db50df36 100644
      DBG(printf("glDrawElementsBaseVertex(%s, %d, %s, %p, %d), vtx=%p map=%p, pending=%d\n", PrintEnum(mode), count, PrintEnum(type), indices, basevertex, (glstate->vao->vertex)?glstate->vao->vertex->data:NULL, (glstate->vao->elements)?glstate->vao->elements->data:NULL, glstate->list.pending);)
      if(basevertex==0)
          gl4es_glDrawElements(mode, count, type, indices);
-@@ -1227,6 +1234,7 @@ AliasExport(void,glDrawElementsBaseVertex,ARB,(GLenum mode, GLsizei count, GLenu
+@@ -1227,6 +1239,7 @@ AliasExport(void,glDrawElementsBaseVertex,ARB,(GLenum mode, GLsizei count, GLenu
  
  
  void APIENTRY_GL4ES gl4es_glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices, GLint basevertex) {
@@ -66,23 +71,25 @@ index 498ecc5a..db50df36 100644
      DBG(printf("glDrawRangeElementsBaseVertex(%s, %i, %i, %i, %s, @%p, %d), inlist=%i, pending=%d\n", PrintEnum(mode), start, end, count, PrintEnum(type), indices, basevertex, (glstate->list.active)?1:0, glstate->list.pending);)
      if(basevertex==0) {
          gl4es_glDrawRangeElements(mode, start, end, count, type, indices);
-@@ -1322,6 +1330,7 @@ AliasExport(void,glDrawRangeElementsBaseVertex,,(GLenum mode, GLuint start, GLui
+@@ -1322,6 +1335,8 @@ AliasExport(void,glDrawRangeElementsBaseVertex,,(GLenum mode, GLuint start, GLui
  AliasExport(void,glDrawRangeElementsBaseVertex,ARB,(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices, GLint basevertex));
  
  void APIENTRY_GL4ES gl4es_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei primcount) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glDrawArraysInstanced(%s, %d, %d, %d), list=%p pending=%d\n", PrintEnum(mode), first, count, primcount, glstate->list.active, glstate->list.pending);)
      count = adjust_vertices(mode, count);
  
-@@ -1419,6 +1428,7 @@ AliasExport(void,glDrawArraysInstanced,,(GLenum mode, GLint first, GLsizei count
+@@ -1419,6 +1434,8 @@ AliasExport(void,glDrawArraysInstanced,,(GLenum mode, GLint first, GLsizei count
  AliasExport(void,glDrawArraysInstanced,ARB,(GLenum mode, GLint first, GLsizei count, GLsizei primcount));
  
  void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      DBG(printf("glDrawElementsInstanced(%s, %d, %s, %p, %d), list=%p pending=%d\n", PrintEnum(mode), count, PrintEnum(type), indices, primcount, glstate->list.active, glstate->list.pending);)
      count = adjust_vertices(mode, count);
      
-@@ -1524,6 +1534,7 @@ AliasExport(void,glDrawElementsInstanced,,(GLenum mode, GLsizei count, GLenum ty
+@@ -1524,6 +1541,7 @@ AliasExport(void,glDrawElementsInstanced,,(GLenum mode, GLsizei count, GLenum ty
  AliasExport(void,glDrawElementsInstanced,ARB,(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount));
  
  void APIENTRY_GL4ES gl4es_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei primcount, GLint basevertex) {
@@ -91,10 +98,10 @@ index 498ecc5a..db50df36 100644
      if(basevertex==0)
          gl4es_glDrawElementsInstanced(mode, count, type, indices, primcount);
 diff --git a/src/gl/fpe.c b/src/gl/fpe.c
-index 758761d0..8d77e329 100644
+index 758761d0..7c2002ba 100644
 --- a/src/gl/fpe.c
 +++ b/src/gl/fpe.c
-@@ -810,12 +810,123 @@ void APIENTRY_GL4ES fpe_glNormal3f(GLfloat nx, GLfloat ny, GLfloat nz) {
+@@ -810,12 +810,124 @@ void APIENTRY_GL4ES fpe_glNormal3f(GLfloat nx, GLfloat ny, GLfloat nz) {
      noerrorShim();
  }
  
@@ -129,6 +136,7 @@ index 758761d0..8d77e329 100644
 +/* Draw what gl4es has batched (glBegin/glEnd runs it merges) before the engine binds its own
 + * program: glUseProgram doesn't flush, so the batch would be drawn with that program. */
 +void (*gl4es_xrBeforeDraw)(void) = NULL;
++unsigned int gl4es_xrDrawCount = 0;
 +
 +void gl4es_flush(void);
 +void gl4es_xrFlushPending(void) {
@@ -218,7 +226,7 @@ index 758761d0..8d77e329 100644
      free_scratch(&scratch);
  }
  
-@@ -833,6 +944,11 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type,
+@@ -833,6 +945,11 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type,
      }
      realize_bufferIndex();
      gles_glDrawElements(mode, count, type, indices);
@@ -243,26 +251,28 @@ index 93194fcf..4a6d1d88 100644
      // filter will be taken only for ReadFBO has no Texture attached (so readpixel is used)
      DBG(printf("glBlitFramebuffer(%d, %d, %d, %d,  %d, %d, %d, %d,  0x%04X, %s) fbo_read=%d, fbo_draw=%d\n",
 diff --git a/src/gl/gl4es.c b/src/gl/gl4es.c
-index b1b41be0..f79740ba 100644
+index b1b41be0..bf931ee0 100644
 --- a/src/gl/gl4es.c
 +++ b/src/gl/gl4es.c
-@@ -244,6 +244,7 @@ AliasExport(void,glInterleavedArrays,,(GLenum format, GLsizei stride, const GLvo
+@@ -244,6 +244,8 @@ AliasExport(void,glInterleavedArrays,,(GLenum format, GLsizei stride, const GLvo
  
  // immediate mode functions
  void APIENTRY_GL4ES gl4es_glBegin(GLenum mode) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      glstate->list.begin = 1;
      if (!glstate->list.active)
          glstate->list.active = alloc_renderlist();
-@@ -871,6 +872,7 @@ AliasExport(void,glEndList,,());
+@@ -871,6 +873,8 @@ AliasExport(void,glEndList,,());
  
  renderlist_t* append_calllist(renderlist_t *list, renderlist_t *a);
  void APIENTRY_GL4ES gl4es_glCallList(GLuint list) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
  	noerrorShim();
      if (glstate->list.active) {
          glstate->list.active = append_calllist(glstate->list.active, gl4es_glGetList(list));
-@@ -1141,6 +1143,7 @@ void APIENTRY_GL4ES gl4es_glColorMask(GLboolean red, GLboolean green, GLboolean
+@@ -1141,6 +1145,7 @@ void APIENTRY_GL4ES gl4es_glColorMask(GLboolean red, GLboolean green, GLboolean
  AliasExport(void,glColorMask,,(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha));
  
  void APIENTRY_GL4ES gl4es_glClear(GLbitfield mask) {
@@ -271,10 +281,10 @@ index b1b41be0..f79740ba 100644
  
      mask &= GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
 diff --git a/src/gl/gl4es.h b/src/gl/gl4es.h
-index 0d748e3d..1bb97290 100644
+index 0d748e3d..d6751764 100644
 --- a/src/gl/gl4es.h
 +++ b/src/gl/gl4es.h
-@@ -161,4 +161,10 @@ GLenum APIENTRY_GL4ES glGetError(void);
+@@ -161,4 +161,14 @@ GLenum APIENTRY_GL4ES glGetError(void);
  // custom functions
  void APIENTRY_GL4ES glPushCall(void *call);
  
@@ -283,25 +293,31 @@ index 0d748e3d..1bb97290 100644
 + * them before the next draw the game issues through gl4es; set by the engine, else NULL. */
 +extern void (*gl4es_xrBeforeDraw)(void);
 +#define GL4ES_XR_BEFORE_DRAW() do { if (gl4es_xrBeforeDraw) gl4es_xrBeforeDraw(); } while (0)
++/* Homeworld XR: draws the game still makes through gl4es (glBegin, glDrawArrays/Elements and
++ * their multi/instanced forms, glDrawPixels, glBitmap, glCallList), counted for the perf log. */
++extern unsigned int gl4es_xrDrawCount;
++#define GL4ES_XR_COUNT_DRAW() (gl4es_xrDrawCount++)
 +
  #endif // _GL4ES_GL4ES_H_
 diff --git a/src/gl/raster.c b/src/gl/raster.c
-index b0067219..7fa88b68 100644
+index b0067219..2ab027d4 100644
 --- a/src/gl/raster.c
 +++ b/src/gl/raster.c
-@@ -397,6 +397,7 @@ void bitmap_flush() {
+@@ -397,6 +397,8 @@ void bitmap_flush() {
  
  void APIENTRY_GL4ES gl4es_glBitmap(GLsizei width, GLsizei height, GLfloat xorig, GLfloat yorig,
                GLfloat xmove, GLfloat ymove, const GLubyte *bitmap) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
  /*printf("glBitmap, xy={%f, %f}, xyorig={%f, %f}, size={%u, %u}, zoom={%f, %f}, viewport={%i, %i, %i, %i}\n", 	
  	glstate->raster.rPos.x, glstate->raster.rPos.y, xorig, yorig, width, height, glstate->raster.raster_zoomx, glstate->raster.raster_zoomy, glstate->raster.viewport.x, glstate->raster.viewport.y, glstate->raster.viewport.width, glstate->raster.viewport.height);*/
      // TODO: negative width/height mirrors bitmap?
-@@ -541,6 +542,7 @@ void APIENTRY_GL4ES gl4es_glBitmap(GLsizei width, GLsizei height, GLfloat xorig,
+@@ -541,6 +543,8 @@ void APIENTRY_GL4ES gl4es_glBitmap(GLsizei width, GLsizei height, GLfloat xorig,
  
  void APIENTRY_GL4ES gl4es_glDrawPixels(GLsizei width, GLsizei height, GLenum format,
                    GLenum type, const GLvoid *data) {
 +    GL4ES_XR_BEFORE_DRAW();
++    GL4ES_XR_COUNT_DRAW();
      GLubyte *pixels, *from, *to;
      GLvoid *dst = NULL;
  

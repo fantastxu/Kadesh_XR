@@ -64,6 +64,8 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_HS_CLIP, XRCOUNT_HS_CLIP_OLD,               // ship meshes cut by the hyperspace window: native, old path
        XRCOUNT_2D, XRCOUNT_2D_OLD,                         // 2D primitives and the cursor (prim2d.c, mouse.c): queued, old path
        XRCOUNT_GLYPHS, XRCOUNT_GLYPHS_OLD,                 // text (font.c): glyphs queued, drawn the old way
+       XRCOUNT_UI, XRCOUNT_UI_OLD,                         // front-end bitmaps, loading screen (rlPartUIQuad): queued, old path
+       XRCOUNT_GL4ES_EYE,                                  // draws made through gl4es in the eye passes
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

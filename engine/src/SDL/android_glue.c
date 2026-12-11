@@ -134,6 +134,10 @@ static void setupPaths(void)
         {
             setenv("HW_RL_2D", value, 1);       // render layer: 0 = 2D primitives, text, cursor the old way
         }
+        if (__system_property_get("debug.hw.rlui", value) > 0)
+        {
+            setenv("HW_RL_UI", value, 1);       // render layer: 0 = front-end bitmaps, loading screen the old way
+        }
         if (__system_property_get("debug.hw.rlbg", value) > 0)
         {
             setenv("HW_RL_BG", value, 1);       // render layer: 0 = background the old way (rlbg.c)

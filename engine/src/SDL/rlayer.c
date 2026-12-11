@@ -177,8 +177,15 @@ int rlEnabled(void)
 #endif
 }
 
+#if defined(HW_USE_GL4ES)
+void rlGl4esSitesLog(double frames);
+#endif
+
 int rlStartup(void)
 {
+#if defined(HW_USE_GL4ES)
+    rlGl4esSitesLog(0.0);       // (reads debug.hw.glsites)
+#endif
     if (rlReady)
     {
         return 1;
@@ -706,4 +713,76 @@ void rlNativeStereoEnd(rlNativeStereo *ns)
 
 #endif
 
+#endif
+
+#if defined(HW_USE_GL4ES)
+/*-----------------------------------------------------------------------------
+    The game's draws still going through gl4es, by source line (glinc.h's macros), while
+    debug.hw.glsites=1 (read with each perf log, xr.c). Logged and cleared by rlGl4esSitesLog.
+-----------------------------------------------------------------------------*/
+#include <sys/system_properties.h>
+
+int rlGl4esSitesOn;
+
+#define RL_SITES 512
+typedef struct
+{
+    const char *file;
+    int line;
+    unsigned int count;
+}
+rlSite;
+static rlSite rlSites[RL_SITES];
+static int rlNSites;
+
+void rlGl4esSite(const char *file, int line)
+{
+    unsigned int h = ((unsigned int)(size_t)file * 31u + (unsigned int)line) % RL_SITES;
+    for (int i = 0; i < RL_SITES; i++, h = (h + 1) % RL_SITES)
+    {
+        if (rlSites[h].file == file && rlSites[h].line == line)
+        {
+            rlSites[h].count++;
+            return;
+        }
+        if (rlSites[h].file == NULL)
+        {
+            rlSites[h].file = file;
+            rlSites[h].line = line;
+            rlSites[h].count = 1;
+            rlNSites++;
+            return;
+        }
+    }
+}
+
+static int rlSiteCompare(const void *a, const void *b)
+{
+    const rlSite *x = a, *y = b;
+    return x->count < y->count ? 1 : x->count > y->count ? -1 : 0;
+}
+
+void rlGl4esSitesLog(double frames)
+{
+    char value[PROP_VALUE_MAX];
+    if (rlNSites != 0 && frames > 0.0)
+    {
+        rlSite sorted[RL_SITES];
+        int n = 0;
+        for (int i = 0; i < RL_SITES; i++)
+        {
+            if (rlSites[i].file != NULL) sorted[n++] = rlSites[i];
+        }
+        qsort(sorted, (size_t)n, sizeof(rlSite), rlSiteCompare);
+        for (int i = 0; i < n && i < 40; i++)
+        {
+            const char *name = strrchr(sorted[i].file, '/');
+            printf("perf gl4es site %s:%d %.1f per frame\n", name ? name + 1 : sorted[i].file, sorted[i].line,
+                   sorted[i].count / frames);
+        }
+    }
+    memset(rlSites, 0, sizeof(rlSites));
+    rlNSites = 0;
+    rlGl4esSitesOn = __system_property_get("debug.hw.glsites", value) > 0 && atoi(value) != 0;
+}
 #endif

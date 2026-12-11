@@ -231,6 +231,7 @@ static int rlpPassDeferred;         // rlPartDeferPass: a whole pass (2D)
 static int rlp2DSwitch = 1;         // HW_RL_2D=0 (debug.hw.rl2d): 2D primitives, text, cursor the old way
 static int rlpPrimSwitch = 1;       // HW_RL_PRIM=0 (debug.hw.rlprim): 3D primitives the old way
 static int rlpNebSwitch = 1;        // HW_RL_NEB=0 (debug.hw.rlneb): nebulae, dust clouds, hyperspace the old way
+static int rlpUISwitch = 1;         // HW_RL_UI=0 (debug.hw.rlui): front-end bitmaps, loading screen the old way
 
 static void rlpBeforeDraw(void)
 {
@@ -247,6 +248,7 @@ static void rlpSwitches(void)
         const char *neb = getenv("HW_RL_NEB");
         const char *tint = getenv("HW_RL_TINT");
         const char *twoD = getenv("HW_RL_2D");
+        const char *ui = getenv("HW_RL_UI");
         rlpGeneration = rlGeneration();
         rlpProgram = 0;
         rlpProgramFailed = 0;
@@ -259,11 +261,13 @@ static void rlpSwitches(void)
         rlpPrimSwitch = prim == NULL || atoi(prim) != 0;
         rlpNebSwitch = neb == NULL || atoi(neb) != 0;
         rlp2DSwitch = twoD == NULL || atoi(twoD) != 0;
+        rlpUISwitch = ui == NULL || atoi(ui) != 0;
         rlpTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
         printf("rl: particles %s\n", rlpSwitch ? "on" : "off (HW_RL_PART=0)");
         printf("rl: 3D primitives %s\n", rlpPrimSwitch ? "on" : "off (HW_RL_PRIM=0)");
         printf("rl: nebulae, dust clouds, hyperspace %s\n", rlpNebSwitch ? "on" : "off (HW_RL_NEB=0)");
         printf("rl: 2D primitives, text, cursor %s\n", rlp2DSwitch ? "on" : "off (HW_RL_2D=0)");
+        printf("rl: front-end bitmaps, loading screen %s\n", rlpUISwitch ? "on" : "off (HW_RL_UI=0)");
     }
 #ifdef __ANDROID__
     {   // switch while running (A/B on a paused frame)
@@ -288,6 +292,10 @@ static void rlpSwitches(void)
             if (__system_property_get("debug.hw.rl2d", value) > 0)
             {
                 rlp2DSwitch = atoi(value) != 0;
+            }
+            if (__system_property_get("debug.hw.rlui", value) > 0)
+            {
+                rlpUISwitch = atoi(value) != 0;
             }
             if (__system_property_get("debug.hw.rltint", value) > 0)
             {
@@ -753,13 +761,15 @@ static int rlpTextureAlpha(void)
     }
 }
 
-bool32 rlPart2DBegin(void)
+// the GL state now for 2D (rlPart2DBegin, rlPartUIQuad); lit: lighting may be on (the
+// caller has checked that it changes nothing; fog off)
+static bool32 rlp2DBegin(bool32 lit)
 {
     extern udword rndTextureEnviron;
     rlpState s;
     GLboolean depthMask = GL_TRUE;
 
-    if (!rlPart2DOn() || !rlpBegin(FALSE))
+    if (!rlpBegin(lit))
     {
         return FALSE;
     }
@@ -819,6 +829,75 @@ bool32 rlPart2DBegin(void)
     glGetFloatv(GL_MODELVIEW_MATRIX, rlp2D.modelview);
     glGetFloatv(GL_LINE_WIDTH, &rlp2D.lineWidth);
     glGetFloatv(GL_POINT_SIZE, &rlp2D.pointSize);
+    return TRUE;
+}
+
+bool32 rlPart2DBegin(void)
+{
+    return rlPart2DOn() && rlp2DBegin(FALSE);
+}
+
+bool32 rlPartUIQuad(const real32 xy[8], const real32 uv[8])
+{
+    static const int order[6] = { 0, 1, 2, 2, 1, 3 };   // the strip's two triangles (rlPart2DAdd)
+    real32 oxy[6][2], ouv[6][2];
+    ubyte col[6][4];
+    GLfloat c[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    bool32 lit;
+    int i;
+
+    rlpSwitches();
+    // Lighting is often left on here (the loading screen). With the texture environment
+    // GL_REPLACE it changes nothing for a texture with alpha; for one without, the alpha is
+    // the lit colour's: the material's diffuse alpha (no colour material in the game).
+    lit = glIsEnabled(GL_LIGHTING) ? TRUE : FALSE;
+    if (!rlpUISwitch || glIsEnabled(GL_FOG) || !rlp2DBegin(lit) ||
+        (lit && (!rlp2D.replace || rlp2D.state.texture == 0)))
+    {
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_UI_OLD, 1);
+#endif
+        return FALSE;
+    }
+    if (lit && !rlp2D.textureAlpha)
+    {
+        GLboolean twoSide = GL_FALSE;
+        glGetMaterialfv(GL_FRONT, GL_DIFFUSE, c);
+        glGetBooleanv(GL_LIGHT_MODEL_TWO_SIDE, &twoSide);
+        if (twoSide)
+        {   // a back-facing quad takes the back material's: the same, or which side isn't
+            // worked out here
+            GLfloat back[4] = { 0.0f, 0.0f, 0.0f, -1.0f };
+            glGetMaterialfv(GL_BACK, GL_DIFFUSE, back);
+            if (back[3] != c[3])
+            {
+#ifdef HW_ENABLE_XR
+                xrPerfCount(XRCOUNT_UI_OLD, 1);
+#endif
+                return FALSE;
+            }
+        }
+    }
+    else
+    {
+        glGetFloatv(GL_CURRENT_COLOR, c);   // (replace: only the alpha of a texture without one)
+    }
+    for (i = 0; i < 6; i++)
+    {
+        oxy[i][0] = xy[order[i] * 2];
+        oxy[i][1] = xy[order[i] * 2 + 1];
+        ouv[i][0] = uv[order[i] * 2];
+        ouv[i][1] = uv[order[i] * 2 + 1];
+        col[i][0] = rlpByte(c[0]);
+        col[i][1] = rlpByte(c[1]);
+        col[i][2] = rlpByte(c[2]);
+        col[i][3] = rlpByte(c[3]);
+    }
+    rlPart2DAdd(GL_TRIANGLES, (const real32 (*)[2])oxy, (const ubyte (*)[4])col, (const real32 (*)[2])ouv, 6, 0.0f);
+    rlPartEnd();
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_UI, 1);
+#endif
     return TRUE;
 }
 

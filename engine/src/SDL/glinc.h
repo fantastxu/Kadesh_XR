@@ -299,6 +299,20 @@ void rlPartFlush(void);
 #define glFlush() (rlPartFlush(), glFlush())
 #define glFinish() (rlPartFlush(), glFinish())
 
+// What still draws through gl4es (phase 3B stage D: the aim is none). gl4es_xrDrawCount (our
+// gl4es patch) counts every draw it is given, for the perf log; with debug.hw.glsites=1,
+// rlGl4esSite (rlayer.c) also counts the game's draws by source line, logged with it.
+extern unsigned int gl4es_xrDrawCount;
+extern int rlGl4esSitesOn;
+void rlGl4esSite(const char *file, int line);
+#define RL_GL4ES_SITE() (rlGl4esSitesOn ? rlGl4esSite(__FILE__, __LINE__) : (void)0)
+#define glBegin(m) (RL_GL4ES_SITE(), glBegin(m))
+#define glDrawArrays(m, f, c) (RL_GL4ES_SITE(), glDrawArrays(m, f, c))
+#define glDrawElements(m, c, t, i) (RL_GL4ES_SITE(), glDrawElements(m, c, t, i))
+#define glDrawPixels(w, h, f, t, d) (RL_GL4ES_SITE(), glDrawPixels(w, h, f, t, d))
+#define glBitmap(w, h, x, y, a, b, d) (RL_GL4ES_SITE(), glBitmap(w, h, x, y, a, b, d))
+#define glCallList(l) (RL_GL4ES_SITE(), glCallList(l))
+
 #elif defined(__EMSCRIPTEN__)
 
 #include <GL/glew.h>
