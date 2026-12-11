@@ -1,0 +1,58 @@
+#ifndef ___XRRADIAL_H
+#define ___XRRADIAL_H
+
+#ifdef HW_ENABLE_XR
+
+/*=============================================================================
+    Radial menu for rare commands (Docs/controller-ui-plan.md 3, tasks R-3..R-5).
+
+    Opened by holding the modifier hand's stick pressed (XRR_HOLD_MS, starting at
+    the centre); a short press is the sensors manager (Space, sent on release).
+    Sectors are picked with the same stick: release the press on a sector to run
+    it. Released at the centre the menu stays open ("toggle mode"): push and
+    press again, or aim the pointer ray at the menu and pull its trigger. B goes
+    back / closes. Commands go through xrcmd (xrcmd.c).
+
+    xr.c feeds the controller state each frame (xrRadialUpdate), places the menu's
+    quad layer above the modifier hand and maps the pointer ray onto it; this file
+    has the state machine, the rings and the drawing (game 2D primitives + font,
+    into a square of XRR_SIZE pixels at the window's top-left corner, after the UI
+    pass was copied to the HUD: see render.c).
+=============================================================================*/
+
+#define XRR_SIZE 400            // the menu's image, pixels (square)
+
+typedef struct
+{
+    int canOpen;            // xr.c: the stereo HUD is up, no XR menu or game pop-up menu, focused
+    int stickClick;         // modifier hand: stick pressed
+    float stickX, stickY;   // modifier hand: stick (-1..1, up positive)
+    int ctrl, shift;        // modifier hand: trigger / grip held (group modifiers)
+    int back;               // pointer hand: B held
+    int trigger;            // pointer hand: trigger held
+    int rayOnMenu;          // pointer ray on the menu's quad, at menu pixel rayX, rayY
+    float rayX, rayY;
+} XrRadialInput;
+
+// What the menu took this frame (xr.c must not also use it).
+enum
+{
+    XRR_TOOK_STICK = 1,     // modifier stick and its press (no zoom, flicks, Space)
+    XRR_TOOK_BACK = 2,      // pointer B (no Esc to the game until released)
+    XRR_TOOK_TRIGGER = 4,   // pointer trigger press (no click to the game until released)
+    XRR_TOOK_MODIFIERS = 8, // modifier trigger/grip (no Ctrl/Shift held for the game)
+};
+int xrRadialUpdate(const XrRadialInput *in);
+// Close and forget the stick press (XR menu opened, input focus lost). No Space is sent.
+void xrRadialReset(void);
+int xrRadialIsOpen(void);
+// Whether the game state allows the menu (a game running, no cutscene, no front-end screen).
+int xrRadialGameReady(void);
+
+// render.c, after the UI pass: draw the menu into the window's top-left XRR_SIZE square (2D
+// mode, cleared to transparent by xr.c beforehand).
+void xrRadialDraw(void);
+
+#endif
+
+#endif

@@ -19,6 +19,7 @@
 #include "xrmenu.h"
 #include "xrcheats.h"
 #include "xrcmd.h"
+#include "xrradial.h"
 
 // render layer mesh buffers (Game/rlmesh.c; its header pulls in gl4es's GL, not GLES 3)
 int rlMeshBufferCount(void);
@@ -1488,6 +1489,7 @@ static void pushMouseButton(Uint8 button, int down, int x, int y)
 // Release everything we hold, e.g. when the system menu takes input focus.
 static void releaseAll(void)
 {
+    xrRadialReset();
     xrcmdReleaseKeys();
     if (leftButtonDown) pushMouseButton(SDL_BUTTON_LEFT, 0, cursorX, cursorY);
     if (rightButtonDown) pushMouseButton(SDL_BUTTON_RIGHT, 0, cursorX, cursorY);
@@ -1882,6 +1884,23 @@ static void updateInput(XrTime time, XrDuration period)
     HandInput p, m;
     readHand(pointerHand, &p);
     readHand(modifierHand, &m);
+    {   // Debug: debug.hw.xrstick "x,y" replaces the modifier stick (XR Operator injects one axis
+        // at a time, so diagonal sectors of the radial menu need this); re-read twice a second
+        static float ox, oy;
+        static int overriding;
+        static unsigned frames;
+        if (frames++ % 36 == 0)
+        {
+            char value[PROP_VALUE_MAX] = "";
+            overriding = __system_property_get("debug.hw.xrstick", value) > 0 &&
+                         sscanf(value, "%f,%f", &ox, &oy) == 2;
+        }
+        if (overriding)
+        {
+            m.stick.x = ox;
+            m.stick.y = oy;
+        }
+    }
     float dt = period > 0 ? (float)period * 1e-9f : 1.0f / 72.0f;
 
     // --- Pointer hand: the mouse. While the right button is held the game itself steers the
@@ -1932,6 +1951,33 @@ static void updateInput(XrTime time, XrDuration period)
         else p.secondary = 0;
     }
 
+    // Radial menu (xrradial.c): the modifier stick held pressed opens it, a short press is the
+    // sensors manager. While open it has the modifier stick and grip/trigger (group modifiers),
+    // the pointer's B, and the pointer's trigger when the ray is on the menu.
+    modifierGrip = analogPressed(m.grip, modifierGrip);
+    modifierTrigger = analogPressed(m.trigger, modifierTrigger);
+    XrRadialInput ri;
+    memset(&ri, 0, sizeof(ri));
+    ri.canOpen = hudShown && !panelActive && xrRadialGameReady();
+    ri.stickClick = m.stickClick;
+    ri.stickX = m.stick.x;
+    ri.stickY = m.stick.y;
+    ri.ctrl = modifierTrigger;
+    ri.shift = modifierGrip;
+    ri.back = p.secondary;
+    ri.trigger = analogPressed(p.trigger, pointerTrigger);
+    int radialTook = xrRadialUpdate(&ri);
+    if (radialTook & XRR_TOOK_TRIGGER)
+    {
+        swallowTrigger = 1;
+        p.trigger = 0.0f;
+    }
+    if (radialTook & XRR_TOOK_BACK)
+    {
+        if (p.secondary) swallowSecondary = 1;
+        p.secondary = 0;
+    }
+
     pointerTrigger = analogPressed(p.trigger, pointerTrigger);
     pointerGrip = analogPressed(p.grip, pointerGrip);
     if (cursorX >= 0)
@@ -1962,14 +2008,20 @@ static void updateInput(XrTime time, XrDuration period)
     camJoyRightAscension = toCamJoy(-rx * ROTATE_MAX_RAD_S * dt / CAM_JOY_ROT_SENS);
     camJoyDeclination = toCamJoy(ry * ROTATE_MAX_RAD_S * dt / CAM_JOY_ROT_SENS);
 
-    // --- Modifier hand: keyboard modifiers, held.
-    modifierGrip = analogPressed(m.grip, modifierGrip);
-    modifierTrigger = analogPressed(m.trigger, modifierTrigger);
-    xrcmdKeyHold(XRK_SHIFT, modifierGrip);
-    xrcmdKeyHold(XRK_CTRL, modifierTrigger);
+    // --- Modifier hand: keyboard modifiers, held (not while the radial menu has them: there
+    // they only modify group picks). The stick press (sensors manager) is the radial menu's.
+    int radialMods = (radialTook & XRR_TOOK_MODIFIERS) != 0;
+    xrcmdKeyHold(XRK_SHIFT, modifierGrip && !radialMods);
+    xrcmdKeyHold(XRK_CTRL, modifierTrigger && !radialMods);
     xrcmdKeyHold(XRK_ALT, m.primary);
     xrcmdKeyHold(XRK_SHIP_SPECIAL, m.secondary);
-    xrcmdKeyHold(XRK_SPACE, m.stickClick);      // sensors manager
+    if (radialTook & XRR_TOOK_STICK)
+    {   // the radial menu (or the press that may open it) has the stick: no zoom, no flicks
+        camJoyZoom = 0;
+        flickArmed = 0;
+        flickHolding = 0;
+        return;
+    }
 
     // Zoom: push forward to zoom in. camJoyZoom > 0 zooms out (multiplier 1 + 0.2 * v).
     float mz = deadzone(m.stick.y);
