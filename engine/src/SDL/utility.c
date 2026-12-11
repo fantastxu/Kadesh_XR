@@ -101,6 +101,7 @@
 #include "Undo.h"
 #include "Universe.h"
 #include "UnivUpdate.h"
+#include "xrcmd.h"
 
 #include "main.h"
 #include "avi.h"
@@ -5039,7 +5040,10 @@ void utyToggleKeyStatesRestore(void)
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
-bool32 utyCapsLockToggleState(void) { return SDL_GetModState() & KMOD_CAPS; }
+bool32 utyCapsLockToggleState(void)
+{   // the keyboard's caps lock, flipped by each CapsLock the controller sent (xrcmd.c)
+    return ((SDL_GetModState() & KMOD_CAPS) != 0) ^ xrcmdCapsLockToggle();
+}
 
 void utyStartDroppedDialog(sdword playernum)
 {

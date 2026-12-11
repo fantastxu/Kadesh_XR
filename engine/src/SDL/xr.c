@@ -18,6 +18,7 @@
 #include "xr.h"
 #include "xrmenu.h"
 #include "xrcheats.h"
+#include "xrcmd.h"
 
 // render layer mesh buffers (Game/rlmesh.c; its header pulls in gl4es's GL, not GLES 3)
 int rlMeshBufferCount(void);
@@ -89,7 +90,8 @@ static PFN_xrGetInstanceProcAddr pxrGetInstanceProcAddr;
     X(xrStringToPath) X(xrCreateActionSet) X(xrCreateAction) \
     X(xrSuggestInteractionProfileBindings) X(xrAttachSessionActionSets) X(xrSyncActions) \
     X(xrGetActionStateFloat) X(xrGetActionStateBoolean) X(xrGetActionStateVector2f) \
-    X(xrCreateActionSpace) X(xrLocateSpace) X(xrEnumerateViewConfigurationViews) X(xrLocateViews)
+    X(xrCreateActionSpace) X(xrLocateSpace) X(xrEnumerateViewConfigurationViews) X(xrLocateViews) \
+    X(xrApplyHapticFeedback)
 
 #define XR_DECLARE(name) static PFN_##name p##name;
 XR_FUNCS(XR_DECLARE)
@@ -178,6 +180,7 @@ static int pointerHand = HAND_RIGHT, modifierHand = HAND_LEFT;
 static XrActionSet actionSet;
 static XrAction aimAction, triggerAction, gripAction, stickAction, stickClickAction;
 static XrAction primaryAction, secondaryAction, menuAction;   // A/X, B/Y, left menu
+static XrAction hapticAction;                                  // vibration output (R-1)
 static XrPath handPath[2];
 static XrSpace aimSpace[2];
 
@@ -188,21 +191,8 @@ typedef struct
     int stickClick, primary, secondary, menu;
 } HandInput;
 
-// Every game key we can hold, with its current state, so all can be released together.
-typedef enum
-{
-    K_SHIFT, K_CTRL, K_ALT, K_Z, K_F, K_ESC, K_M, K_SPACE, K_P, K_TAB, K_LEFT, K_RIGHT, K_COUNT
-} GameKey;
-static const SDL_Scancode gameKeyScancode[K_COUNT] = {
-    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_LCTRL, SDL_SCANCODE_LALT, SDL_SCANCODE_Z, SDL_SCANCODE_F,
-    SDL_SCANCODE_ESCAPE, SDL_SCANCODE_M, SDL_SCANCODE_SPACE, SDL_SCANCODE_P, SDL_SCANCODE_TAB,
-    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
-};
-static int gameKeyDown[K_COUNT];
-// Taps are held for a few frames, like a real key press: the game drains all queued events
-// first and only then asks keyIsHit(), so a modifier released in the same batch would be missed.
-#define TAP_FRAMES 3
-static int gameKeyTapFrames[K_COUNT];
+// Game keys are held and tapped through xrcmd (xrcmd.c): rebindable commands (F, M, Z, Tab)
+// go out as the keys the player bound them to.
 
 static int leftButtonDown, rightButtonDown;
 static int pointerTrigger, pointerGrip, modifierTrigger, modifierGrip;  // with hysteresis
@@ -214,6 +204,8 @@ static int flickArmed = 1;
 #define FLICK_REARM_X       0.3f    // back near the centre before the next flick
 #define FLICK_HOLD_MS       300     // Tab only: held this long (Alt+arrow fires at once)
 #define FLICK_AFTER_ZOOM_MS 300     // ignored this long after the stick last zoomed (thumb bounce)
+#define FLICK_HAPTIC_MS     15      // pulse on the modifier hand when a flick fires
+#define FLICK_HAPTIC_AMP    0.3f
 static int flickHolding;            // direction and magnitude met since flickHoldStart
 static Uint32 flickHoldStart, flickZoomTicks;
 static int menuButtonDown, menuLongPressDone;     // long press = XR menu, short press = P
@@ -979,6 +971,7 @@ static int createActions(void)
     primaryAction    = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "primary",     "A / X");
     secondaryAction  = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "secondary",   "B / Y");
     menuAction       = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT,  "menu",        "Menu");
+    hapticAction     = makeAction(XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic",    "Vibration");
 
     XrActionSuggestedBinding bindings[] = {
         {aimAction,        path("/user/hand/left/input/aim/pose")},
@@ -996,6 +989,8 @@ static int createActions(void)
         {secondaryAction,  path("/user/hand/left/input/y/click")},
         {secondaryAction,  path("/user/hand/right/input/b/click")},
         {menuAction,       path("/user/hand/left/input/menu/click")},
+        {hapticAction,     path("/user/hand/left/output/haptic")},
+        {hapticAction,     path("/user/hand/right/output/haptic")},
     };
     XrInteractionProfileSuggestedBinding ipsb = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     ipsb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
@@ -1490,48 +1485,10 @@ static void pushMouseButton(Uint8 button, int down, int x, int y)
     SDL_PushEvent(&e);
 }
 
-static void setGameKey(GameKey k, int down)
-{
-    if (gameKeyDown[k] == down) return;
-    gameKeyDown[k] = down;
-    SDL_Event e;
-    SDL_zero(e);
-    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-    e.key.keysym.scancode = gameKeyScancode[k];
-    e.key.keysym.sym = SDL_GetKeyFromScancode(gameKeyScancode[k]);
-    e.key.windowID = currentWindowId();
-    SDL_PushEvent(&e);
-}
-
-static void tapGameKey(GameKey k)
-{
-    setGameKey(k, 1);
-    gameKeyTapFrames[k] = TAP_FRAMES;
-}
-
-// Held state for a key = what the controller says, or a tap still running.
-static void holdGameKey(GameKey k, int held)
-{
-    setGameKey(k, held || gameKeyTapFrames[k] > 0);
-}
-
-static void tickTaps(void)
-{
-    for (int k = 0; k < K_COUNT; k++)
-    {
-        if (gameKeyTapFrames[k] > 0 && --gameKeyTapFrames[k] == 0) holdGameKey((GameKey)k, 0);
-    }
-}
-
 // Release everything we hold, e.g. when the system menu takes input focus.
 static void releaseAll(void)
 {
-    for (int k = 0; k < K_COUNT; k++)
-    {
-        gameKeyTapFrames[k] = 0;
-        setGameKey((GameKey)k, 0);
-    }
+    xrcmdReleaseKeys();
     if (leftButtonDown) pushMouseButton(SDL_BUTTON_LEFT, 0, cursorX, cursorY);
     if (rightButtonDown) pushMouseButton(SDL_BUTTON_RIGHT, 0, cursorX, cursorY);
     leftButtonDown = rightButtonDown = 0;
@@ -1566,6 +1523,37 @@ static XrVector2f getStick(int hand)
     XrActionStateVector2f st = {XR_TYPE_ACTION_STATE_VECTOR2F};
     XrVector2f zero = {0.0f, 0.0f};
     return XR_SUCCEEDED(pxrGetActionStateVector2f(session, &gi, &st)) && st.isActive ? st.currentState : zero;
+}
+
+// Vibrate a controller (R-1). hand: HAND_LEFT/RIGHT, or XR_HAND_POINTER/XR_HAND_MODIFIER (xr.h).
+// The first XR_HAPTIC_LOG_CALLS pulses are logged with their result, later only a failure (once).
+#define XR_HAPTIC_LOG_CALLS 20
+void xrHaptic(int hand, int durationMs, float amplitude)
+{
+    static int calls, failed;
+    if (hand == XR_HAND_POINTER) hand = pointerHand;
+    else if (hand == XR_HAND_MODIFIER) hand = modifierHand;
+    if (session == XR_NULL_HANDLE || hapticAction == XR_NULL_HANDLE || (hand != HAND_LEFT && hand != HAND_RIGHT)) return;
+    if (sessionState != XR_SESSION_STATE_FOCUSED) return;
+
+    XrHapticActionInfo info = {XR_TYPE_HAPTIC_ACTION_INFO};
+    info.action = hapticAction;
+    info.subactionPath = handPath[hand];
+    XrHapticVibration vib = {XR_TYPE_HAPTIC_VIBRATION};
+    vib.duration = (XrDuration)durationMs * 1000000;
+    vib.frequency = XR_FREQUENCY_UNSPECIFIED;
+    vib.amplitude = amplitude;
+    XrResult r = pxrApplyHapticFeedback(session, &info, (const XrHapticBaseHeader *)&vib);
+    if (calls < XR_HAPTIC_LOG_CALLS)
+    {
+        calls++;
+        LOGI("haptic: %s hand %d ms %.2f -> %d", hand == HAND_LEFT ? "left" : "right", durationMs, amplitude, (int)r);
+    }
+    else if (XR_FAILED(r) && !failed)
+    {
+        failed = 1;
+        LOGE("haptic: xrApplyHapticFeedback failed: %d", (int)r);
+    }
 }
 
 static void readHand(int hand, HandInput *in)
@@ -1891,8 +1879,6 @@ static void updateInput(XrTime time, XrDuration period)
     si.activeActionSets = &active;
     if (!XR_SUCCEEDED(pxrSyncActions(session, &si))) return;
 
-    tickTaps();
-
     HandInput p, m;
     readHand(pointerHand, &p);
     readHand(modifierHand, &m);
@@ -1926,7 +1912,7 @@ static void updateInput(XrTime time, XrDuration period)
         if (!menuLongPressDone)
         {
             if (menuOpen) setMenuOpen(0);
-            else tapGameKey(K_P);
+            else xrcmdKeyTap(XRK_P);
         }
     }
     if (menuOpen)
@@ -1967,9 +1953,9 @@ static void updateInput(XrTime time, XrDuration period)
             pushMouseButton(SDL_BUTTON_RIGHT, rightButtonDown, cursorX, cursorY);
         }
     }
-    holdGameKey(K_F, p.primary);         // focus
-    holdGameKey(K_ESC, p.secondary);     // cancel / back / game menu
-    holdGameKey(K_M, p.stickClick);      // move
+    xrcmdKeyHold(XRK_FOCUS, p.primary);         // focus
+    xrcmdKeyHold(XRK_ESC, p.secondary);         // cancel / back / game menu
+    xrcmdKeyHold(XRK_MOVE, p.stickClick);       // move
 
     // Camera orbit, like dragging with the right mouse button: stick right = drag right.
     float rx = deadzone(p.stick.x), ry = deadzone(p.stick.y);
@@ -1979,11 +1965,11 @@ static void updateInput(XrTime time, XrDuration period)
     // --- Modifier hand: keyboard modifiers, held.
     modifierGrip = analogPressed(m.grip, modifierGrip);
     modifierTrigger = analogPressed(m.trigger, modifierTrigger);
-    holdGameKey(K_SHIFT, modifierGrip);
-    holdGameKey(K_CTRL, modifierTrigger);
-    holdGameKey(K_ALT, m.primary);
-    holdGameKey(K_Z, m.secondary);
-    holdGameKey(K_SPACE, m.stickClick);  // sensors manager
+    xrcmdKeyHold(XRK_SHIFT, modifierGrip);
+    xrcmdKeyHold(XRK_CTRL, modifierTrigger);
+    xrcmdKeyHold(XRK_ALT, m.primary);
+    xrcmdKeyHold(XRK_SHIP_SPECIAL, m.secondary);
+    xrcmdKeyHold(XRK_SPACE, m.stickClick);      // sensors manager
 
     // Zoom: push forward to zoom in. camJoyZoom > 0 zooms out (multiplier 1 + 0.2 * v).
     float mz = deadzone(m.stick.y);
@@ -1995,7 +1981,7 @@ static void updateInput(XrTime time, XrDuration period)
     //   with X (Alt) held: left/right = Alt+arrow, the game's own keys for focus back/forward
     // A flick needs a nearly horizontal, nearly full push, not within FLICK_AFTER_ZOOM_MS of
     // zooming (stick off the horizontal and past the deadzone); Tab also needs FLICK_HOLD_MS.
-    // TODO(R-1): haptic pulse when a flick fires.
+    // A short, light pulse on the modifier hand confirms a flick.
     Uint32 now = SDL_GetTicks();
     float fx = fabsf(m.stick.x), fy = fabsf(m.stick.y);
     int horizontal = fy <= fx * FLICK_TAN_MAX;
@@ -2010,17 +1996,19 @@ static void updateInput(XrTime time, XrDuration period)
     if (flickArmed && flickPush && now - flickZoomTicks >= FLICK_AFTER_ZOOM_MS)
     {
         int right = m.stick.x > 0.0f;
-        if (gameKeyDown[K_ALT])
+        if (xrcmdKeyDown(XRK_ALT))
         {
-            tapGameKey(right ? K_RIGHT : K_LEFT);
+            xrcmdKeyTap(right ? XRK_RIGHT : XRK_LEFT);
             flickArmed = 0;
+            xrHaptic(modifierHand, FLICK_HAPTIC_MS, FLICK_HAPTIC_AMP);
             LOGI("flick: Alt+%s (stick %.2f,%.2f)", right ? "Right" : "Left", m.stick.x, m.stick.y);
         }
         else if (now - flickHoldStart >= FLICK_HOLD_MS)
         {
-            if (!right) tapGameKey(K_SHIFT);    // pressed before Tab, released a few frames later
-            tapGameKey(K_TAB);
+            if (!right) xrcmdKeyTap(XRK_SHIFT); // pressed before Tab, released a few frames later
+            xrcmdKeyTap(XRK_NEXT_FORMATION);
             flickArmed = 0;
+            xrHaptic(modifierHand, FLICK_HAPTIC_MS, FLICK_HAPTIC_AMP);
             LOGI("flick: %s (stick %.2f,%.2f)", right ? "Tab" : "Shift+Tab", m.stick.x, m.stick.y);
         }
     }

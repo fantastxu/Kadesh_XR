@@ -82,6 +82,7 @@
 #include "Universe.h"
 #include "UnivUpdate.h"
 #include "utility.h"
+#include "xrcmd.h"
 #ifdef HW_ENABLE_GLES
 #include "SDL_syswm.h"
 #endif
@@ -5475,6 +5476,7 @@ DEFINE_TASK(rndRenderTask)
 
         speechEventUpdate();
         subTitlesUpdate();
+        xrcmdFrame();                                       //controller command layer: key taps, debug trigger
 
 #if RND_GL_STATE_DEBUG
         if (keyIsHit(GKEY) && keyIsStuck(LKEY))

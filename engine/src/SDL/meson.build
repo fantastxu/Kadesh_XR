@@ -22,6 +22,7 @@ src_sdl = files(
     'sstream.c',
     'texreg.c',
     'utility.c',
+    'xrcmd.c',
 )
 
 if host_machine.system() == 'android'

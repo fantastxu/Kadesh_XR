@@ -63,6 +63,7 @@
 #include "TitanNet.h"
 #include "utility.h"
 #include "Universe.h"
+#include "xrcmd.h"
 
 #ifdef _WIN32
     #define strcasecmp _stricmp
@@ -1774,6 +1775,7 @@ void HandleEvent(SDL_Event const* pEvent) {
             return;
 
         case SDL_KEYDOWN:
+            xrcmdKeyEvent(&pEvent->key);
             if (pEvent->key.repeat != 0) //if it's a repeating key
             {
                 keyRepeat(keyLanguageTranslate(pEvent->key.keysym.scancode));
@@ -1785,6 +1787,11 @@ void HandleEvent(SDL_Event const* pEvent) {
             return;
 
         case SDL_USEREVENT:
+            if (pEvent->user.code == XRCMD_USER_EVENT_CODE)
+            {   // controller command layer: direct-call commands (quick save/load)
+                xrcmdUserEvent(&pEvent->user);
+                return;
+            }
             CommandProcess(pEvent->user.code);
             return;
 

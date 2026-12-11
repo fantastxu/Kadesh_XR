@@ -8,6 +8,11 @@
 int xrStartup(void);
 int xrIsActive(void);           // xrStartup succeeded (XR drives the cursor)
 
+// Vibrate a controller: hand 0 left, 1 right, or by role (left-handed mode swaps the roles).
+// durationMs at least the runtime's minimum; amplitude 0-1. No-op without a focused session.
+enum { XR_HAND_POINTER = -1, XR_HAND_MODIFIER = -2 };
+void xrHaptic(int hand, int durationMs, float amplitude);
+
 // Frame protocol, driven by rndRenderTask (render.c):
 //   n = xrFrameBegin()            wait for / begin the XR frame, update input; n = passes to draw
 //   for each pass < n-1:          draw, then xrPassEnd(pass) copies the window framebuffer
