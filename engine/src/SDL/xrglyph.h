@@ -44,6 +44,10 @@ void xrGlyphsUnload(void);
 // Draw glyph g with its top-left corner at (x, y), XRG_SIZE square, in the current handedness.
 // pulse: 0-255 opacity of the highlight layer. font: the label's font (0: the default font).
 void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font);
+// Draw a separator between two glyphs in a column of the given width at (x, y) (y: the glyphs'
+// top): '+' = both controls together, '/' = either one. Other kinds draw nothing.
+#define XRG_SEPARATOR_GAP 40   // pixels: the column a separator needs between two glyphs
+void xrGlyphDrawSeparator(char kind, sdword x, sdword y, sdword width);
 
 #endif
 

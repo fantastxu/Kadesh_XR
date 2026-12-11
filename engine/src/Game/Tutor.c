@@ -119,6 +119,12 @@ void tutDrawBackButtonFunction(regionhandle reg);
 
 // List of image indices for the displayed images
 static char szImageIndexList[16];
+// Controller glyphs (XR build or the HW_XR_GLYPHS preview): the separator drawn in each gap of
+// the strip, left to right ('+', '/' or ' '), from tutXrSeparators; and whether the strip sits
+// by the text box, under it or beside it (then pointer lines start at the edge of text box +
+// strip).
+static char tutImageSeparators[16];
+static bool32 tutImageByText = FALSE;
 
 
 // Construction manager exports
@@ -721,17 +727,10 @@ void tutSetPointerTargetXYRight(char *name, sdword x, sdword y)
 void tutSetPointerTargetXYBottomRight(char *name, sdword x, sdword y)
 {
     if (xrGlyphEnabled() && y >= 480 - 64)
-    {   // T-2: the script points at the top-left corner of the 64 px image strip; the
-        // controller glyphs are 128 px and duplicates are drawn once, so point at the strip
-        // as it is now drawn (shown just before), else at the same corner scaled up
-        if (tutImageVisible)
-        {
-            tutSetPointerTargetXY(name, tutImageAtom.x, tutImageAtom.y);
-        }
-        else
-        {
-            tutSetPointerTargetXY(name, MAIN_WindowWidth - (640 - x) * 2, MAIN_WindowHeight - (480 - y) * 2);
-        }
+    {   // the script points at the 64 px image strip in the bottom-right corner (lesson 1's
+        // CameraMoveDescription and CameraZoomDescription). The controller glyphs sit right
+        // under the text box (tutImageStripPlace): a line from the text to them is only noise.
+        tutRemovePointerByName(name);
         return;
     }
     tutSetPointerTargetXY(name, MAIN_WindowWidth+x-640, MAIN_WindowHeight+y-480);
@@ -1278,10 +1277,132 @@ real32 t;
 }
 
 
+/*-----------------------------------------------------------------------------
+    Controller glyph strip placement (XR build / HW_XR_GLYPHS preview; 2026-12-11, user
+    request, Docs/controller-ui-plan.md 4.4): in the headset the text box (top left) and a
+    strip in the bottom-right corner can't be read at once, so the strip goes right under the
+    text box, below its Restart Lesson / Next row, left-aligned with it. Placed every frame:
+    text boxes grow with their text and the buttons come and go. In the build manager it would
+    cover the ship list and totals there, so it goes in the margin left of the manager, level
+    with the text; in the sensors manager it goes right of the text, keeping the middle of the
+    map clear. The flat game keeps the bottom-right corner.
+-----------------------------------------------------------------------------*/
+#define TUT_ImageStripGap   6           // pixels between the text box / button row and the strip
+
+// Which of the screens the tutorial teaches is open: 1 one of the 640x480 managers (build,
+// research, launch), 2 the sensors manager (full screen), 0 none.
+static sdword tutManagerScreenOpen(void)
+{
+    sdword index;
+
+    for (index = 0; index <= feStackIndex; index++)
+    {
+        if (feStack[index].screen == NULL)
+        {
+            continue;
+        }
+        if (strcmp(feStack[index].screen->name, "Construction_manager") == 0 ||
+            strcmp(feStack[index].screen->name, "Research_Manager") == 0 ||
+            strcmp(feStack[index].screen->name, "Launch_Manager") == 0)
+        {
+            return 1;
+        }
+        if (strcmp(feStack[index].screen->name, "Sensors_manager") == 0)
+        {
+            return 2;
+        }
+    }
+    return 0;
+}
+
+static void tutImageStripPlace(sdword width, sdword height, sdword *x, sdword *y)
+{
+    sdword top;
+
+    tutImageByText = FALSE;
+    if (!xrGlyphEnabled() || !tutTextVisible)
+    {
+        *x = MAIN_WindowWidth - width;
+        *y = MAIN_WindowHeight - height;
+        return;
+    }
+    top = tutTextRect.y1;
+    if (tutNextVisible)
+    {
+        top = max(top, tutNextAtom.y + tutNextAtom.height);
+    }
+    if (tutBackVisible)
+    {
+        top = max(top, tutBackAtom.y + tutBackAtom.height);
+    }
+    *x = tutTextRect.x0;
+    *y = top + TUT_ImageStripGap;
+    switch (tutManagerScreenOpen())
+    {
+        case 1:
+            if (*y < feResRepositionCentredY(480))
+            {   // the build (research, launch) manager: under the text the strip would cover
+                // the ship list and the totals; go left of the 640x480 screen instead, level
+                // with the text, if there is room in the margin
+                sdword left = feResRepositionCentredX(0) - TUT_ImageStripGap * 2 - width;
+                if (left >= 0)
+                {
+                    *x = left;
+                    *y = tutTextRect.y0;
+                }
+            }
+            break;
+        case 2:
+            if (tutTextRect.x1 + TUT_ImageStripGap * 2 + width <= MAIN_WindowWidth)
+            {   // the sensors manager: its text box sits above the middle of the map, where the
+                // fleet usually is; right of the text the strip keeps the middle clear
+                *x = tutTextRect.x1 + TUT_ImageStripGap * 2;
+                *y = tutTextRect.y0;
+            }
+            break;
+    }
+    if (*x + width > MAIN_WindowWidth)
+    {
+        *x = MAIN_WindowWidth - width;
+    }
+    if (*y + height > MAIN_WindowHeight)
+    {
+        *y = MAIN_WindowHeight - height;
+    }
+    tutImageByText = TRUE;
+}
+
+// Where pointer lines start from: the text box, or with the glyph strip under it, the box
+// around both (so a line never crosses the glyphs).
+static rectangle tutPointerSourceRect(void)
+{
+    rectangle r = tutTextRect, strip;
+    sdword x, y;
+
+    if (tutImageVisible && xrGlyphEnabled())
+    {
+        tutImageStripPlace(tutImageAtom.width, tutImageAtom.height, &x, &y);
+        if (tutImageByText && y >= tutTextRect.y1)
+        {   // under the text (beside it, in the build manager's margin, lines leave the text
+            // to the right or up and don't cross the strip)
+            strip.x0 = x;
+            strip.y0 = y;
+            strip.x1 = x + tutImageAtom.width;
+            strip.y1 = y + tutImageAtom.height;
+            r.x0 = min(r.x0, strip.x0);         // (primRectUnion2 is an intersection)
+            r.y0 = min(r.y0, strip.y0);
+            r.x1 = max(r.x1, strip.x1);
+            r.y1 = max(r.y1, strip.y1);
+        }
+    }
+    return r;
+}
+
 void tutClipSegToTextBox(sdword *x0, sdword *y0, sdword *x1, sdword *y1)
 {
 lvector ClipSeg[2];
 lvector Clipped;
+rectangle tutTextRect = tutPointerSourceRect();
 
     ClipSeg[0].x = *x0; ClipSeg[0].y = *y0;
     ClipSeg[1].x = *x1; ClipSeg[1].y = *y1;
@@ -1876,9 +1997,59 @@ static sdword tutImageCellSize(void)
 {
     return xrGlyphEnabled() ? XRG_SIZE : 64;
 }
-static sdword tutImageCellGap(void)
+
+/*-----------------------------------------------------------------------------
+    Separators between the glyphs (2026-12-11, user request): '+' where the step needs both
+    controls at once, '/' where either one does; a single glyph, or controls listed side by
+    side to try out (rotate and zoom), get none. Per TutShowImages list, as the script writes
+    it (case ignored); one character per gap of the strip as drawn, left to right. The strip
+    puts the left controller's glyphs first, so a list that has both controllers must use
+    one kind throughout (then the order doesn't matter); mixed kinds only within one
+    controller's glyphs. Lists not here: no separators.
+-----------------------------------------------------------------------------*/
+static const struct { const char *images; const char *separators; } tutXrSeparators[] =
 {
-    return xrGlyphEnabled() ? 10 : 0;
+    // both together
+    { "Tut_Key_Ctrl,Tut_Mouse_Lbandbox",    "+" },  // BandboxAttack: hold modifier trigger + drag a box
+    { "Tut_Key_Alt,Tut_Mouse_ButtonL",      "+" },  // AltFocus: hold X + click a ship
+    { "Tut_Key_Alt,Tut_Mouse_Lbandbox",     "+" },  // AltFocusBandbox: hold X + drag a box
+    // either one
+    { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox", "/" },    // MoveSelectScouts: click or drag a box
+    { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox,Tut_Mouse_ButtonM,Tut_Key_F", "/ " },  // SelectFocusPractice: (click / box) then focus
+    { "Tut_Key_M,Tut_Rightclick",           "/" },  // MoveHitM, MoveHitM2, MovePractice: stick press or the menu's Move
+    { "Tut_Rightclick,Tut_Key_Tab",         "/" },  // FormationPractice: the menu's Formation or the next-formation flick
+    { "Tut_Mouse_ButtonL,Tut_XR_ButtonB",   "/" },  // BuildManagerClose: click Close or press B
+};
+
+static void tutImageSeparatorsSet(char *szImages, long count)
+{
+    udword i;
+    long gap;
+    const char *sep = "";
+
+    for (i = 0; i < sizeof(tutXrSeparators) / sizeof(tutXrSeparators[0]); i++)
+    {
+        if (strcasecmp(tutXrSeparators[i].images, szImages) == 0)
+        {
+            sep = tutXrSeparators[i].separators;
+            break;
+        }
+    }
+    for (gap = 0; gap < count - 1 && gap < (long)sizeof(tutImageSeparators) - 1; gap++)
+    {
+        tutImageSeparators[gap] = *sep ? *sep++ : ' ';
+    }
+    tutImageSeparators[max(gap, 0)] = 0;
+}
+
+// Width of gap i of the strip (between drawn cells i and i + 1).
+static sdword tutImageGapWidth(long gap)
+{
+    if (!xrGlyphEnabled())
+    {
+        return 0;
+    }
+    return (tutImageSeparators[gap] == '+' || tutImageSeparators[gap] == '/') ? XRG_SEPARATOR_GAP : 10;
 }
 
 long tutParseImagesIntoIndices(char *szImages)
@@ -1941,7 +2112,8 @@ list is included in the header.
 */
 void tutShowImages(char *szImages)
 {
-long    ImageCount;
+long    ImageCount, i;
+sdword  x, y;
 
     if(tutImageVisible)
         tutHideImages();
@@ -1949,11 +2121,17 @@ long    ImageCount;
     tutAllocateRootRegion();
 
     ImageCount = tutParseImagesIntoIndices(szImages);
+    tutImageSeparatorsSet(szImages, xrGlyphEnabled() ? ImageCount : 0);
 
-    tutImageAtom.width = ImageCount * tutImageCellSize() + max(ImageCount - 1, 0) * tutImageCellGap();
+    tutImageAtom.width = ImageCount * tutImageCellSize();
+    for (i = 0; i < ImageCount - 1; i++)
+    {
+        tutImageAtom.width += tutImageGapWidth(i);
+    }
     tutImageAtom.height = tutImageCellSize();
-    tutImageAtom.x = MAIN_WindowWidth - tutImageAtom.width;
-    tutImageAtom.y = MAIN_WindowHeight - tutImageCellSize();
+    tutImageStripPlace(tutImageAtom.width, tutImageAtom.height, &x, &y);
+    tutImageAtom.x = (sword)x;
+    tutImageAtom.y = (sword)y;
 
     tutImageRegion = regChildAlloc(tutRootRegion, (smemsize)&tutImageAtom,
         tutImageAtom.x, tutImageAtom.y, tutImageAtom.width, tutImageAtom.height, 0, 0);
@@ -1981,13 +2159,22 @@ void tutDrawImageFunction(regionhandle reg)
 {
 rectangle   rect;
 long    i, Index;
-long    x, y;
-sdword  cell = tutImageCellSize(), pitch = tutImageCellSize() + tutImageCellGap(), glyph;
+sdword  x, y;
+sdword  cell = tutImageCellSize(), glyph;
 
 long    pass, slot = 0;
 
-    x = reg->rect.x0;
-    y = reg->rect.y0;
+    // follow the text box (its height and buttons change while the strip is up)
+    tutImageStripPlace(tutImageAtom.width, tutImageAtom.height, &x, &y);
+    if (x != reg->rect.x0 || y != reg->rect.y0)
+    {
+        tutImageAtom.x = x;
+        tutImageAtom.y = y;
+        reg->rect.x0 = x;
+        reg->rect.y0 = y;
+        reg->rect.x1 = x + tutImageAtom.width;
+        reg->rect.y1 = y + tutImageAtom.height;
+    }
 
 //  glEnable(GL_BLEND);
     // Glyphs of the left controller go left of the right controller's (script order within
@@ -2006,7 +2193,13 @@ long    pass, slot = 0;
                 {
                     continue;
                 }
-                xrGlyphDraw(glyph, x + pitch * slot, y, tutGlyphPulse(), tutTextFont);
+                if (slot > 0)
+                {
+                    xrGlyphDrawSeparator(tutImageSeparators[slot - 1], x - tutImageGapWidth(slot - 1), y,
+                                         tutImageGapWidth(slot - 1));
+                }
+                xrGlyphDraw(glyph, x, y, tutGlyphPulse(), tutTextFont);
+                x += cell + tutImageGapWidth(slot);
                 slot++;
                 continue;
             }
@@ -2015,11 +2208,12 @@ long    pass, slot = 0;
                 continue;
             }
             trRGBTextureMakeCurrent(tutTexture[Index]);
-            rect.x0 = x + (pitch * slot);
+            rect.x0 = x;
             rect.y0 = y;
-            rect.x1 = x + (pitch * slot) + cell;
+            rect.x1 = x + cell;
             rect.y1 = y + cell;
             primRectSolidTextured2(&rect);
+            x += cell + tutImageGapWidth(slot);
             slot++;
         }
     }

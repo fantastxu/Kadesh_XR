@@ -403,6 +403,7 @@ static void debugRun(const char *spec)
     {   // T-2 check: show these tutorial images now ("tut_images Tut_Key_Ctrl,Tut_Mouse_Lbandbox")
         static char images[64];
         snprintf(images, sizeof(images), "%s", spec + n + strspn(spec + n, " \t"));
+        images[strcspn(images, "#")] = 0;      // a "#n" suffix only makes the property change
         if (tutorial != TUTORIAL_ONLY || !gameIsRunning)
         {
             printf("xrcmd: tut_images: not in the tutorial\n");
@@ -420,7 +421,9 @@ static void debugRun(const char *spec)
     if (strcmp(name, "tut_goto") == 0)
     {   // tutorial test: jump the tutorial script to a state ("tut_goto LessonTitleMove"); only
         // the script moves on, the ships and screens earlier steps set up are not made
-        const char *state = spec + n + strspn(spec + n, " \t");
+        char state[64];
+        snprintf(state, sizeof(state), "%s", spec + n + strspn(spec + n, " \t"));
+        state[strcspn(state, "#")] = 0;         // a "#n" suffix only makes the property change
         if (tutorial != TUTORIAL_ONLY || !gameIsRunning || !state[0])
         {
             printf("xrcmd: tut_goto: not in the tutorial, or no state given\n");

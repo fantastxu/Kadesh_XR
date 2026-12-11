@@ -328,4 +328,52 @@ void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font)
     if (!blend) glDisable(GL_BLEND);
 }
 
+// A quad from a segment (x0,y0)-(x1,y1): half-thickness h across it, extended by e along it.
+static void sepQuad(real32 x0, real32 y0, real32 x1, real32 y1, real32 h, real32 e, color c)
+{
+    real32 dx = x1 - x0, dy = y1 - y0, len = (real32)sqrt(dx * dx + dy * dy), nx, ny;
+    triangle t;
+
+    if (len <= 0.0f) return;
+    dx /= len;
+    dy /= len;
+    nx = -dy * h;
+    ny = dx * h;
+    x0 -= dx * e; y0 -= dy * e;
+    x1 += dx * e; y1 += dy * e;
+    t.x0 = (sdword)(x0 + nx + 0.5f); t.y0 = (sdword)(y0 + ny + 0.5f);
+    t.x1 = (sdword)(x1 + nx + 0.5f); t.y1 = (sdword)(y1 + ny + 0.5f);
+    t.x2 = (sdword)(x1 - nx + 0.5f); t.y2 = (sdword)(y1 - ny + 0.5f);
+    primTriSolid2(&t, c);
+    t.x1 = t.x2; t.y1 = t.y2;
+    t.x2 = (sdword)(x0 - nx + 0.5f); t.y2 = (sdword)(y0 - ny + 0.5f);
+    primTriSolid2(&t, c);
+}
+
+void xrGlyphDrawSeparator(char kind, sdword x, sdword y, sdword width)
+{
+    // centred on the drawings (the label strip at the bottom left out), in the arrows'
+    // colours: orange with a dark edge, bold enough to read at a glance in the headset
+    const real32 cx = x + width * 0.5f, cy = y + XRG_SIZE * 0.42f, s = 16.0f, h = 5.0f, o = 2.5f;
+    const color edge = colRGB(16, 18, 24), fill = colRGB(255, 154, 31);
+    bool32 blend = glIsEnabled(GL_BLEND);
+
+    if (kind != '+' && kind != '/') return;
+    rndTextureEnable(FALSE);
+    glDisable(GL_BLEND);
+    if (kind == '+')
+    {
+        sepQuad(cx - s, cy, cx + s, cy, h + o, o, edge);
+        sepQuad(cx, cy - s, cx, cy + s, h + o, o, edge);
+        sepQuad(cx - s, cy, cx + s, cy, h, 0.0f, fill);
+        sepQuad(cx, cy - s, cx, cy + s, h, 0.0f, fill);
+    }
+    else
+    {
+        sepQuad(cx - s * 0.55f, cy + s, cx + s * 0.55f, cy - s, h + o, o, edge);
+        sepQuad(cx - s * 0.55f, cy + s, cx + s * 0.55f, cy - s, h, 0.0f, fill);
+    }
+    if (blend) glEnable(GL_BLEND);
+}
+
 #endif
