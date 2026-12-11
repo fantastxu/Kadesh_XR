@@ -26,3 +26,12 @@ effective license depends on build options and external libraries.
 Their dual MIT/public-domain notices are embedded in the source headers.
 
 - https://github.com/nothings/stb
+
+## NanoSVG
+
+`src/ThirdParty/nanosvg` contains `nanosvg.h` and `nanosvgrast.h` (SVG parser and
+rasterizer, used for the Quest build's controller glyphs), unmodified from
+commit `239e102e` of the upstream repository. zlib licence, see
+`src/ThirdParty/nanosvg/LICENSE.txt`.
+
+- https://github.com/memononen/nanosvg

@@ -527,6 +527,10 @@ const char *xrMenuTitle(void) { return menuPage == MENU_PAGE_CHEATS ? "XR SETTIN
 const char *xrMenuCloseLabel(void) { return menuPage == MENU_PAGE_CHEATS ? "BACK" : "CLOSE"; }
 const char *xrMenuHint(void)
 {
+    // B is the pointer hand's second face button: Y in left-handed mode
+    if (xrLeftHanded())
+        return menuPage == MENU_PAGE_CHEATS ? "Trigger: choose.  Y: back.  Hold MENU: close.  Game is paused while open."
+                                            : "Trigger: choose.  Y or hold MENU: close.  Game is paused while open.";
     return menuPage == MENU_PAGE_CHEATS ? "Trigger: choose.  B: back.  Hold MENU: close.  Game is paused while open."
                                         : "Trigger: choose.  B or hold MENU: close.  Game is paused while open.";
 }

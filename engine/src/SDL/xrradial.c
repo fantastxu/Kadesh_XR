@@ -632,6 +632,7 @@ static void drawCentre(void)
         title = focusMode ? "FOCUS" : last.ctrl ? "ASSIGN" : last.shift ? "ADD" : "SELECT";
         hint = focusMode ? "PRESS: SELECT" : "PRESS: FOCUS";
     }
+    else if (xrLeftHanded()) hint = ring == RING_MAIN ? "Y: CLOSE" : "Y: BACK";   // the pointer hand's back button
     else hint = ring == RING_MAIN ? "B: CLOSE" : "B: BACK";
     if (ring != RING_MAIN && ring != RING_GROUPS)
     {

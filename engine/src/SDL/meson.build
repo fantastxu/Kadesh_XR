@@ -23,6 +23,7 @@ src_sdl = files(
     'texreg.c',
     'utility.c',
     'xrcmd.c',
+    'xrglyph.c',
 )
 
 if host_machine.system() == 'android'
@@ -41,7 +42,7 @@ lib_sdl = static_library(
     src_sdl,
     c_args: c_args + [f'-DHOMEWORLD_BUILD_VERSION="@build_version@"'],
     dependencies: base_deps,
-    include_directories: ['../Game', '../Ships', '../ThirdParty/CRC', '../ThirdParty/stb'],
+    include_directories: ['../Game', '../Ships', '../ThirdParty/CRC', '../ThirdParty/stb', '../ThirdParty/nanosvg'],
 )
 
 inc_src_sdl = include_directories('.')

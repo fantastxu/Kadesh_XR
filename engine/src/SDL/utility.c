@@ -4266,6 +4266,11 @@ DONE_INTROS:
     {
         utySinglePlayerGameStart("", NULL);
     }
+    else if (getenv("HW_AUTOSTART") != NULL && strcmp(getenv("HW_AUTOSTART"), "tutorial") == 0)
+    {   // HW_AUTOSTART=tutorial: start the training mission, as its menu button does (tutTutorial1)
+        tutorial = 1;
+        utySinglePlayerGameStart("", NULL);
+    }
 
     return(NULL);                                           //success, return no error
 }

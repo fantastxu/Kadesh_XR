@@ -7,6 +7,8 @@
 
 #include <math.h>
 
+#include <SDL2/SDL.h>
+
 #include "AIPlayer.h"
 #include "CameraCommand.h"
 #include "Collision.h"
@@ -37,6 +39,7 @@
 #include "UIControls.h"
 #include "utility.h"
 #include "xr.h"
+#include "xrglyph.h"
 
 #ifdef _WIN32
     #include <windows.h>
@@ -707,6 +710,20 @@ void tutSetPointerTargetXYRight(char *name, sdword x, sdword y)
 //sets the tutorial pointer relative to the bottom right corner of the screen
 void tutSetPointerTargetXYBottomRight(char *name, sdword x, sdword y)
 {
+    if (xrGlyphEnabled() && y >= 480 - 64)
+    {   // T-2: the script points at the top-left corner of the 64 px image strip; the
+        // controller glyphs are 128 px and duplicates are drawn once, so point at the strip
+        // as it is now drawn (shown just before), else at the same corner scaled up
+        if (tutImageVisible)
+        {
+            tutSetPointerTargetXY(name, tutImageAtom.x, tutImageAtom.y);
+        }
+        else
+        {
+            tutSetPointerTargetXY(name, MAIN_WindowWidth - (640 - x) * 2, MAIN_WindowHeight - (480 - y) * 2);
+        }
+        return;
+    }
     tutSetPointerTargetXY(name, MAIN_WindowWidth+x-640, MAIN_WindowHeight+y-480);
 }
 
@@ -1774,6 +1791,70 @@ long    i;
     return -1;
 }
 
+/*-----------------------------------------------------------------------------
+    T-2 (Docs/controller-ui-plan.md 4.4): in the XR build the mouse and keyboard
+    images are replaced by controller glyphs (xrglyph.c), the same for every
+    language. Glyphs are drawn by role: "pointer" is the right controller and
+    "modifier" the left one unless left-handed. Images not listed here (Next,
+    Previous, Restart: language-dependent "NEXT" text) keep the original.
+-----------------------------------------------------------------------------*/
+static const struct { const char *image; XrGlyph glyph; } tutXrGlyphMap[] =
+{
+    { "Tut_Mouse_ButtonR_MoveLRUD", XRG_ROTATE },     // pointer stick: rotate the camera
+    { "Tut_Mouse_ButtonR_MoveLR",   XRG_ROTATE_LR },
+    { "Tut_Mouse_ButtonR_MoveU",    XRG_ROTATE_U },
+    { "Tut_Mouse_ButtonR_MoveD",    XRG_ROTATE_D },
+    { "Tut_Mouse_ButtonLR_MoveUD",  XRG_ZOOM },       // modifier stick up/down: zoom
+    { "Tut_Mouse_Middle_RollUD",    XRG_ZOOM },
+    { "Tut_Mouse_ButtonLR_MoveU",   XRG_ZOOM_IN },
+    { "Tut_Mouse_Middle_RollU",     XRG_ZOOM_IN },
+    { "Tut_Mouse_ButtonLR_MoveD",   XRG_ZOOM_OUT },
+    { "Tut_Mouse_Middle_RollD",     XRG_ZOOM_OUT },
+    { "Tut_Mouse_ButtonL",          XRG_CLICK },      // pointer trigger
+    { "Tut_Mouse_ButtonR",          XRG_CLICK },      // only in MoveUpRelease: "pull the trigger to move"
+    { "Tut_Mouse_Lbandbox",         XRG_BAND },
+    { "Tut_Mouse_ButtonL_MoveLRUD", XRG_BAND },       // left-drag (not used by the script)
+    { "Tut_Mouse_ButtonM",          XRG_FOCUS },      // pointer A (left-handed: X)
+    { "Tut_Key_F",                  XRG_FOCUS },
+    { "Tut_Rightclick",             XRG_GRIP },       // pointer grip: context menu
+    { "Tut_Key_M",                  XRG_MOVE },       // pointer stick press
+    { "Tut_Key_Shift",              XRG_SHIFT },      // modifier grip
+    { "Tut_Key_Ctrl",               XRG_CTRL },       // modifier trigger
+    { "Tut_Key_Alt",                XRG_ALT },        // modifier X (left-handed: A)
+    { "Tut_Key_Space",              XRG_SENSORS },    // modifier stick, short press
+    { "Tut_Key_Tab",                XRG_NEXT_FORMATION }, // modifier stick pushed right and held
+};
+
+// The glyph that replaces image tutImageList[index], or -1 (no glyphs, or kept as it is).
+static sdword tutImageGlyph(long index)
+{
+    udword i;
+
+    if (index < 0 || index >= TUT_NUM_IMAGES || !xrGlyphEnabled())
+    {
+        return -1;
+    }
+    for (i = 0; i < sizeof(tutXrGlyphMap) / sizeof(tutXrGlyphMap[0]); i++)
+    {
+        if (strcasecmp(tutXrGlyphMap[i].image, tutImageList[index]) == 0)
+        {
+            return tutXrGlyphMap[i].glyph;
+        }
+    }
+    return -1;
+}
+
+// Size of one image cell: the glyphs are twice the original 64 px images. Glyphs are set
+// apart a little, so their labels don't run together.
+static sdword tutImageCellSize(void)
+{
+    return xrGlyphEnabled() ? XRG_SIZE : 64;
+}
+static sdword tutImageCellGap(void)
+{
+    return xrGlyphEnabled() ? 10 : 0;
+}
+
 long tutParseImagesIntoIndices(char *szImages)
 {
 char    szToken[256];
@@ -1784,6 +1865,34 @@ long    StrIndex, Count, TokenIndex;
     while(StrIndex)
     {
         TokenIndex = tutFindTokenIndex(tutImageList, szToken);
+
+        if (xrGlyphEnabled())
+        {
+            long i;
+
+            if (TokenIndex == -1 && strcasecmp(szToken, "Tut_MouseButtonM") == 0)
+            {   // a typo in Tutorial1.kas (lesson 3); it used to end the list there
+                TokenIndex = tutFindTokenIndex(tutImageList, "Tut_Mouse_ButtonM");
+            }
+            if (TokenIndex == -1)
+            {   // skip unknown names instead of ending the list
+                StrIndex = GetNextCommaDelimitedToken(NULL, szToken, StrIndex);
+                continue;
+            }
+            for (i = 0; i < Count; i++)
+            {   // two images for the same control (button M and key F): draw one glyph
+                if (tutImageGlyph(szImageIndexList[i]) >= 0 &&
+                    tutImageGlyph(szImageIndexList[i]) == tutImageGlyph(TokenIndex))
+                {
+                    break;
+                }
+            }
+            if (i < Count)
+            {
+                StrIndex = GetNextCommaDelimitedToken(NULL, szToken, StrIndex);
+                continue;
+            }
+        }
 
         if(TokenIndex != -1)
             szImageIndexList[Count] = TokenIndex;
@@ -1815,10 +1924,10 @@ long    ImageCount;
 
     ImageCount = tutParseImagesIntoIndices(szImages);
 
-    tutImageAtom.x = MAIN_WindowWidth - ImageCount * 64;
-    tutImageAtom.y = MAIN_WindowHeight - 64;
-    tutImageAtom.width = ImageCount * 64;
-    tutImageAtom.height = 64;
+    tutImageAtom.width = ImageCount * tutImageCellSize() + max(ImageCount - 1, 0) * tutImageCellGap();
+    tutImageAtom.height = tutImageCellSize();
+    tutImageAtom.x = MAIN_WindowWidth - tutImageAtom.width;
+    tutImageAtom.y = MAIN_WindowHeight - tutImageCellSize();
 
     tutImageRegion = regChildAlloc(tutRootRegion, (smemsize)&tutImageAtom,
         tutImageAtom.x, tutImageAtom.y, tutImageAtom.width, tutImageAtom.height, 0, 0);
@@ -1832,11 +1941,22 @@ long    ImageCount;
     regDrawFunctionSet(tutImageRegion, tutDrawImageFunction);
 }
 
+// The glyphs' highlight: a triangle wave over the range of the pointers' tutPulse (about the
+// same rate), from the clock, since tutPulse only moves while a pointer is drawn.
+static sdword tutGlyphPulse(void)
+{
+    const udword period = 1100;                 // ms
+    udword t = SDL_GetTicks() % period;
+    real32 f = t < period / 2 ? (real32)t / (period / 2) : (real32)(period - t) / (period / 2);
+    return (sdword)(f * 255.0f);
+}
+
 void tutDrawImageFunction(regionhandle reg)
 {
 rectangle   rect;
 long    i, Index;
 long    x, y;
+sdword  cell = tutImageCellSize(), pitch = tutImageCellSize() + tutImageCellGap(), glyph;
 
     x = reg->rect.x0;
     y = reg->rect.y0;
@@ -1848,11 +1968,18 @@ long    x, y;
     {
         Index = szImageIndexList[i];
 
+        glyph = tutImageGlyph(Index);
+        if (glyph >= 0)
+        {
+            xrGlyphDraw(glyph, x + pitch * i, y, tutGlyphPulse(), tutTextFont);
+            i++;
+            continue;
+        }
         trRGBTextureMakeCurrent(tutTexture[Index]);
-        rect.x0 = x + (64 * i);
+        rect.x0 = x + (pitch * i);
         rect.y0 = y;
-        rect.x1 = x + (64 * i) + 64;
-        rect.y1 = y + 64;
+        rect.x1 = x + (pitch * i) + cell;
+        rect.y1 = y + cell;
         primRectSolidTextured2(&rect);
 
         i++;
@@ -1917,8 +2044,17 @@ void tutInitialize(void)
 
     i = 0;
 
+    if (xrGlyphEnabled())
+    {
+        xrGlyphsLoad();
+    }
     while( tutImageList[i][0] )
     {
+        if (tutImageGlyph(i) >= 0)
+        {   // replaced by a controller glyph: not loaded
+            i++;
+            continue;
+        }
         if (tutTexture[i] == TR_InvalidInternalHandle)
         {
             dbgAssertOrIgnore(tutImage[i] == NULL);
@@ -1960,8 +2096,8 @@ void tutInitialize(void)
 
             dbgAssertOrIgnore(tutImage[i] != NULL);
             tutTexture[i] = trRGBTextureCreate((color *)tutImage[i]->data, tutImage[i]->width, tutImage[i]->height, TRUE);
-            i++;
         }
+        i++;    // was inside the if: an image already loaded looped here for ever
     }
 }
 
@@ -1997,6 +2133,7 @@ long    i;
         }
         i++;
     }
+    xrGlyphsUnload();
     tutEnableEverything();
 }
 

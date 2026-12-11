@@ -30,6 +30,8 @@
 #include "ObjTypes.h"
 #include "Select.h"
 #include "Universe.h"
+#include "Tutor.h"
+#include "render.h"
 
 extern bool32 mrDrawTactical;           // mainrgn.c
 extern char SinglePlayerSavedGamesPath[];   // GamePick.c
@@ -395,6 +397,24 @@ static void debugRun(const char *spec)
     memcpy(name, spec, n);
     name[n] = 0;
     if (strcmp(name, "wait") == 0) return;
+    if (strcmp(name, "tut_images") == 0)
+    {   // T-2 check: show these tutorial images now ("tut_images Tut_Key_Ctrl,Tut_Mouse_Lbandbox")
+        static char images[64];
+        snprintf(images, sizeof(images), "%s", spec + n + strspn(spec + n, " \t"));
+        if (tutorial != TUTORIAL_ONLY || !gameIsRunning)
+        {
+            printf("xrcmd: tut_images: not in the tutorial\n");
+            return;
+        }
+        printf("xrcmd: tut_images '%s'\n", images);
+        tutShowImages(images);
+        return;
+    }
+    if (strcmp(name, "screenshot") == 0)
+    {   // the game's own screenshot (ScreenShots/ in the data directory), at the end of the frame
+        rndTakeScreenshot = TRUE;
+        return;
+    }
     if (strcmp(name, "state") == 0)
     {   // what the commands changed, for tests
         char groups[128] = "";
