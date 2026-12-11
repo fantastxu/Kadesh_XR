@@ -13,6 +13,12 @@ int xrIsActive(void);           // xrStartup succeeded (XR drives the cursor)
 enum { XR_HAND_POINTER = -1, XR_HAND_MODIFIER = -2 };
 void xrHaptic(int hand, int durationMs, float amplitude);
 
+// Radial menu (xrradial.c), at the end of the stereo UI pass: xrRadialBegin() copies the pass to
+// the HUD now and clears the window's top-left XRR_SIZE square; if it returns 1, draw the menu
+// (xrRadialDraw) and call xrRadialEnd(), which copies the square to the menu's quad layer.
+int xrRadialBegin(void);
+void xrRadialEnd(void);
+
 // Frame protocol, driven by rndRenderTask (render.c):
 //   n = xrFrameBegin()            wait for / begin the XR frame, update input; n = passes to draw
 //   for each pass < n-1:          draw, then xrPassEnd(pass) copies the window framebuffer

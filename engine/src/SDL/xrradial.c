@@ -14,7 +14,12 @@
 
 #include "xrradial.h"
 
+#include "Color.h"
 #include "FEFlow.h"
+#include "font.h"
+#include "glinc.h"
+#include "prim2d.h"
+#include "render.h"
 #include "Globals.h"
 #include "mainrgn.h"
 #include "mainswitches.h"
@@ -441,8 +446,232 @@ static int hoverOf(const XrRadialInput *in)
     return sectorOf(dx, dy, rings[ring].sectors, -1);
 }
 
+#define COL_DISC        colRGBA(10, 12, 20, 255)
+#define COL_CENTRE      colRGB(16, 20, 30)
+#define COL_BORDER      colRGB(255, 170, 0)
+#define COL_SEPARATOR   colRGB(110, 75, 0)
+#define COL_HIGHLIGHT   colRGB(40, 80, 170)     // the stick's sector
+#define COL_HOVER       colRGB(28, 55, 110)     // the pointer ray's sector
+#define COL_CURRENT     colRGB(70, 48, 8)       // current formation / tactics, overlay on, group in use
+#define COL_ARMED       colRGB(120, 30, 20)     // quick load waiting for its confirmation
+#define COL_TEXT        colRGB(255, 255, 255)
+#define COL_TEXT_ON     colRGB(255, 200, 60)
+#define COL_TEXT_OFF    colRGB(105, 105, 105)
+#define COL_SUB         colRGB(150, 170, 200)
+#define COL_TITLE       colRGB(255, 200, 60)
+#define COL_HINT        colRGB(140, 140, 140)
+
+extern fonthandle ghDefaultFont;
+
+static void polar(float r, float a, float *x, float *y)
+{
+    *x = XRR_SIZE * 0.5f + r * sinf(a);
+    *y = XRR_SIZE * 0.5f - r * cosf(a);
+}
+
+// Ring segment between radii r0, r1 and angles a0, a1 (clockwise from up), opaque.
+static void wedge(float r0, float r1, float a0, float a1, color c)
+{
+    int steps = (int)ceilf((a1 - a0) / ((float)M_PI / 24.0f));
+    if (steps < 1) steps = 1;
+    for (int k = 0; k < steps; k++)
+    {
+        float b0 = a0 + (a1 - a0) * k / steps, b1 = a0 + (a1 - a0) * (k + 1) / steps;
+        float x[4], y[4];
+        triangle t;
+        polar(r0, b0, &x[0], &y[0]);
+        polar(r1, b0, &x[1], &y[1]);
+        polar(r1, b1, &x[2], &y[2]);
+        polar(r0, b1, &x[3], &y[3]);
+        t.x0 = (sdword)x[0]; t.y0 = (sdword)y[0];
+        t.x1 = (sdword)x[1]; t.y1 = (sdword)y[1];
+        t.x2 = (sdword)x[2]; t.y2 = (sdword)y[2];
+        primTriSolid2(&t, c);
+        t.x1 = (sdword)x[2]; t.y1 = (sdword)y[2];
+        t.x2 = (sdword)x[3]; t.y2 = (sdword)y[3];
+        primTriSolid2(&t, c);
+    }
+}
+
+static void circleOutline(float r, sdword thickness, color c)
+{
+    const int n = 72;
+    float x0, y0, x1, y1;
+    polar(r, 0.0f, &x0, &y0);
+    for (int i = 1; i <= n; i++)
+    {
+        polar(r, 2.0f * (float)M_PI * i / n, &x1, &y1);
+        primLineThick2((sdword)x0, (sdword)y0, (sdword)x1, (sdword)y1, thickness, c);
+        x0 = x1;
+        y0 = y1;
+    }
+}
+
+// Text centred on (x, y); split at a space onto two lines when wider than maxWidth.
+// Returns the lines' total height.
+static sdword printCentred(float x, float y, color c, const char *text, sdword maxWidth)
+{
+    char buf[64];
+    sdword h = fontHeight(" ");
+    snprintf(buf, sizeof(buf), "%s", text);
+    char *space = strchr(buf, ' ');
+    if (space != NULL && fontWidth(buf) > maxWidth)
+    {   // two lines, at the space nearest the middle
+        char *best = space;
+        size_t len = strlen(buf);
+        for (char *s = space; s != NULL; s = strchr(s + 1, ' '))
+        {
+            if (labs((long)(s - buf) - (long)len / 2) < labs((long)(best - buf) - (long)len / 2)) best = s;
+        }
+        *best = 0;
+        fontPrint((sdword)x - fontWidth(buf) / 2, (sdword)y - h, c, buf);
+        fontPrint((sdword)x - fontWidth(best + 1) / 2, (sdword)y, c, best + 1);
+        return h * 2;
+    }
+    fontPrint((sdword)x - fontWidth(buf) / 2, (sdword)y - h / 2, c, buf);
+    return h;
+}
+
+// An item's state line under its label (NULL: none), and whether it is "on".
+static const char *itemState(const RingItem *it, int *on, char *buf, size_t size)
+{
+    *on = 0;
+    if (it->type == IT_RING)
+    {
+        int first = -1, lastCmd = -1;
+        if (it->target == RING_FORMATIONS) { first = XRCMD_FORMATION_DELTA; lastCmd = XRCMD_FORMATION_PICKET; }
+        if (it->target == RING_TACTICS) { first = XRCMD_TACTICS_EVASIVE; lastCmd = XRCMD_TACTICS_AGGRESSIVE; }
+        for (int c = first; c >= 0 && c <= lastCmd; c++)
+        {
+            if (xrcmdState((XrCmd)c)) return xrcmdLabel((XrCmd)c);
+        }
+        return NULL;
+    }
+    if (it->type != IT_CMD) return NULL;
+    XrCmd cmd = (XrCmd)it->target;
+    if (isGroupCmd(cmd))
+    {
+        int n = xrcmdState(cmd);
+        if (n <= 0) return NULL;
+        *on = 1;
+        snprintf(buf, size, "x%d", n);
+        return buf;
+    }
+    if (cmd == XRCMD_TACTICAL_OVERLAY)
+    {
+        *on = xrcmdState(cmd);
+        return *on ? "ON" : "OFF";
+    }
+    if (cmd == XRCMD_QUICK_LOAD && confirmLoad) return "AGAIN TO LOAD";
+    if ((cmd >= XRCMD_FORMATION_DELTA && cmd <= XRCMD_FORMATION_PICKET) ||
+        (cmd >= XRCMD_TACTICS_EVASIVE && cmd <= XRCMD_TACTICS_AGGRESSIVE))
+    {
+        *on = xrcmdState(cmd);
+        return *on ? "CURRENT" : NULL;
+    }
+    return NULL;
+}
+
+// The centre: where we are, and what a pick does now.
+static void drawCentre(void)
+{
+    const float c = XRR_SIZE * 0.5f;
+    sdword h = fontHeight(" ");
+    const char *title = rings[ring].title, *hint;
+    if (ring == RING_GROUPS)
+    {
+        title = focusMode ? "FOCUS" : last.ctrl ? "ASSIGN" : last.shift ? "ADD" : "SELECT";
+        hint = focusMode ? "PRESS: SELECT" : "PRESS: FOCUS";
+    }
+    else hint = ring == RING_MAIN ? "B: CLOSE" : "B: BACK";
+    if (ring != RING_MAIN && ring != RING_GROUPS)
+    {
+        printCentred(c, c - h, COL_HINT, "MENU >", 1000);
+    }
+    else if (ring == RING_GROUPS)
+    {
+        printCentred(c, c - h, COL_HINT, "GROUPS", 1000);
+    }
+    printCentred(c, c, COL_TITLE, title, 1000);
+    printCentred(c, c + h + 2, COL_HINT, hint, 1000);
+}
+
 void xrRadialDraw(void)
 {
+    const Ring *rg = &rings[ring];
+    const int n = rg->sectors;
+    const float w = 2.0f * (float)M_PI / (float)n, gap = 0.012f;
+    const float labelR = (XRR_INNER + XRR_OUTER) * 0.5f + 4.0f;
+    const sdword maxWidth = (sdword)(2.0f * labelR * sinf(w * 0.5f)) - 6;
+    fonthandle oldFont = fontMakeCurrent(ghDefaultFont);
+    bool32 cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
+    char buf[32];
+
+    glDisable(GL_CULL_FACE);
+    rndTextureEnable(FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    primCircleSolid2(XRR_SIZE / 2, XRR_SIZE / 2, XRR_OUTER, 72, COL_DISC);
+
+    for (int i = 0; i < n; i++)
+    {   // sector backgrounds
+        const RingItem *it = &rg->items[i];
+        float a0 = i * w - w * 0.5f + gap, a1 = i * w + w * 0.5f - gap;
+        int on = 0;
+        if (it->type == IT_EMPTY) continue;
+        (void)itemState(it, &on, buf, sizeof(buf));
+        if (i == highlight) wedge(XRR_INNER + 4, XRR_OUTER - 3, a0, a1, COL_HIGHLIGHT);
+        else if (i == hover) wedge(XRR_INNER + 4, XRR_OUTER - 3, a0, a1, COL_HOVER);
+        else if (it->type == IT_CMD && it->target == XRCMD_QUICK_LOAD && confirmLoad)
+            wedge(XRR_INNER + 4, XRR_OUTER - 3, a0, a1, COL_ARMED);
+        else if (on) wedge(XRR_INNER + 4, XRR_OUTER - 3, a0, a1, COL_CURRENT);
+    }
+    for (int i = 0; i < n; i++)
+    {   // separators
+        float x0, y0, x1, y1, a = i * w - w * 0.5f;
+        polar(XRR_INNER, a, &x0, &y0);
+        polar(XRR_OUTER, a, &x1, &y1);
+        primLine2((sdword)x0, (sdword)y0, (sdword)x1, (sdword)y1, COL_SEPARATOR);
+    }
+    primCircleSolid2(XRR_SIZE / 2, XRR_SIZE / 2, XRR_INNER, 48, hover == XRR_CENTRE ? COL_HOVER : COL_CENTRE);
+    circleOutline(XRR_INNER, 1, COL_SEPARATOR);
+    circleOutline(XRR_OUTER, 2, COL_BORDER);
+
+    for (int i = 0; i < n; i++)
+    {   // labels
+        const RingItem *it = &rg->items[i];
+        float x, y;
+        int on = 0;
+        if (it->type == IT_EMPTY) continue;
+        const char *st = itemState(it, &on, buf, sizeof(buf));
+        int avail = it->type == IT_RING || xrcmdAvailable((XrCmd)it->target, itemMods(it));
+        color c = !avail ? COL_TEXT_OFF : on ? COL_TEXT_ON : COL_TEXT;
+        char label[48];
+        snprintf(label, sizeof(label), "%s%s", it->label, it->type == IT_RING ? " >" : "");
+        polar(labelR, i * w, &x, &y);
+        if (st != NULL)
+        {
+            sdword h = fontHeight(" ");
+            sdword lines = fontWidth(label) > maxWidth && strchr(label, ' ') ? 2 : 1;
+            float top = y - (lines + 1) * h * 0.5f;
+            printCentred(x, top + (lines == 2 ? h : h * 0.5f), c, label, maxWidth);
+            printCentred(x, top + lines * h + h * 0.5f + 1, avail ? COL_SUB : COL_TEXT_OFF, st, 1000);
+        }
+        else
+        {
+            printCentred(x, y, c, label, maxWidth);
+        }
+    }
+    drawCentre();
+
+    if (last.rayOnMenu)
+    {   // the pointer's spot
+        primCircleSolid2((sdword)last.rayX, (sdword)last.rayY, 5, 12, COL_TEXT);
+    }
+
+    if (cull) glEnable(GL_CULL_FACE);
+    if (!blend) glDisable(GL_BLEND);
+    fontMakeCurrent(oldFont);
 }
 
 #endif

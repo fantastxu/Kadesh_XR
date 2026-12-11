@@ -92,6 +92,7 @@
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #include "xrmenu.h"
+#include "xrradial.h"
 #include "xrcheats.h"
 #endif
 
@@ -5798,6 +5799,16 @@ DEFINE_TASK(rndRenderTask)
             {
                 rndXrPickCompute(mrCamera);
             }
+        }
+        if (rndUiLayerPass && xrRadialBegin())
+        {   // the radial menu, over the UI layer's pixels after they went to the HUD
+            sdword wasPrimMode = primModeEnabled;
+            primModeSet2();
+            rlPartDeferPass(TRUE);
+            xrRadialDraw();
+            rlPartDeferPass(FALSE);
+            if (!wasPrimMode) primModeClear2();
+            xrRadialEnd();
         }
 #endif
 #if 0

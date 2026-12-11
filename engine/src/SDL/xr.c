@@ -278,6 +278,17 @@ static int captionPlaced, captionFollowing;
 static float captionYaw, captionPitch;  // the stack's direction from the head (radians)
 static Uint32 captionTicks;
 
+// Radial menu (R-4, xrradial.c): drawn after the UI pass was copied to the HUD, into the
+// window's top-left XRR_SIZE square, copied to its own swapchain and shown as a quad above the
+// modifier hand, facing the head. The pointer ray picks on it too.
+#define RADIAL_SIZE_M   0.20f       // the quad's width and height
+#define RADIAL_ABOVE_M  0.11f       // its centre above the modifier hand's aim pose
+static PassTarget radialTarget;
+static int radialDrawn;             // this frame's image is in radialTarget
+static int radialPlaced;            // radialCentre etc. are valid
+static XrVector3f radialCentre, radialRight, radialUp, radialNormal;   // LOCAL space
+static XrQuaternionf radialOrientation;
+
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
 int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
 
@@ -900,6 +911,7 @@ static int createSwapchain(void)
         if (!createPassTarget(&passTargets[i], scWidth, scHeight)) return 0;
     }
     if (!createPassTarget(&panelTarget, scWidth, scHeight)) return 0;
+    if (!createPassTarget(&radialTarget, XRR_SIZE, XRR_SIZE)) return 0;
     return createEyeSwapchains();
 }
 
@@ -1867,6 +1879,75 @@ static void updateMenuInput(const HandInput *p)
     menuBackDown = p->secondary;
 }
 
+// The radial menu's quad: above the modifier hand, facing the head (no roll).
+static void placeRadial(XrTime time)
+{
+    XrPosef hand;
+    radialPlaced = 0;
+    if (!eyeViewsValid || !locateAim(modifierHand, time, &hand)) return;
+    XrVector3f head = v3((eyeViews[0].pose.position.x + eyeViews[1].pose.position.x) * 0.5f,
+                         (eyeViews[0].pose.position.y + eyeViews[1].pose.position.y) * 0.5f,
+                         (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
+    radialCentre = v3(hand.position.x, hand.position.y + RADIAL_ABOVE_M, hand.position.z);
+    radialNormal = v3normalize(v3sub(head, radialCentre));
+    radialRight = v3cross(v3(0.0f, 1.0f, 0.0f), radialNormal);
+    if (v3dot(radialRight, radialRight) < 1e-6f) return;     // straight above or below the head
+    radialRight = v3normalize(radialRight);
+    radialUp = v3cross(radialNormal, radialRight);
+    radialOrientation = quatFromBasis(radialRight, radialUp, radialNormal);
+    radialPlaced = 1;
+}
+
+int xrRadialBegin(void)
+{
+    if (!inFrame || !frameState.shouldRender || !stereoFrame || !eyeSceneDrawn || !radialPlaced ||
+        !xrRadialIsOpen()) return 0;
+    xrPassEnd(passCount - 1);           // the HUD (and panels) first: the menu goes over its pixels
+    GLfloat clear[4];
+    GLboolean mask[4];
+    GLboolean scissor = raw_glIsEnabled(GL_SCISSOR_TEST);
+    raw_glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    raw_glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    raw_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    raw_glEnable(GL_SCISSOR_TEST);
+    raw_glScissor(0, scHeight - XRR_SIZE, XRR_SIZE, XRR_SIZE);
+    raw_glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    raw_glClear(GL_COLOR_BUFFER_BIT);
+    raw_glClearColor(clear[0], clear[1], clear[2], clear[3]);
+    raw_glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if (!scissor) raw_glDisable(GL_SCISSOR_TEST);
+    return 1;
+}
+
+void xrRadialEnd(void)
+{
+    uint32_t index = 0;
+    XrSwapchainImageAcquireInfo ai = {XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (!XR_CHECK(pxrAcquireSwapchainImage(radialTarget.handle, &ai, &index))) return;
+    XrSwapchainImageWaitInfo wi = {XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    if (XR_CHECK(pxrWaitSwapchainImage(radialTarget.handle, &wi)))
+    {
+        GLint oldRead = 0, oldDraw = 0;
+        GLboolean scissor = raw_glIsEnabled(GL_SCISSOR_TEST);
+        raw_glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldRead);
+        raw_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
+        if (scissor) raw_glDisable(GL_SCISSOR_TEST);
+        if (scIsSrgb) raw_glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+        raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldDraw);
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, radialTarget.framebuffers[index]);
+        raw_glBlitFramebuffer(0, scHeight - XRR_SIZE, XRR_SIZE, scHeight, 0, 0, XRR_SIZE, XRR_SIZE,
+                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if (scIsSrgb) raw_glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+        if (scissor) raw_glEnable(GL_SCISSOR_TEST);
+        raw_glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
+        raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
+        radialDrawn = 1;
+    }
+    XrSwapchainImageReleaseInfo ri = {XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    XR_CHECK(pxrReleaseSwapchainImage(radialTarget.handle, &ri));
+}
+
 static void updateInput(XrTime time, XrDuration period)
 {
     if (sessionState != XR_SESSION_STATE_FOCUSED)
@@ -1958,6 +2039,24 @@ static void updateInput(XrTime time, XrDuration period)
     modifierTrigger = analogPressed(m.trigger, modifierTrigger);
     XrRadialInput ri;
     memset(&ri, 0, sizeof(ri));
+    placeRadial(time);
+    if (radialPlaced && aimValid && xrRadialIsOpen())
+    {   // the pointer ray on the menu's quad, in menu pixels
+        XrQuaternionf q = aimPose.orientation;
+        XrVector3f o = aimPose.position;
+        XrVector3f d = v3(-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
+                          -(1.0f - 2.0f * (q.x * q.x + q.y * q.y)));
+        float dn = v3dot(d, radialNormal);
+        if (dn < -1e-4f)
+        {
+            float t = v3dot(v3sub(radialCentre, o), radialNormal) / dn;
+            XrVector3f rel = v3sub(v3scaleAdd(o, d, t), radialCentre);
+            float ppm = XRR_SIZE / RADIAL_SIZE_M;
+            ri.rayX = XRR_SIZE * 0.5f + v3dot(rel, radialRight) * ppm;
+            ri.rayY = XRR_SIZE * 0.5f - v3dot(rel, radialUp) * ppm;
+            ri.rayOnMenu = t > 0.0f && ri.rayX >= 0.0f && ri.rayX < XRR_SIZE && ri.rayY >= 0.0f && ri.rayY < XRR_SIZE;
+        }
+    }
     ri.canOpen = hudShown && !panelActive && xrRadialGameReady();
     ri.stickClick = m.stickClick;
     ri.stickX = m.stick.x;
@@ -2544,6 +2643,7 @@ int xrFrameBegin(void)
     }
     stereoFrame = 0;    // (after the perf log, which reports the previous frame's)
     eyeSceneDrawn = 0;
+    radialDrawn = 0;
     if (!sessionRunning)
     {
         SDL_Delay(10);          // headset off / not ready: don't spin
@@ -2573,6 +2673,7 @@ int xrFrameBegin(void)
 void xrPassEnd(int pass)
 {
     if (!inFrame || !frameState.shouldRender || pass < 0 || pass >= passCount) return;
+    if (passesDone & (1u << pass)) return;     // (the last pass, copied early for the radial menu)
     if (pass == passCount - 1)
     {
         updatePanel();
@@ -2600,8 +2701,8 @@ static void endFrame(void)
     XrCompositionLayerSettingsFB quadSettings = {XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
     quadSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB |
                               XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB;
-    const XrCompositionLayerBaseHeader *layers[2 + XR_MAX_PASSES + CAPTION_MAX];
-    XrCompositionLayerQuad panelQuad;
+    const XrCompositionLayerBaseHeader *layers[3 + XR_MAX_PASSES + CAPTION_MAX];
+    XrCompositionLayerQuad panelQuad, radialQuad;
     XrCompositionLayerQuad captionQuads[CAPTION_MAX];
     uint32_t layerCount = 0;
 
@@ -2742,6 +2843,26 @@ static void endFrame(void)
         panelQuad.size.width = (panelRect[2] - panelRect[0]) * panelMetresPerPixel;
         panelQuad.size.height = (panelRect[3] - panelRect[1]) * panelMetresPerPixel;
         layers[layerCount++] = (const XrCompositionLayerBaseHeader *)&panelQuad;
+    }
+
+    // Above everything: the radial menu, at the modifier hand.
+    if (haveEyes && radialDrawn && radialPlaced)
+    {
+        memset(&radialQuad, 0, sizeof(radialQuad));
+        radialQuad.type = XR_TYPE_COMPOSITION_LAYER_QUAD;
+        radialQuad.space = localSpace;
+        radialQuad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        if (haveLayerSettings) radialQuad.next = &quadSettings;
+        // (the render layer's 2D blends premultiplied: no UNPREMULTIPLIED flag)
+        radialQuad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        radialQuad.subImage.swapchain = radialTarget.handle;
+        radialQuad.subImage.imageRect.extent.width = XRR_SIZE;
+        radialQuad.subImage.imageRect.extent.height = XRR_SIZE;
+        radialQuad.pose.orientation = radialOrientation;
+        radialQuad.pose.position = radialCentre;
+        radialQuad.size.width = RADIAL_SIZE_M;
+        radialQuad.size.height = RADIAL_SIZE_M;
+        layers[layerCount++] = (const XrCompositionLayerBaseHeader *)&radialQuad;
     }
 
     XrFrameEndInfo fei = {XR_TYPE_FRAME_END_INFO};
