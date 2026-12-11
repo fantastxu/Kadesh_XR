@@ -5114,6 +5114,10 @@ FSM Tutorial10
 //            TutSetPointerTargetFERegion("ThePointer", "SM_Dispatch");
 //            TutSetPointerTargetXYTaskbar("XYPointer", 480, 450);
 //            TutShowImages("Tut_Key_M");
+#ifdef HW_ENABLE_XR
+            // the text names the controller action (press in the thumbstick): show its glyph
+            TutShowImages("Tut_Key_M");
+#endif
             TutResetGameMessageQueue();
             TutShowBackButton();
             TutRedrawEverything();

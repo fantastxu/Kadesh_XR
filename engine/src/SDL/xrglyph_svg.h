@@ -568,10 +568,10 @@ static const char xrgF46[] =
     "8\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M103.7,36 L96,41.25 L96,30."
     "75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF47[] =
-    "<path d=\"M72.1,36 L62.75,42.38 L62.75,29.62 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M72.1,36 L62.75,42.38 L62.75,29.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M77.7,36 L70,41.25 L70,30.75 Z\" fill=\"#101218"
-    "\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M77.7,36 L70,41.25 L70,30.75"
+    "<path d=\"M71,36 L62.75,41.62 L62.75,30.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" stro"
+    "ke-linejoin=\"round\"/><path d=\"M71,36 L62.75,41.62 L62.75,30.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" st"
+    "roke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M75.1,36 L68.5,40.5 L68.5,31.5 Z\" fill=\"#101218\" "
+    "stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M75.1,36 L68.5,40.5 L68.5,31.5"
     " Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF48[] =
     "<circle cx=\"77\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"77\" cy=\""

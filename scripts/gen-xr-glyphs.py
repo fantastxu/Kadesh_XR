@@ -370,7 +370,13 @@ def ov_stick_dirs(dirs):
 
 def ov_stick_push_right(hand):
     cx, cy = mx(hand, STICK[0]), STICK[1]
-    # the stick pushed all the way right: a double chevron
+    # the stick pushed all the way right: a double chevron. On the right controller (the
+    # modifier hand when left-handed) the face buttons are on that side: smaller chevrons,
+    # so the outer one stays clear of B.
+    if hand == 'R':
+        o = arrowhead(cx + 15.5, cy, 0, size=7.5)
+        o += arrowhead(cx + 20.5, cy, 0, size=6)
+        return o
     o = arrowhead(cx + 16, cy, 0, size=8.5)
     o += arrowhead(cx + 22.5, cy, 0, size=7)
     return o
