@@ -46,6 +46,8 @@ int xrRadialUpdate(const XrRadialInput *in);
 // Close and forget the stick press (XR menu opened, input focus lost). No Space is sent.
 void xrRadialReset(void);
 int xrRadialIsOpen(void);
+// Whether a point on the menu's image (pixels) is on the disc (not the transparent corners).
+int xrRadialRayOnDisc(float rayX, float rayY);
 // Whether the game state allows the menu (a game running, no cutscene, no front-end screen).
 int xrRadialGameReady(void);
 

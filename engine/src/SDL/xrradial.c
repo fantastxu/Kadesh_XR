@@ -43,6 +43,7 @@ extern regionhandle smBaseRegion;
 #define XRR_SELECT_IN        0.5f   // stick pushed this far highlights a sector ...
 #define XRR_SELECT_OUT       0.4f   // ... until it comes back below this
 #define XRR_HYSTERESIS_DEG   5.0f   // a highlighted sector holds this far past its edges
+#define XRR_LATCH_CENTRE     0.15f  // after closing, the stick is the game's again once inside this (xr.c's deadzone)
 #define XRR_RELEASE_GRACE_MS 120    // a sector left this recently still counts at release (thumb lift)
 #define XRR_TICK_MS          10     // haptics: sector change
 #define XRR_TICK_AMP         0.25f
@@ -141,6 +142,8 @@ static int ring = RING_MAIN;
 static int held;                // OPEN: the stick is pressed
 static int openingPress;        // ... and it is the press that opened the menu
 static int noMenuPress;         // CLOSED: this press can't open the menu; Space on release
+static int stickLatched;        // CLOSED: the menu closed with the stick off-centre; keep it from
+                                // the game (zoom, flicks) until it is back at the centre
 static Uint32 pressTicks;
 static int highlight = -1;      // sector under the stick
 static int lastHighlight = -1;  // the sector the stick left last, at lastHighlightTicks
@@ -203,7 +206,11 @@ static void openMenu(void)
 
 static void closeMenu(const char *why)
 {
-    if (state == R_OPEN) LOGI("radial: closed (%s)", why);
+    if (state == R_OPEN)
+    {
+        LOGI("radial: closed (%s)", why);
+        stickLatched = 1;
+    }
     state = R_CLOSED;
     held = openingPress = 0;
     highlight = lastHighlight = hover = -1;
@@ -347,9 +354,30 @@ int xrRadialUpdate(const XrRadialInput *in)
     switch (state)
     {
         case R_CLOSED:
+            if (stickLatched)
+            {   // the stick that drove the menu is still pushed: no zoom or flick from it
+                if (fabsf(in->stickX) < XRR_LATCH_CENTRE && fabsf(in->stickY) < XRR_LATCH_CENTRE)
+                {
+                    if (stickLatched == 2) LOGI("radial: stick back at the centre");
+                    stickLatched = 0;
+                }
+                else
+                {
+                    stickLatched = 2;   // (held something back)
+                    took |= XRR_TOOK_STICK;
+                }
+            }
             if (press)
             {
                 noMenuPress = !in->canOpen || mag > XRR_PRESS_CENTRE_MAX;
+                if (noMenuPress)
+                {
+                    int screenOk = feStack[feStackIndex].screen == NULL ||
+                                   (smSensorsActive && !smFleetIntel && feStack[feStackIndex].baseRegion == smBaseRegion);
+                    LOGI("radial: press can't open the menu (canOpen %d: game %d nis %d mrDisabled %d packets %d screen %d %s; stick %.2f)",
+                         in->canOpen, gameIsRunning, nisIsRunning, mrDisabled, playPackets, screenOk,
+                         feStack[feStackIndex].screen ? feStack[feStackIndex].screen->name : "-", mag);
+                }
                 if (!noMenuPress)
                 {
                     state = R_PENDING;
@@ -370,6 +398,7 @@ int xrRadialUpdate(const XrRadialInput *in)
             if (release)
             {   // a short press: the sensors manager
                 state = R_CLOSED;
+                stickLatched = 1;       // (if it was pushed meanwhile)
                 xrcmdKeyTap(XRK_SPACE);
                 LOGI("radial: Space (short press, %u ms)", (unsigned)(now - pressTicks));
             }
@@ -377,6 +406,7 @@ int xrRadialUpdate(const XrRadialInput *in)
             {
                 state = R_CLOSED;
                 noMenuPress = 1;
+                stickLatched = 1;
             }
             else if (now - pressTicks >= XRR_HOLD_MS)
             {
@@ -415,8 +445,8 @@ int xrRadialUpdate(const XrRadialInput *in)
         else LOGI("radial: released at the centre, menu stays open");
     }
     if (state == R_OPEN && backPress) goBack();
-    if (state == R_OPEN && triggerPress && in->rayOnMenu)
-    {
+    if (state == R_OPEN && triggerPress && in->rayOnMenu && xrRadialRayOnDisc(in->rayX, in->rayY))
+    {   // (not on the transparent corners: the laser goes on past them)
         took |= XRR_TOOK_TRIGGER;
         if (hover >= 0) activate(hover);
         else if (hover == XRR_CENTRE) activateCentre();
@@ -446,6 +476,12 @@ static int hoverOf(const XrRadialInput *in)
     return sectorOf(dx, dy, rings[ring].sectors, -1);
 }
 
+int xrRadialRayOnDisc(float rayX, float rayY)
+{
+    float dx = rayX - XRR_SIZE * 0.5f, dy = XRR_SIZE * 0.5f - rayY;
+    return dx * dx + dy * dy <= (float)(XRR_OUTER * XRR_OUTER);
+}
+
 #define COL_DISC        colRGBA(10, 12, 20, 255)
 #define COL_CENTRE      colRGB(16, 20, 30)
 #define COL_BORDER      colRGB(255, 170, 0)
@@ -460,6 +496,7 @@ static int hoverOf(const XrRadialInput *in)
 #define COL_SUB         colRGB(150, 170, 200)
 #define COL_TITLE       colRGB(255, 200, 60)
 #define COL_HINT        colRGB(140, 140, 140)
+#define COL_RAY_DOT     colRGB(80, 200, 255)    // render.c's RND_XR_LASER_COLOR
 
 extern fonthandle ghDefaultFont;
 
@@ -676,9 +713,10 @@ void xrRadialDraw(void)
     }
     drawCentre();
 
-    if (last.rayOnMenu)
-    {   // the pointer's spot
-        primCircleSolid2((sdword)last.rayX, (sdword)last.rayY, 5, 12, COL_TEXT);
+    if (last.rayOnMenu && xrRadialRayOnDisc(last.rayX, last.rayY))
+    {   // the pointer's spot: the laser ends here (render.c), in the laser's colour
+        primCircleSolid2((sdword)last.rayX, (sdword)last.rayY, 6, 12, COL_RAY_DOT);
+        primCircleSolid2((sdword)last.rayX, (sdword)last.rayY, 3, 10, COL_TEXT);
     }
 
     if (cull) glEnable(GL_CULL_FACE);

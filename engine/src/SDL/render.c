@@ -2325,6 +2325,16 @@ void rndXrPointerDraw(Camera *camera)
         b.y = origin[1] + dir[1] * length;
         b.z = origin[2] + dir[2] * length;
     }
+    {   // the radial menu's disc (a quad layer over the 3D view) stops the laser where it hits it
+        real32 hit = xrPointerMenuHit() * scale, len;
+        len = (b.x - a.x) * dir[0] + (b.y - a.y) * dir[1] + (b.z - a.z) * dir[2];
+        if (hit > 0.0f && hit < len)
+        {
+            b.x = origin[0] + dir[0] * hit;
+            b.y = origin[1] + dir[1] * hit;
+            b.z = origin[2] + dir[2] * hit;
+        }
+    }
 
     // laser, in LOCAL space: projection = this eye's frustum, view = the eye alone
     xrEyeViewMatrix(rndEyeIndex, scale, view);

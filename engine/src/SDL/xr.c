@@ -288,6 +288,7 @@ static int radialDrawn;             // this frame's image is in radialTarget
 static int radialPlaced;            // radialCentre etc. are valid
 static XrVector3f radialCentre, radialRight, radialUp, radialNormal;   // LOCAL space
 static XrQuaternionf radialOrientation;
+static float radialRayHitM;         // pointer ray to the menu's disc, metres (0: not on it)
 
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
 int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
@@ -1950,6 +1951,7 @@ void xrRadialEnd(void)
 
 static void updateInput(XrTime time, XrDuration period)
 {
+    radialRayHitM = 0.0f;               // (set again below while the radial menu is open)
     if (sessionState != XR_SESSION_STATE_FOCUSED)
     {   // system menu etc. has the input
         releaseAll();
@@ -2040,6 +2042,7 @@ static void updateInput(XrTime time, XrDuration period)
     XrRadialInput ri;
     memset(&ri, 0, sizeof(ri));
     placeRadial(time);
+    float hitM = 0.0f;
     if (radialPlaced && aimValid && xrRadialIsOpen())
     {   // the pointer ray on the menu's quad, in menu pixels
         XrQuaternionf q = aimPose.orientation;
@@ -2055,6 +2058,7 @@ static void updateInput(XrTime time, XrDuration period)
             ri.rayX = XRR_SIZE * 0.5f + v3dot(rel, radialRight) * ppm;
             ri.rayY = XRR_SIZE * 0.5f - v3dot(rel, radialUp) * ppm;
             ri.rayOnMenu = t > 0.0f && ri.rayX >= 0.0f && ri.rayX < XRR_SIZE && ri.rayY >= 0.0f && ri.rayY < XRR_SIZE;
+            hitM = t;
         }
     }
     ri.canOpen = hudShown && !panelActive && xrRadialGameReady();
@@ -2066,6 +2070,8 @@ static void updateInput(XrTime time, XrDuration period)
     ri.back = p.secondary;
     ri.trigger = analogPressed(p.trigger, pointerTrigger);
     int radialTook = xrRadialUpdate(&ri);
+    // the laser stops at the disc (render.c), which is composited over the 3D view
+    radialRayHitM = xrRadialIsOpen() && ri.rayOnMenu && xrRadialRayOnDisc(ri.rayX, ri.rayY) ? hitM : 0.0f;
     if (radialTook & XRR_TOOK_TRIGGER)
     {
         swallowTrigger = 1;
@@ -2126,6 +2132,15 @@ static void updateInput(XrTime time, XrDuration period)
     float mz = deadzone(m.stick.y);
     float factor = powf(ZOOM_MAX_PER_S, -mz * dt);
     camJoyZoom = toCamJoy((factor - 1.0f) / CAM_JOY_ZOOM_SENS);
+    {   // log zoom gestures (one line each way), to check nothing zooms on its own
+        static int zooming;
+        if ((mz != 0.0f) != zooming)
+        {
+            zooming = mz != 0.0f;
+            if (zooming) LOGI("zoom: %s (stick %.2f,%.2f)", mz > 0.0f ? "in" : "out", m.stick.x, m.stick.y);
+            else LOGI("zoom: stop");
+        }
+    }
 
     // Flicks, re-armed near the centre:
     //   right = Tab (next formation), left = Shift+Tab (previous; tutorial lesson 7 needs Tab)
@@ -2525,6 +2540,11 @@ int xrPickAxisRay(float unitsPerMetre, float origin[3], float direction[3])
     origin[1] = pickPose.position.y * unitsPerMetre;
     origin[2] = pickPose.position.z * unitsPerMetre;
     return 1;
+}
+
+float xrPointerMenuHit(void)
+{
+    return aimValid ? radialRayHitM : 0.0f;
 }
 
 int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3])
