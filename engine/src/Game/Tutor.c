@@ -1969,31 +1969,44 @@ long    i, Index;
 long    x, y;
 sdword  cell = tutImageCellSize(), pitch = tutImageCellSize() + tutImageCellGap(), glyph;
 
+long    pass, slot = 0;
+
     x = reg->rect.x0;
     y = reg->rect.y0;
 
 //  glEnable(GL_BLEND);
-    i = 0;
-
-    while(szImageIndexList[i])
+    // Glyphs of the left controller go left of the right controller's (script order within
+    // each), like the controllers in the hands; the L/R tags then sit at the outer corners
+    // instead of side by side in the middle ("R L"). Decided per frame: handedness can change.
+    for (pass = 0; pass < 2; pass++)
     {
-        Index = szImageIndexList[i];
-
-        glyph = tutImageGlyph(Index);
-        if (glyph >= 0)
+        for (i = 0; szImageIndexList[i]; i++)
         {
-            xrGlyphDraw(glyph, x + pitch * i, y, tutGlyphPulse(), tutTextFont);
-            i++;
-            continue;
-        }
-        trRGBTextureMakeCurrent(tutTexture[Index]);
-        rect.x0 = x + (pitch * i);
-        rect.y0 = y;
-        rect.x1 = x + (pitch * i) + cell;
-        rect.y1 = y + cell;
-        primRectSolidTextured2(&rect);
+            Index = szImageIndexList[i];
 
-        i++;
+            glyph = tutImageGlyph(Index);
+            if (glyph >= 0)
+            {
+                if (xrGlyphOnLeftController(glyph, xrGlyphLeftHanded()) != (pass == 0))
+                {
+                    continue;
+                }
+                xrGlyphDraw(glyph, x + pitch * slot, y, tutGlyphPulse(), tutTextFont);
+                slot++;
+                continue;
+            }
+            if (pass != 0)
+            {
+                continue;
+            }
+            trRGBTextureMakeCurrent(tutTexture[Index]);
+            rect.x0 = x + (pitch * slot);
+            rect.y0 = y;
+            rect.x1 = x + (pitch * slot) + cell;
+            rect.y1 = y + cell;
+            primRectSolidTextured2(&rect);
+            slot++;
+        }
     }
 //  glDisable(GL_BLEND);
 }

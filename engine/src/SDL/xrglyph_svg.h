@@ -659,31 +659,32 @@ typedef struct
 {
     const char *name;              // lower-case id, e.g. "rotate"
     const char *label;             // word under the drawing, game font
-    int labelRight[2];             // label at the bottom right (else left), by handedness
+    int labelRight[2];             // head-side corner by handedness (contact sheet only; the game centres labels)
+    int pointer;                   // 1: the pointer hand's controller, 0: the modifier hand's
     const char *const *base[2];    // [0] right-handed, [1] left-handed
     const char *const *mask[2];
 } XrGlyphSvg;
 
 static const XrGlyphSvg xrGlyphSvg[XRG_COUNT] =
 {
-    { "rotate", "STICK", { 1, 1 }, { xrgDoc0, xrgDoc1 }, { xrgDoc2, xrgDoc3 } },
-    { "rotate_lr", "STICK", { 1, 1 }, { xrgDoc4, xrgDoc5 }, { xrgDoc6, xrgDoc7 } },
-    { "rotate_u", "STICK", { 1, 1 }, { xrgDoc8, xrgDoc9 }, { xrgDoc10, xrgDoc11 } },
-    { "rotate_d", "STICK", { 1, 1 }, { xrgDoc12, xrgDoc13 }, { xrgDoc14, xrgDoc15 } },
-    { "zoom", "ZOOM", { 1, 1 }, { xrgDoc16, xrgDoc17 }, { xrgDoc18, xrgDoc19 } },
-    { "zoom_in", "ZOOM IN", { 1, 1 }, { xrgDoc20, xrgDoc21 }, { xrgDoc22, xrgDoc23 } },
-    { "zoom_out", "ZOOM OUT", { 1, 1 }, { xrgDoc24, xrgDoc25 }, { xrgDoc26, xrgDoc27 } },
-    { "click", "CLICK", { 0, 1 }, { xrgDoc28, xrgDoc29 }, { xrgDoc30, xrgDoc31 } },
-    { "band", "HOLD + DRAG", { 0, 1 }, { xrgDoc32, xrgDoc33 }, { xrgDoc34, xrgDoc35 } },
-    { "grip", "GRIP", { 0, 1 }, { xrgDoc36, xrgDoc37 }, { xrgDoc38, xrgDoc39 } },
-    { "focus", "PRESS", { 1, 1 }, { xrgDoc40, xrgDoc41 }, { xrgDoc42, xrgDoc43 } },
-    { "move", "PRESS", { 1, 1 }, { xrgDoc44, xrgDoc45 }, { xrgDoc46, xrgDoc47 } },
-    { "shift", "HOLD", { 1, 0 }, { xrgDoc48, xrgDoc49 }, { xrgDoc50, xrgDoc51 } },
-    { "ctrl", "HOLD", { 1, 0 }, { xrgDoc52, xrgDoc53 }, { xrgDoc54, xrgDoc55 } },
-    { "alt", "HOLD", { 1, 1 }, { xrgDoc56, xrgDoc57 }, { xrgDoc58, xrgDoc59 } },
-    { "sensors", "PRESS", { 1, 1 }, { xrgDoc60, xrgDoc61 }, { xrgDoc62, xrgDoc63 } },
-    { "next_formation", "PUSH + HOLD", { 1, 1 }, { xrgDoc64, xrgDoc65 }, { xrgDoc66, xrgDoc67 } },
-    { "radial", "HOLD", { 1, 1 }, { xrgDoc68, xrgDoc69 }, { xrgDoc70, xrgDoc71 } },
+    { "rotate", "STICK", { 1, 1 }, 1, { xrgDoc0, xrgDoc1 }, { xrgDoc2, xrgDoc3 } },
+    { "rotate_lr", "STICK", { 1, 1 }, 1, { xrgDoc4, xrgDoc5 }, { xrgDoc6, xrgDoc7 } },
+    { "rotate_u", "STICK", { 1, 1 }, 1, { xrgDoc8, xrgDoc9 }, { xrgDoc10, xrgDoc11 } },
+    { "rotate_d", "STICK", { 1, 1 }, 1, { xrgDoc12, xrgDoc13 }, { xrgDoc14, xrgDoc15 } },
+    { "zoom", "ZOOM", { 1, 1 }, 0, { xrgDoc16, xrgDoc17 }, { xrgDoc18, xrgDoc19 } },
+    { "zoom_in", "ZOOM IN", { 1, 1 }, 0, { xrgDoc20, xrgDoc21 }, { xrgDoc22, xrgDoc23 } },
+    { "zoom_out", "ZOOM OUT", { 1, 1 }, 0, { xrgDoc24, xrgDoc25 }, { xrgDoc26, xrgDoc27 } },
+    { "click", "CLICK", { 0, 1 }, 1, { xrgDoc28, xrgDoc29 }, { xrgDoc30, xrgDoc31 } },
+    { "band", "HOLD + DRAG", { 0, 1 }, 1, { xrgDoc32, xrgDoc33 }, { xrgDoc34, xrgDoc35 } },
+    { "grip", "GRIP", { 0, 1 }, 1, { xrgDoc36, xrgDoc37 }, { xrgDoc38, xrgDoc39 } },
+    { "focus", "PRESS", { 1, 1 }, 1, { xrgDoc40, xrgDoc41 }, { xrgDoc42, xrgDoc43 } },
+    { "move", "PRESS", { 1, 1 }, 1, { xrgDoc44, xrgDoc45 }, { xrgDoc46, xrgDoc47 } },
+    { "shift", "HOLD", { 1, 0 }, 0, { xrgDoc48, xrgDoc49 }, { xrgDoc50, xrgDoc51 } },
+    { "ctrl", "HOLD", { 1, 0 }, 0, { xrgDoc52, xrgDoc53 }, { xrgDoc54, xrgDoc55 } },
+    { "alt", "HOLD", { 1, 1 }, 0, { xrgDoc56, xrgDoc57 }, { xrgDoc58, xrgDoc59 } },
+    { "sensors", "PRESS", { 1, 1 }, 0, { xrgDoc60, xrgDoc61 }, { xrgDoc62, xrgDoc63 } },
+    { "next_formation", "PUSH + HOLD", { 1, 1 }, 0, { xrgDoc64, xrgDoc65 }, { xrgDoc66, xrgDoc67 } },
+    { "radial", "HOLD", { 1, 1 }, 0, { xrgDoc68, xrgDoc69 }, { xrgDoc70, xrgDoc71 } },
 };
 
 #endif // XRGLYPH_SVG_DATA

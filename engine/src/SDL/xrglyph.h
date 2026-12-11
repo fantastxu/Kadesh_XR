@@ -18,10 +18,12 @@ int xrGlyphRasterize(int g, int leftHanded, int size, unsigned char *base, unsig
 // Glyph id from its lower-case name ("rotate", "click", ...), -1 if unknown.
 int xrGlyphFromName(const char *name);
 const char *xrGlyphName(int g);
-// The word drawn under the drawing in the game font, and whether it goes in the bottom right
-// corner (else bottom left) for that handedness.
+// The word drawn under the drawing in the game font (centred), and the head-side bottom corner
+// for that handedness (only the offline contact sheet places it there).
 const char *xrGlyphLabel(int g);
 int xrGlyphLabelRight(int g, int leftHanded);
+// Whether glyph g shows the left controller (else the right) for that handedness.
+int xrGlyphOnLeftController(int g, int leftHanded);
 
 #ifndef XRGLYPH_OFFLINE
 

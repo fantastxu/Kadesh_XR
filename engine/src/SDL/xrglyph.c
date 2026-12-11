@@ -45,6 +45,7 @@
 const char *xrGlyphName(int g) { return g >= 0 && g < XRG_COUNT ? xrGlyphSvg[g].name : ""; }
 const char *xrGlyphLabel(int g) { return g >= 0 && g < XRG_COUNT ? xrGlyphSvg[g].label : ""; }
 int xrGlyphLabelRight(int g, int leftHanded) { return g >= 0 && g < XRG_COUNT && xrGlyphSvg[g].labelRight[leftHanded ? 1 : 0]; }
+int xrGlyphOnLeftController(int g, int leftHanded) { return g >= 0 && g < XRG_COUNT && (xrGlyphSvg[g].pointer ? leftHanded : !leftHanded); }
 
 int xrGlyphFromName(const char *name)
 {
@@ -294,14 +295,17 @@ void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font)
         primRectSolidTexturedFullRectC2(&rect, colRGBA(255, 255, 255, pulse));
     }
 
-    // the label: light text with a dark one-pixel outline on a dark chip, in a bottom corner
+    // the label: light text with a dark one-pixel outline on a dark chip, centred under the
+    // drawing and kept inside the cell. In a corner, two neighbouring cells' labels sat 10 px
+    // apart and read as one phrase ("HOLD HOLD + DRAG").
     label = (char *)svg->label;
     oldFont = fontMakeCurrent(font != 0 ? font : ghDefaultFont);
     if (fontWidth(label) > XRG_SIZE - 8 && font != ghDefaultFont)
     {
         fontMakeCurrent(ghDefaultFont);
     }
-    lx = svg->labelRight[lh] ? x + XRG_SIZE - 4 - fontWidth(label) : x + 4;
+    lx = x + (XRG_SIZE - fontWidth(label)) / 2;
+    if (lx < x + 4) lx = x + 4;
     ly = y + XRG_SIZE - 2 - fontHeight(label);
     rect.x0 = lx - 4;
     rect.y0 = ly - 1;

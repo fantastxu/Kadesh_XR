@@ -541,7 +541,7 @@ def main():
         v = [build(g, lh) for lh in (False, True)]
         b = [doc(v[0][0]), doc(v[1][0])]
         m = [doc(v[0][1]), doc(v[1][1])]
-        table.append(f'    {{ "{g[0].lower()}", "{g[4]}", {{ {v[0][2]}, {v[1][2]} }}, '
+        table.append(f'    {{ "{g[0].lower()}", "{g[4]}", {{ {v[0][2]}, {v[1][2]} }}, {int(g[1] == "P")}, '
                      f'{{ {b[0]}, {b[1]} }}, {{ {m[0]}, {m[1]} }} }},')
 
     lines = [
@@ -565,7 +565,8 @@ def main():
         '{',
         '    const char *name;              // lower-case id, e.g. "rotate"',
         '    const char *label;             // word under the drawing, game font',
-        '    int labelRight[2];             // label at the bottom right (else left), by handedness',
+        '    int labelRight[2];             // head-side corner by handedness (contact sheet only; the game centres labels)',
+        '    int pointer;                   // 1: the pointer hand\'s controller, 0: the modifier hand\'s',
         '    const char *const *base[2];    // [0] right-handed, [1] left-handed',
         '    const char *const *mask[2];',
         '} XrGlyphSvg;',
