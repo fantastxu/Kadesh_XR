@@ -6,6 +6,7 @@
 
 #include "KAS.h"
 
+#include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -185,6 +186,65 @@ void kasFSMCreate(char *fsmName, KASInitFunction initFunction, KASWatchFunction 
 }
 
 //
+//  Debug (xrcmd "tut_goto"): jump an FSM straight to one of its states, found by the
+//  generated function names Init_/Watch_<mission>_<fsm>_<state> (exported from libmain.so on
+//  Android; elsewhere the lookup may fail, which is only logged). Only the FSM's state
+//  changes, not the game state the skipped states would have set up.
+//
+static char kasDebugJumpFSM[KAS_FSM_NAME_MAX_LENGTH+1];
+static char kasDebugJumpState[KAS_STATE_NAME_MAX_LENGTH+1];
+
+void kasDebugJumpRequest(const char *fsmName, const char *stateName)
+{
+    snprintf(kasDebugJumpFSM, sizeof(kasDebugJumpFSM), "%s", fsmName);
+    snprintf(kasDebugJumpState, sizeof(kasDebugJumpState), "%s", stateName);
+}
+
+static void kasDebugJumpRun(void)
+{
+    char name[KAS_MISSION_NAME_MAX_LENGTH + KAS_FSM_NAME_MAX_LENGTH + KAS_STATE_NAME_MAX_LENGTH + 16];
+    const char *mission = CurrentMissionName;
+    KASInitFunction init;
+    KASWatchFunction watch;
+    Dl_info info;
+    sdword i;
+
+    // the generated names use the script's spelling ("Tutorial1"), CurrentMissionName is
+    // lower case: take it from the mission's watch function, "Watch_<mission>"
+    if (dladdr((void *)CurrentMissionWatchFunction, &info) && info.dli_sname &&
+        strncmp(info.dli_sname, "Watch_", 6) == 0)
+    {
+        mission = info.dli_sname + 6;
+    }
+    snprintf(name, sizeof(name), "Init_%s_%s_%s", mission, kasDebugJumpFSM, kasDebugJumpState);
+    init = (KASInitFunction)dlsym(RTLD_DEFAULT, name);
+    snprintf(name, sizeof(name), "Watch_%s_%s_%s", mission, kasDebugJumpFSM, kasDebugJumpState);
+    watch = (KASWatchFunction)dlsym(RTLD_DEFAULT, name);
+    if (init == NULL || watch == NULL)
+    {
+        printf("kas: debug jump: no state %s in FSM %s of %s\n", kasDebugJumpState, kasDebugJumpFSM, mission);
+    }
+    else
+    {
+        for (i = 0; i < aiCurrentAIPlayer->teamsUsed; i++)
+        {
+            CurrentTeamP = aiCurrentAIPlayer->teams[i];
+            if (CurrentTeamP->teamType == ScriptTeam && strcasecmp(CurrentTeamP->kasFSMName, kasDebugJumpFSM) == 0)
+            {
+                printf("kas: debug jump: FSM %s -> %s\n", kasDebugJumpFSM, kasDebugJumpState);
+                kasJump(kasDebugJumpState, init, watch);
+                break;
+            }
+        }
+        if (i == aiCurrentAIPlayer->teamsUsed)
+        {
+            printf("kas: debug jump: FSM %s is not running\n", kasDebugJumpFSM);
+        }
+    }
+    kasDebugJumpState[0] = 0;
+}
+
+//
 //  all the processing of KAS controlled stuff happens here
 //
 //  must be called once per AI cycle
@@ -196,6 +256,11 @@ void kasExecute(void)
     // no current mission?
     if (!CurrentMissionName[0] || !CurrentMissionWatchFunction)
         return;
+
+    if (kasDebugJumpState[0])
+    {
+        kasDebugJumpRun();
+    }
 
     if (kasUnpausedTeam == NULL)
     {                                                       //if KAS is not paused

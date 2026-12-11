@@ -59,6 +59,7 @@ Volume *kasLabelledVolumeAdd(char *label);
 
 void kasMissionStart(char *name, KASInitFunction initFunction, KASWatchFunction watchFunction);
 void kasExecute(void);
+void kasDebugJumpRequest(const char *fsmName, const char *stateName);
 
 // keywords of KAS language
 void kasJump(char *stateName, KASInitFunction initFunction, KASWatchFunction watchFunction);

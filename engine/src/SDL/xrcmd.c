@@ -22,6 +22,7 @@
 #include "FormationDefs.h"
 #include "GamePick.h"
 #include "Globals.h"
+#include "KAS.h"
 #include "Key.h"
 #include "KeyBindings.h"
 #include "mainrgn.h"
@@ -414,6 +415,25 @@ static void debugRun(const char *spec)
     if (strcmp(name, "tut_next") == 0)
     {   // tutorial test: as if the Next button was clicked (only while it is shown)
         printf("xrcmd: tut_next: %s\n", tutNextButtonPress() ? "clicked" : "no Next button shown");
+        return;
+    }
+    if (strcmp(name, "tut_goto") == 0)
+    {   // tutorial test: jump the tutorial script to a state ("tut_goto LessonTitleMove"); only
+        // the script moves on, the ships and screens earlier steps set up are not made
+        const char *state = spec + n + strspn(spec + n, " \t");
+        if (tutorial != TUTORIAL_ONLY || !gameIsRunning || !state[0])
+        {
+            printf("xrcmd: tut_goto: not in the tutorial, or no state given\n");
+            return;
+        }
+        // what the state we leave showed: a state hides its own text and buttons only when
+        // its watch moves on, which the jump skips
+        tutHideText();
+        tutHideNextButton();
+        tutHideBackButton();
+        tutHideImages();
+        tutRemoveAllPointers();
+        kasDebugJumpRequest("Tutorial10", state);
         return;
     }
     if (strcmp(name, "tut_mute_check") == 0)
