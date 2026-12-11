@@ -114,6 +114,12 @@ float xrPickTanHalfFov(void);
 int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3]);
 // Distance in metres along the pointer ray to the radial menu's disc, 0 when the ray isn't on it.
 float xrPointerMenuHit(void);
+// The pointer is on an XR surface of our own, which covers the game: the radial menu's disc
+// (unless a game drag started elsewhere is still held), or the XR settings menu is open. The game
+// must not react to where it points: no hover (ship under the cursor, cursor text, pick target,
+// sensors manager blob/point), no move destination following it. Its mouse buttons are kept
+// from the game in xr.c.
+int xrPointerBlocked(void);
 // While a drag holds the pick camera: the ray through cursor pixel (x, y) of the pick camera
 // (LOCAL space, origin scaled to game units). Returns 0 otherwise.
 int xrPickPixelRay(int x, int y, float unitsPerMetre, float origin[3], float direction[3]);

@@ -1986,7 +1986,10 @@ static void rndXrPickCompute(Camera *camera)
                 break;
         }
     }
-    rndXrPickTarget = (SpaceObj *)selSelectionClick(universe.RenderList.head, camera,
+    // (the pointer on the radial menu: the circles are kept for the next click off it, but
+    // nothing is under the pointer; selUnderMouseOff is on, see rndXrPickCompute's caller)
+    rndXrPickTarget = xrPointerBlocked() ? NULL :
+                      (SpaceObj *)selSelectionClick(universe.RenderList.head, camera,
                                                     mouseCursorX(), mouseCursorY(), TRUE, TRUE);
 }
 
@@ -2531,6 +2534,10 @@ void rndXrCursorDraw(Camera *camera)
     scale = rndXrUnitsPerMetre(camera);
     if (!xrPointerRay(scale, origin, dir))
     {
+        return;
+    }
+    if (xrPointerBlocked())
+    {   // the ray ends on the radial menu, which hides what is behind it: no cursor out there
         return;
     }
     target = rndXrPickTargetGet();
@@ -5531,7 +5538,9 @@ DEFINE_TASK(rndRenderTask)
         {   // cutscene, or the main view takes no input: no laser, target or 3D cursor
             rndXrPicking = FALSE;
         }
-        selUnderMouseOff = rndXrPicking;
+        // (the passes' own "under the mouse" is the parked cursor's in 3D, and nothing while
+        // the pointer is on an XR menu of ours)
+        selUnderMouseOff = rndXrPicking || xrPointerBlocked();
         rndFirstFullPass = 0;
         while (rndFirstFullPass < rndPassCount - 1 && xrPassEye(rndFirstFullPass) >= 0)
         {
@@ -5802,7 +5811,7 @@ DEFINE_TASK(rndRenderTask)
 #ifdef HW_ENABLE_XR
         xrPerfAdd(XRPERF_EYES, perfEyeTicks);
         xrPerfAdd(XRPERF_UI, SDL_GetPerformanceCounter() - perfPassStart - perfEyeTicks);
-        selUnderMouseOff = FALSE;
+        selUnderMouseOff = xrPointerBlocked();     // (the pick pass: no hover on the radial menu)
         if (rndXrPicking && rndUiLayerPass && gameIsRunning)
         {   // the last pass was the UI layer, whose matrices the pick camera builds on
             if (!smXrPickCompute() && mrCamera != NULL)

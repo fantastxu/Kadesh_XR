@@ -3411,6 +3411,10 @@ blobs:
     if (pickPass)
     {   // what the pointer is on: the laser ends there
         SpaceObj *object = NULL;
+        if (xrPointerBlocked())
+        {                                                   //on the radial menu: on nothing here
+            selectedBlob = NULL;
+        }
         smXrCursorText = smCursorTextGet(selectedBlob, sensorLevel, &object);
         if (object != NULL)
         {
@@ -3470,6 +3474,12 @@ blobs:
         else
 #endif
         {
+#ifdef HW_ENABLE_XR
+            if (xrPointerBlocked())
+            {                                               //(the XR menu has the cursor)
+                selectedBlob = NULL;
+            }
+#endif
             smCursorTextDraw(&smViewRectangle, selectedBlob, universe.curPlayerPtr->sensorLevel);
         }
     }

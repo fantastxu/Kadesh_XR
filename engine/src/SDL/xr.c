@@ -289,6 +289,8 @@ static int radialPlaced;            // radialCentre etc. are valid
 static XrVector3f radialCentre, radialRight, radialUp, radialNormal;   // LOCAL space
 static XrQuaternionf radialOrientation;
 static float radialRayHitM;         // pointer ray to the menu's disc, metres (0: not on it)
+static int pointerOnRadial;         // the pointer ray is on the open radial menu's disc
+static int pointerBlocked;          // ... and owns the pointer (no game drag held): xrPointerBlocked
 
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
 int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
@@ -1508,6 +1510,7 @@ static void releaseAll(void)
     if (rightButtonDown) pushMouseButton(SDL_BUTTON_RIGHT, 0, cursorX, cursorY);
     leftButtonDown = rightButtonDown = 0;
     pickDragging = 0;
+    pointerOnRadial = pointerBlocked = 0;
     pointerTrigger = pointerGrip = modifierTrigger = modifierGrip = 0;
     camJoyZoom = camJoyDeclination = camJoyRightAscension = 0;
 }
@@ -1784,7 +1787,10 @@ static void updatePointer(void)
         if (aimAtScreen(&aimPose, &x, &y)) moveCursor(x, y);
         return;
     }
-    int onPlane = aimScreenUV(&aimPose, &u, &v);
+    // On the radial menu's disc the ray stops there: whatever HUD panel is behind it is out of
+    // reach, as is the 3D view. Park the cursor as in 3D (hidden); render.c etc. ignore the
+    // pick camera then (xrPointerBlocked).
+    int onPlane = !pointerBlocked && aimScreenUV(&aimPose, &u, &v);
     int onScreen = onPlane && u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f;
     int taskbarBand = onPlane && u >= 0.0f && u < 1.0f && v >= 1.0f && v < 1.0f + TASKBAR_BAND &&
                       !mrTaskbarBlocked();
@@ -1841,7 +1847,7 @@ static void updatePointer(void)
 
 // XR menu open/close. Opening releases everything the game holds and pauses it; closing
 // swallows the trigger / B press that closed it, so it doesn't reach the game.
-static int menuTriggerDown, menuBackDown, swallowTrigger, swallowSecondary;
+static int menuTriggerDown, menuBackDown, swallowTrigger, swallowSecondary, swallowGrip;
 
 static void setMenuOpen(int open)
 {
@@ -1861,7 +1867,7 @@ static void setMenuOpen(int open)
     {
         if (menuPausedGame) universePause = 0;
         menuPausedGame = 0;
-        swallowTrigger = swallowSecondary = 1;
+        swallowTrigger = swallowSecondary = swallowGrip = 1;
     }
     LOGI("XR menu %s", open ? "open" : "closed");
 }
@@ -1949,6 +1955,27 @@ void xrRadialEnd(void)
     XR_CHECK(pxrReleaseSwapchainImage(radialTarget.handle, &ri));
 }
 
+// Who has the pointer this frame. On the radial menu's disc the ray stops there, so the game
+// gets nothing from it: no hover (xrPointerBlocked), no clicks (the menu takes the trigger,
+// the grip is swallowed). A trigger or grip pressed for the game before the ray got onto the
+// disc keeps the pointer with the game until released, like a mouse drag over a pop-up: the
+// drag (selection rectangle, camera turn) goes on and ends where it would have.
+static void updatePointerOwner(int onDisc)
+{
+    int blocked = onDisc && !leftButtonDown && !rightButtonDown;
+    if (onDisc != pointerOnRadial)
+    {
+        LOGI("pointer: %s the radial menu%s", onDisc ? "on" : "off",
+             onDisc && !blocked ? " (a game drag holds the pointer)" : "");
+    }
+    else if (blocked != pointerBlocked)
+    {
+        LOGI("pointer: %s", blocked ? "the radial menu has it (the game drag ended)" : "the game has it");
+    }
+    pointerOnRadial = onDisc;
+    pointerBlocked = blocked;
+}
+
 static void updateInput(XrTime time, XrDuration period)
 {
     radialRayHitM = 0.0f;               // (set again below while the radial menu is open)
@@ -1989,6 +2016,31 @@ static void updateInput(XrTime time, XrDuration period)
     // --- Pointer hand: the mouse. While the right button is held the game itself steers the
     // cursor (it centres it and measures drags), so the ray must leave it alone then.
     aimValid = locateAim(pointerHand, time, &aimPose);
+    // The pointer ray on the radial menu's quad (in menu pixels), before the cursor is placed:
+    // on its disc the game must not get the pointer at all.
+    XrRadialInput ri;
+    memset(&ri, 0, sizeof(ri));
+    float hitM = 0.0f;
+    placeRadial(time);
+    if (radialPlaced && aimValid && xrRadialIsOpen())
+    {
+        XrQuaternionf q = aimPose.orientation;
+        XrVector3f o = aimPose.position;
+        XrVector3f d = v3(-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
+                          -(1.0f - 2.0f * (q.x * q.x + q.y * q.y)));
+        float dn = v3dot(d, radialNormal);
+        if (dn < -1e-4f)
+        {
+            float t = v3dot(v3sub(radialCentre, o), radialNormal) / dn;
+            XrVector3f rel = v3sub(v3scaleAdd(o, d, t), radialCentre);
+            float ppm = XRR_SIZE / RADIAL_SIZE_M;
+            ri.rayX = XRR_SIZE * 0.5f + v3dot(rel, radialRight) * ppm;
+            ri.rayY = XRR_SIZE * 0.5f - v3dot(rel, radialUp) * ppm;
+            ri.rayOnMenu = t > 0.0f && ri.rayX >= 0.0f && ri.rayX < XRR_SIZE && ri.rayY >= 0.0f && ri.rayY < XRR_SIZE;
+            hitM = t;
+        }
+    }
+    updatePointerOwner(xrRadialIsOpen() && ri.rayOnMenu && xrRadialRayOnDisc(ri.rayX, ri.rayY));
     if (!rightButtonDown)
     {
         updatePointer();
@@ -2033,34 +2085,21 @@ static void updateInput(XrTime time, XrDuration period)
         if (!p.secondary) swallowSecondary = 0;
         else p.secondary = 0;
     }
+    // A grip press on the radial menu's disc (or held when the XR menu closed) stays out of the
+    // game until released: no right-click (context menu, camera drag) through the disc, and none
+    // when the ray then leaves it. A grip already held for the game keeps going to the game.
+    if (pointerBlocked && !rightButtonDown && analogPressed(p.grip, 0)) swallowGrip = 1;
+    if (swallowGrip)
+    {
+        if (p.grip < 0.45f) swallowGrip = 0;
+        else p.grip = 0.0f;
+    }
 
     // Radial menu (xrradial.c): the modifier stick held pressed opens it, a short press is the
     // sensors manager. While open it has the modifier stick and grip/trigger (group modifiers),
     // the pointer's B, and the pointer's trigger when the ray is on the menu.
     modifierGrip = analogPressed(m.grip, modifierGrip);
     modifierTrigger = analogPressed(m.trigger, modifierTrigger);
-    XrRadialInput ri;
-    memset(&ri, 0, sizeof(ri));
-    placeRadial(time);
-    float hitM = 0.0f;
-    if (radialPlaced && aimValid && xrRadialIsOpen())
-    {   // the pointer ray on the menu's quad, in menu pixels
-        XrQuaternionf q = aimPose.orientation;
-        XrVector3f o = aimPose.position;
-        XrVector3f d = v3(-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
-                          -(1.0f - 2.0f * (q.x * q.x + q.y * q.y)));
-        float dn = v3dot(d, radialNormal);
-        if (dn < -1e-4f)
-        {
-            float t = v3dot(v3sub(radialCentre, o), radialNormal) / dn;
-            XrVector3f rel = v3sub(v3scaleAdd(o, d, t), radialCentre);
-            float ppm = XRR_SIZE / RADIAL_SIZE_M;
-            ri.rayX = XRR_SIZE * 0.5f + v3dot(rel, radialRight) * ppm;
-            ri.rayY = XRR_SIZE * 0.5f - v3dot(rel, radialUp) * ppm;
-            ri.rayOnMenu = t > 0.0f && ri.rayX >= 0.0f && ri.rayX < XRR_SIZE && ri.rayY >= 0.0f && ri.rayY < XRR_SIZE;
-            hitM = t;
-        }
-    }
     ri.canOpen = hudShown && !panelActive && xrRadialGameReady();
     ri.stickClick = m.stickClick;
     ri.stickX = m.stick.x;
@@ -2070,10 +2109,12 @@ static void updateInput(XrTime time, XrDuration period)
     ri.back = p.secondary;
     ri.trigger = analogPressed(p.trigger, pointerTrigger);
     int radialTook = xrRadialUpdate(&ri);
-    // the laser stops at the disc (render.c), which is composited over the 3D view
+    // the laser stops at the disc (render.c), which is composited over the 3D view (the menu may
+    // have closed just now: then the pointer is the game's again from the next frame)
     radialRayHitM = xrRadialIsOpen() && ri.rayOnMenu && xrRadialRayOnDisc(ri.rayX, ri.rayY) ? hitM : 0.0f;
-    if (radialTook & XRR_TOOK_TRIGGER)
-    {
+    if ((radialTook & XRR_TOOK_TRIGGER) ||
+        (pointerBlocked && !pointerTrigger && analogPressed(p.trigger, 0)))
+    {   // (the second: a press on the disc the menu didn't use, e.g. as it closed: not the game's)
         swallowTrigger = 1;
         p.trigger = 0.0f;
     }
@@ -2540,6 +2581,11 @@ int xrPickAxisRay(float unitsPerMetre, float origin[3], float direction[3])
     origin[1] = pickPose.position.y * unitsPerMetre;
     origin[2] = pickPose.position.z * unitsPerMetre;
     return 1;
+}
+
+int xrPointerBlocked(void)
+{
+    return xrActive && (menuOpen || (pointerBlocked && xrRadialIsOpen()));
 }
 
 float xrPointerMenuHit(void)

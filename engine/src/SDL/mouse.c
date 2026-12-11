@@ -10,6 +10,10 @@
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #endif
+#if defined(HW_ENABLE_XR) && defined(__ANDROID__)
+#include <android/log.h>
+#include <sys/system_properties.h>
+#endif
 
 #include <SDL2/SDL.h>
 
@@ -1175,6 +1179,27 @@ static void mouseDrawGeneral(bool32 frameUpdate)
     {
         return;
     }
+#if defined(HW_ENABLE_XR) && defined(__ANDROID__)
+    {   // debug.hw.hoverlog 1: log what the game thinks is under the pointer, once per change
+        // (headset testing); re-read about once a second
+        static sdword lastType = MC_NO_SHIP;
+        static SpaceObj *lastObj;
+        static sdword logOn, frames;
+        if (frames++ % 64 == 0)
+        {
+            char value[PROP_VALUE_MAX] = "";
+            logOn = __system_property_get("debug.hw.hoverlog", value) > 0 && value[0] == '1';
+        }
+        if (logOn && (mouseCursorOverShipType != lastType || mouseCursorObjPtr != lastObj))
+        {
+            __android_log_print(ANDROID_LOG_INFO, "HWXR", "hover: type %d obj %p (cursor %d,%d, 3D %d)",
+                                (int)mouseCursorOverShipType, (void *)mouseCursorObjPtr,
+                                (int)mouseCursorX(), (int)mouseCursorY(), xrPickActive());
+            lastType = mouseCursorOverShipType;
+            lastObj = mouseCursorObjPtr;
+        }
+    }
+#endif
     mouseCursorOverDistance = REALlyBig;
     mouseCursorOverShipType = MC_NO_SHIP;
 

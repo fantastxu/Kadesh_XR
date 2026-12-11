@@ -36,6 +36,9 @@
 #include "Tweak.h"
 #include "Undo.h"
 #include "Universe.h"
+#ifdef HW_ENABLE_XR
+#include "xr.h"
+#endif
 
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
@@ -1188,6 +1191,12 @@ void piePointSpecDraw(void)
     // Cursor input (not 3D mode): the cursor is in UI layer pixels, so only the UI pass maps it
     // to the destination (and may move the cursor). Eye passes draw what it set.
     eyeKeepsPoint = !xrRay && rndEyeIndex >= 0;
+    if (xrPointerBlocked())
+    {   // the pointer is on an XR menu of ours (radial menu's disc, XR settings menu): the
+        // destination stays where it was until the pointer is back in the game
+        xrRay = FALSE;
+        eyeKeepsPoint = TRUE;
+    }
 #endif
     if (piePointSpecMouseReset && !eyeKeepsPoint)
     {                                                       //if we should reset location of mouse
