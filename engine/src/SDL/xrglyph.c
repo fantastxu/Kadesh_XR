@@ -45,7 +45,12 @@
 const char *xrGlyphName(int g) { return g >= 0 && g < XRG_COUNT ? xrGlyphSvg[g].name : ""; }
 const char *xrGlyphLabel(int g) { return g >= 0 && g < XRG_COUNT ? xrGlyphSvg[g].label : ""; }
 int xrGlyphLabelRight(int g, int leftHanded) { return g >= 0 && g < XRG_COUNT && xrGlyphSvg[g].labelRight[leftHanded ? 1 : 0]; }
-int xrGlyphOnLeftController(int g, int leftHanded) { return g >= 0 && g < XRG_COUNT && (xrGlyphSvg[g].pointer ? leftHanded : !leftHanded); }
+int xrGlyphOnLeftController(int g, int leftHanded)
+{
+    if (g < 0 || g >= XRG_COUNT) return 0;
+    if (xrGlyphSvg[g].pointer == 2) return 1;      // the menu button: left controller only
+    return xrGlyphSvg[g].pointer ? leftHanded : !leftHanded;
+}
 
 int xrGlyphFromName(const char *name)
 {

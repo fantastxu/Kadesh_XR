@@ -169,6 +169,7 @@ STICK_R = 9.5
 BTN = {'btn1': (74, 48), 'btn2': (83, 30)}      # A/X (lower), B/Y (upper)
 BTN_R = 6.2
 SYS = (47, 55)                                   # system button (right), menu (left)
+SYS_R_HL = 6.0
 
 
 def mx(hand, x):
@@ -212,8 +213,12 @@ def face_geometry(hand, hl):
             p.append(f'<circle cx="{bx}" cy="{by}" r="{BTN_R}" fill="url(#gBtn)" '
                      'stroke="#727888" stroke-width="0.8"/>')
     x, y = SYS
-    p.append(f'<circle cx="{x}" cy="{y + 0.6}" r="4.1" fill="#121316"/>')
-    p.append(f'<circle cx="{x}" cy="{y}" r="3.6" fill="url(#gBtn)" stroke="#6a7080" stroke-width="0.7"/>')
+    if 'sys' in hl:     # small button: drawn a little larger when it is the one to press
+        p.append(f'<circle cx="{x}" cy="{y}" r="{SYS_R_HL}" fill="url(#gHi)" '
+                 'stroke="#FFE6BC" stroke-width="1"/>')
+    else:
+        p.append(f'<circle cx="{x}" cy="{y + 0.6}" r="4.1" fill="#121316"/>')
+        p.append(f'<circle cx="{x}" cy="{y}" r="3.6" fill="url(#gBtn)" stroke="#6a7080" stroke-width="0.7"/>')
     g = ''.join(p)
     if hand == 'L':
         g = f'<g transform="translate(128,0) scale(-1,1)">{g}</g>'
@@ -229,8 +234,11 @@ def face_marks(hand, hl):
         out.append(letter(names[key], mx(hand, bx), by, 7.4, col, 1.35))
     x, y = mx(hand, SYS[0]), SYS[1]
     if hand == 'L':     # menu button: three short lines
-        out += [f'<path d="M{f(x - 1.7)},{f(y - 1.3 + i * 1.3)} H{f(x + 1.7)}" fill="none" '
-                f'stroke="{LETTER}" stroke-width="0.6"/>' for i in range(3)]
+        hi = 'sys' in hl
+        w, gap, col = (2.4, 1.7, '#5a2a00') if hi else (1.7, 1.3, LETTER)
+        out += [f'<path d="M{f(x - w)},{f(y - gap + i * gap)} H{f(x + w)}" fill="none" '
+                f'stroke="{col}" stroke-width="{0.9 if hi else 0.6}" stroke-linecap="round"/>'
+                for i in range(3)]
     else:               # system button: a plain small ring (generic, not a logo)
         out.append(f'<circle cx="{x}" cy="{y}" r="1.4" fill="none" stroke="{LETTER}" '
                    'stroke-width="0.6"/>')
@@ -240,6 +248,8 @@ def face_marks(hand, hl):
 def face_mask(hand, part):
     if part == 'stick':
         x, y, r = STICK[0], STICK[1], STICK_R + 0.6
+    elif part == 'sys':
+        (x, y), r = SYS, SYS_R_HL + 1.2
     else:
         (x, y), r = BTN[part], BTN_R + 1.5
     return f'<circle cx="{mx(hand, x)}" cy="{y}" r="{f(r)}" fill="#fff"/>'
@@ -352,7 +362,7 @@ def side_mask(hand, part):
 
 # ================================================================== glyphs
 # Roles: 'P' pointer hand (right controller unless left-handed), 'M' modifier
-# hand (the other one). Each glyph: (id, role, view, part, label, overlay fn).
+# hand (the other one), 'L' always the left controller (the menu button). Each glyph: (id, role, view, part, label, overlay fn).
 # overlay(hand) returns the arrows/marks for that controller, unmirrored.
 
 def ov_stick_dirs(dirs):
@@ -407,10 +417,19 @@ def ov_button_press(part):
         bx, by = BTN[part]
         cx = mx(hand, bx)
         # marks on the outer side, away from the other button and the stick
-        o = tick_marks(cx, by, (-30, 10, 50, 90) if hand == 'R' else (210, 170, 130, 90),
-                       BTN_R + 4, BTN_R + 9)
+        angs = (-30, 10, 50, 90) if part == 'btn1' else (-90, -50, -10, 30)   # btn2: up, clear of btn1
+        if hand == 'L':
+            angs = tuple(180 - a for a in angs)
+        o = tick_marks(cx, by, angs, BTN_R + 4, BTN_R + 9)
         return o
     return fn
+
+
+def ov_sys_press(hand):
+    """Menu button: click marks on the outer side (away from the stick and the face buttons)."""
+    cx, cy = mx(hand, SYS[0]), SYS[1]
+    angs = (100, 140, 180, 220) if hand == 'R' else (80, 40, 0, -40)
+    return tick_marks(cx, cy, angs, SYS_R_HL + 3.5, SYS_R_HL + 8.5)
 
 
 def ov_pull(hand):
@@ -467,14 +486,21 @@ GLYPHS = [
     ('SENSORS',    'M', 'face', 'stick',   'PRESS',       ov_stick_press),
     ('NEXT_FORMATION', 'M', 'face', 'stick', 'PUSH + HOLD', ov_stick_push_right),
     ('RADIAL',     'M', 'face', 'stick',   'HOLD',        ov_stick_hold),
+    ('BACK',       'P', 'face', 'btn2',    'PRESS',       ov_button_press('btn2')),
+    ('MENU',       'L', 'face', 'sys',     'PRESS',       ov_sys_press),
 ]
 
 
 def controller_hand(role, left_handed):
     pointer = 'L' if left_handed else 'R'
+    if role == 'L':
+        return 'L'
     if role == 'P':
         return pointer
     return 'R' if pointer == 'L' else 'L'
+
+
+ROLE_C = {'M': 0, 'P': 1, 'L': 2}      # XrGlyphSvg.pointer
 
 
 def build(glyph, left_handed):
@@ -547,7 +573,7 @@ def main():
         v = [build(g, lh) for lh in (False, True)]
         b = [doc(v[0][0]), doc(v[1][0])]
         m = [doc(v[0][1]), doc(v[1][1])]
-        table.append(f'    {{ "{g[0].lower()}", "{g[4]}", {{ {v[0][2]}, {v[1][2]} }}, {int(g[1] == "P")}, '
+        table.append(f'    {{ "{g[0].lower()}", "{g[4]}", {{ {v[0][2]}, {v[1][2]} }}, {ROLE_C[g[1]]}, '
                      f'{{ {b[0]}, {b[1]} }}, {{ {m[0]}, {m[1]} }} }},')
 
     lines = [
@@ -572,7 +598,7 @@ def main():
         '    const char *name;              // lower-case id, e.g. "rotate"',
         '    const char *label;             // word under the drawing, game font',
         '    int labelRight[2];             // head-side corner by handedness (contact sheet only; the game centres labels)',
-        '    int pointer;                   // 1: the pointer hand\'s controller, 0: the modifier hand\'s',
+        '    int pointer;                   // 1: the pointer hand\'s controller, 0: the modifier hand\'s, 2: always the left controller',
         '    const char *const *base[2];    // [0] right-handed, [1] left-handed',
         '    const char *const *mask[2];',
         '} XrGlyphSvg;',

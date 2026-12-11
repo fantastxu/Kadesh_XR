@@ -2685,6 +2685,10 @@ FSM Tutorial10
             TutSetPointerTargetXYFE("PointerXY", 520, 450);
             TutEnableFlags("BuildClose");
 //            TutShowImages("Tut_Mouse_ButtonL");
+#ifdef HW_ENABLE_XR
+            // the text names the controller action (Close or press B): show B (voice is muted)
+            TutShowImages("Tut_Mouse_ButtonL,Tut_XR_ButtonB");
+#endif
             TutShowBackButton();
             TutRedrawEverything();
             TutResetGameMessageQueue();
@@ -2698,6 +2702,9 @@ FSM Tutorial10
                 TutDisableEverything();
                 TutEnableFlags("GameRunning,PauseGame,TaskbarClose");
 //                TutHideImages();
+#ifdef HW_ENABLE_XR
+                TutHideImages();
+#endif
                 JUMP Main;
             ENDIF
         ENDWATCH
@@ -5915,6 +5922,10 @@ FSM Tutorial10
         INIT
             TutShowText(LSTRING_LessonTitleAltFocus);
             SpeechEvent(TUT_10_ALT_Focusing,0);
+#ifdef HW_ENABLE_XR
+            // the title names the button (X; voice is muted): show its glyph
+            TutShowImages("Tut_Key_Alt");
+#endif
             TutShowNextButton();
             TutShowPrevButton();
         ENDINIT
@@ -6012,6 +6023,10 @@ FSM Tutorial10
             SpeechEvent(TUT_10_3_PracticeAndUnPause,0);
             TutShowBackButton();
 //image of p button
+#ifdef HW_ENABLE_XR
+            // the text names the menu button (voice is muted): show its glyph
+            TutShowImages("Tut_XR_Menu");
+#endif
             TutResetGameMessageQueue();
         ENDINIT
 
@@ -6020,6 +6035,9 @@ FSM Tutorial10
                 TutEnableFlags("GameRunning,PauseGame,Attack,ClickSelect,BandSelect,Focus,Formation,ContextFormDelta,ContextFormBroad,ContextFormX,ContextFormClaw,ContextFormWall,ContextFormSphere");
                 TutForceUnpaused();
                 TutHideText();
+#ifdef HW_ENABLE_XR
+                TutHideImages();
+#endif
             ENDIFONCE
 
             IF (VarGet("G_HelplessDead"))

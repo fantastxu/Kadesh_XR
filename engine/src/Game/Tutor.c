@@ -247,7 +247,7 @@ featom tutBackAtom =
 };
 
 
-#define TUT_NUM_IMAGES 33
+#define TUT_NUM_IMAGES 35
 
 #define TUT_NEXT_ON     0
 #define TUT_NEXT_OFF    1
@@ -293,6 +293,8 @@ char *tutImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Middle_RollU",
     "Tut_Mouse_Middle_RollUD",
     "Tut_Mouse_Lbandbox",
+    "Tut_XR_ButtonB",           // XR build only: glyph, no image file
+    "Tut_XR_Menu",
     ""
 };
 
@@ -330,6 +332,8 @@ char *tutFrenchImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Middle_RollU",
     "Tut_Mouse_Middle_RollUD",
     "Tut_Mouse_Lbandbox",
+    "Tut_XR_ButtonB",           // XR build only: glyph, no image file
+    "Tut_XR_Menu",
     ""
 };
 
@@ -367,6 +371,8 @@ char *tutGermanImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Middle_RollU",
     "Tut_Mouse_Middle_RollUD",
     "Tut_Mouse_Lbandbox",
+    "Tut_XR_ButtonB",           // XR build only: glyph, no image file
+    "Tut_XR_Menu",
     ""
 };
 
@@ -404,6 +410,8 @@ char *tutSpanishImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Middle_RollU",
     "Tut_Mouse_Middle_RollUD",
     "Tut_Mouse_Lbandbox",
+    "Tut_XR_ButtonB",           // XR build only: glyph, no image file
+    "Tut_XR_Menu",
     ""
 };
 
@@ -441,6 +449,8 @@ char *tutItalianImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Middle_RollU",
     "Tut_Mouse_Middle_RollUD",
     "Tut_Mouse_Lbandbox",
+    "Tut_XR_ButtonB",           // XR build only: glyph, no image file
+    "Tut_XR_Menu",
     ""
 };
 
@@ -1699,7 +1709,10 @@ udword tutProcessBackButton(struct tagRegion *reg, smemsize ID, udword event, ud
         if((tutPrevVisible) && (tutLastLessonName[0]))
             strcpy(tutCurrLessonName, tutLastLessonName);
 
-        if (fileExists(tutCurrLessonName, 0) && (VerifySaveFile(tutCurrLessonName) == VERIFYSAVEFILE_OK))
+        // Saves live under the user settings path (SaveGame, VerifySaveFile). With flags 0 this
+        // looked in the data dir: the same folder on Windows and the Mac, but not on Android or
+        // Linux (<home>/.homeworld), where Restart Lesson did nothing.
+        if (fileExists(tutCurrLessonName, FF_UserSettingsPath) && (VerifySaveFile(tutCurrLessonName) == VERIFYSAVEFILE_OK))
         {
             tutEnableEverything();
             spMainScreen();
@@ -1834,6 +1847,8 @@ static const struct { const char *image; XrGlyph glyph; } tutXrGlyphMap[] =
     { "Tut_Key_Alt",                XRG_ALT },        // modifier X (left-handed: A)
     { "Tut_Key_Space",              XRG_SENSORS },    // modifier stick, short press
     { "Tut_Key_Tab",                XRG_NEXT_FORMATION }, // modifier stick pushed right and held
+    { "Tut_XR_ButtonB",             XRG_BACK },       // pointer B (left-handed: Y): Escape
+    { "Tut_XR_Menu",                XRG_MENU },       // the left controller's menu button: pause
 };
 
 // The glyph that replaces image tutImageList[index], or -1 (no glyphs, or kept as it is).
@@ -2074,8 +2089,8 @@ void tutInitialize(void)
     }
     while( tutImageList[i][0] )
     {
-        if (tutImageGlyph(i) >= 0)
-        {   // replaced by a controller glyph: not loaded
+        if (tutImageGlyph(i) >= 0 || strncasecmp(tutImageList[i], "Tut_XR_", 7) == 0)
+        {   // replaced by a controller glyph, or a glyph only (no image file): not loaded
             i++;
             continue;
         }

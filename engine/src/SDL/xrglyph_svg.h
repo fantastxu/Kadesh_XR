@@ -23,6 +23,8 @@ typedef enum
     XRG_SENSORS,
     XRG_NEXT_FORMATION,
     XRG_RADIAL,
+    XRG_BACK,
+    XRG_MENU,
     XRG_COUNT
 } XrGlyph;
 
@@ -128,8 +130,9 @@ static const char xrgF5[] =
     " stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5.8,0 M3,5 V10\" transform=\"tr"
     "anslate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"ro"
     "und\" stroke-linejoin=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\""
-    "0.6\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/><path d=\"M79.3,56.3 "
-    "H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/>";
+    "0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6"
+    "\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\""
+    " stroke-linecap=\"round\"/>";
 static const char xrgF6[] =
     "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
     "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
@@ -505,8 +508,9 @@ static const char xrgF38[] =
     "\"#5a2a00\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L"
     "5.8,0 M3,5 V10\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-wi"
     "dth=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" st"
-    "roke=\"#c9ced8\" stroke-width=\"0.6\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-widt"
-    "h=\"0.6\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/>";
+    "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" strok"
+    "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke"
+    "=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/>";
 static const char xrgF39[] =
     "<path d=\"M45.17,42.9 L40.84,40.4\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
     "d\"/><path d=\"M45.17,42.9 L40.84,40.4\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap"
@@ -581,6 +585,130 @@ static const char xrgF49[] =
     "<circle cx=\"51\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"51\" cy=\""
     "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M51,21 A15,15 0 1 1 36,36\" fill"
     "=\"none\" stroke=\"#FFB347\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>";
+static const char xrgF50[] =
+    "<path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,12"
+    "2 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fil"
+    "l-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path "
+    "d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,1"
+    "22 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fill-opac"
+    "ity=\"0.12\" stroke=\"#000\" stroke-opacity=\"0.1\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M"
+    "30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 5"
+    "4,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" fill=\"url(#gShell)\" stroke=\"#4a505b\" stroke-width=\"1"
+    ".3\" stroke-linejoin=\"round\"/><path d=\"M66,70 C74,69.5 80,68.6 81,68 C80,85 78,103 75,114 C73.6,118.4"
+    " 70,120.4 66,120.6 C70.6,104 70.6,86 66,70 Z\" fill=\"#5d636d\" fill-opacity=\"0.45\"/><path d=\"M51,74 C5"
+    "2.6,90 54,102 57,112\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.55\" stroke-width=\"1.5\" stroke-l"
+    "inecap=\"round\"/><path d=\"M36,29 C42,18 52,12.6 64,12.6 C77,12.6 87,17 93,25\" fill=\"none\" stroke=\"#ff"
+    "ffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M34,40 C34,25 47,15 6"
+    "4,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\""
+    " stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d8"
+    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12."
+    "1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
+    "0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"7"
+    "4\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#7278"
+    "88\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-wid"
+    "th=\"1.1\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"ur"
+    "l(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/><path d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"t"
+    "ranslate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"r"
+    "ound\" stroke-linejoin=\"round\"/><path d=\"M0.4,10 V0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2"
+    ".6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\""
+    " stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\""
+    " fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/>";
+static const char xrgF51[] =
+    "<path d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
+    "d\"/><path d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linec"
+    "ap=\"round\"/><path d=\"M93.05,28.23 L97.97,27.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke"
+    "-linecap=\"round\"/><path d=\"M93.05,28.23 L97.97,27.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
+    "\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
+    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
+    "width=\"2.4\" stroke-linecap=\"round\"/>";
+static const char xrgF52[] =
+    "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
+    "8,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z"
+    "\" transform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stro"
+    "ke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 9"
+    "1,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" tran"
+    "sform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.12\" stroke=\"#000\" stroke-opacity=\"0.1\" stroke-wid"
+    "th=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63"
+    " 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" fill=\"ur"
+    "l(#gShell)\" stroke=\"#4a505b\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><path d=\"M66,70 C74,69.5 80"
+    ",68.6 81,68 C80,85 78,103 75,114 C73.6,118.4 70,120.4 66,120.6 C70.6,104 70.6,86 66,70 Z\" fill=\"#5d6"
+    "36d\" fill-opacity=\"0.45\"/><path d=\"M51,74 C52.6,90 54,102 57,112\" fill=\"none\" stroke=\"#ffffff\" strok"
+    "e-opacity=\"0.55\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M36,29 C42,18 52,12.6 64,12.6 C"
+    "77,12.6 87,17 93,25\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-lin"
+    "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
+    "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
+    "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
+    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy="
+    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30\" r=\"7.2\" "
+    "fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#12131"
+    "6\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path"
+    " d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke="
+    "\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L"
+    "5.8,0 M3,5 V10\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\" stroke-wi"
+    "dth=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" st"
+    "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" strok"
+    "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke"
+    "=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/>";
+static const char xrgF53[] =
+    "<path d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
+    "d\"/><path d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linec"
+    "ap=\"round\"/><path d=\"M34.95,28.23 L30.03,27.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke"
+    "-linecap=\"round\"/><path d=\"M34.95,28.23 L30.03,27.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
+    "\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
+    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
+    "width=\"2.4\" stroke-linecap=\"round\"/>";
+static const char xrgF54[] =
+    "<circle cx=\"83\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
+static const char xrgF55[] =
+    "<circle cx=\"45\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
+static const char xrgF56[] =
+    "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
+    "8,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z"
+    "\" transform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stro"
+    "ke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 9"
+    "1,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" tran"
+    "sform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.12\" stroke=\"#000\" stroke-opacity=\"0.1\" stroke-wid"
+    "th=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63"
+    " 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" fill=\"ur"
+    "l(#gShell)\" stroke=\"#4a505b\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><path d=\"M66,70 C74,69.5 80"
+    ",68.6 81,68 C80,85 78,103 75,114 C73.6,118.4 70,120.4 66,120.6 C70.6,104 70.6,86 66,70 Z\" fill=\"#5d6"
+    "36d\" fill-opacity=\"0.45\"/><path d=\"M51,74 C52.6,90 54,102 57,112\" fill=\"none\" stroke=\"#ffffff\" strok"
+    "e-opacity=\"0.55\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M36,29 C42,18 52,12.6 64,12.6 C"
+    "77,12.6 87,17 93,25\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-lin"
+    "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
+    "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
+    "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
+    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy="
+    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8"
+    "\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0"
+    ".8\"/><circle cx=\"47\" cy=\"55\" r=\"6.0\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1\"/></g><path d"
+    "=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#"
+    "c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5."
+    "8,0 M3,5 V10\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-widt"
+    "h=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M78.6,53.3 H83.4\" fill=\"none\" stro"
+    "ke=\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M78.6,55 H83.4\" fill=\"none\" stroke="
+    "\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M78.6,56.7 H83.4\" fill=\"none\" stroke=\""
+    "#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/>";
+static const char xrgF57[] =
+    "<path d=\"M82.65,64.36 L83.52,69.28\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"ro"
+    "und\"/><path d=\"M82.65,64.36 L83.52,69.28\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-lin"
+    "ecap=\"round\"/><path d=\"M88.28,61.11 L92.11,64.32\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stro"
+    "ke-linecap=\"round\"/><path d=\"M88.28,61.11 L92.11,64.32\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2"
+    ".4\" stroke-linecap=\"round\"/><path d=\"M90.5,55 L95.5,55\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5"
+    "\" stroke-linecap=\"round\"/><path d=\"M90.5,55 L95.5,55\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
+    "\" stroke-linecap=\"round\"/><path d=\"M88.28,48.89 L92.11,45.68\" fill=\"none\" stroke=\"#101218\" stroke-wi"
+    "dth=\"5\" stroke-linecap=\"round\"/><path d=\"M88.28,48.89 L92.11,45.68\" fill=\"none\" stroke=\"#FFB347\" str"
+    "oke-width=\"2.4\" stroke-linecap=\"round\"/>";
+static const char xrgF58[] =
+    "<circle cx=\"81\" cy=\"55\" r=\"7.2\" fill=\"#fff\"/>";
 
 static const char *const xrgDoc0[] = { xrgF0, xrgF2, xrgF3, xrgF4, xrgF1, NULL };
 static const char *const xrgDoc1[] = { xrgF0, xrgF5, xrgF6, xrgF7, xrgF1, NULL };
@@ -654,13 +782,21 @@ static const char *const xrgDoc68[] = { xrgF0, xrgF5, xrgF48, xrgF7, xrgF1, NULL
 static const char *const xrgDoc69[] = { xrgF0, xrgF2, xrgF49, xrgF4, xrgF1, NULL };
 static const char *const xrgDoc70[] = { xrgF0, xrgF9, xrgF1, NULL };
 static const char *const xrgDoc71[] = { xrgF0, xrgF8, xrgF1, NULL };
+static const char *const xrgDoc72[] = { xrgF0, xrgF50, xrgF51, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc73[] = { xrgF0, xrgF52, xrgF53, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc74[] = { xrgF0, xrgF54, xrgF1, NULL };
+static const char *const xrgDoc75[] = { xrgF0, xrgF55, xrgF1, NULL };
+static const char *const xrgDoc76[] = { xrgF0, xrgF56, xrgF57, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc77[] = { xrgF0, xrgF56, xrgF57, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc78[] = { xrgF0, xrgF58, xrgF1, NULL };
+static const char *const xrgDoc79[] = { xrgF0, xrgF58, xrgF1, NULL };
 
 typedef struct
 {
     const char *name;              // lower-case id, e.g. "rotate"
     const char *label;             // word under the drawing, game font
     int labelRight[2];             // head-side corner by handedness (contact sheet only; the game centres labels)
-    int pointer;                   // 1: the pointer hand's controller, 0: the modifier hand's
+    int pointer;                   // 1: the pointer hand's controller, 0: the modifier hand's, 2: always the left controller
     const char *const *base[2];    // [0] right-handed, [1] left-handed
     const char *const *mask[2];
 } XrGlyphSvg;
@@ -685,6 +821,8 @@ static const XrGlyphSvg xrGlyphSvg[XRG_COUNT] =
     { "sensors", "PRESS", { 1, 1 }, 0, { xrgDoc60, xrgDoc61 }, { xrgDoc62, xrgDoc63 } },
     { "next_formation", "PUSH + HOLD", { 1, 1 }, 0, { xrgDoc64, xrgDoc65 }, { xrgDoc66, xrgDoc67 } },
     { "radial", "HOLD", { 1, 1 }, 0, { xrgDoc68, xrgDoc69 }, { xrgDoc70, xrgDoc71 } },
+    { "back", "PRESS", { 1, 1 }, 1, { xrgDoc72, xrgDoc73 }, { xrgDoc74, xrgDoc75 } },
+    { "menu", "PRESS", { 1, 1 }, 2, { xrgDoc76, xrgDoc77 }, { xrgDoc78, xrgDoc79 } },
 };
 
 #endif // XRGLYPH_SVG_DATA
