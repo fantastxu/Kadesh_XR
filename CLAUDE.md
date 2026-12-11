@@ -1,6 +1,6 @@
 # Homeworld XR
 
-Feasibility research: port Homeworld 1 (1999 RTS, Relic source release) to XR. Target is **Meta Quest 3** (standalone Android/OpenXR). Apple Vision Pro is deferred — it would need a full Metal renderer rewrite.
+Feasibility research: port Homeworld 1 (1999 RTS, Relic source release) to XR. Target is **Meta Quest 3** (standalone Android/OpenXR). Apple Vision Pro is deferred: visionOS has only Metal, so it needs 3B stage E (our own GL state layer, deferred since 2026-12-10) and then a Metal backend for the render layer (see `implementation-plan.md` open decisions).
 
 Dev machine: MacBook Pro M3. Quest Link is Windows-only, so every on-device test means rebuilding the APK and sideloading with adb.
 
