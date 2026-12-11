@@ -55,6 +55,7 @@
 #include "Probe.h"
 #include "Randy.h"
 #include "render.h"
+#include "rlpart.h"
 #include "ResearchGUI.h"
 #include "ResearchShip.h"
 #include "screenshot.h"
@@ -4387,60 +4388,61 @@ bool32 toDrawPulsedLine(vector linestart, vector lineend, real32 pulsesize, colo
     vecAddTo(pulseend, linestart);
 
 
-    glBegin(GL_LINES);
+    bool32 imm;
+    RL_IMM_BEGIN(imm, GL_LINES, FALSE);     // (the render layer's queue, rlpart.c)
     {
         if (draw_pulse_beg)
         {
             //draw the line from the ship to the pulse
-            glColor3ub(colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
-            glVertex3fv((GLfloat *)&linestart);
+            RL_IMM_COLOR3UB(imm, colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
+            RL_IMM_VERTEX3FV(imm, (GLfloat *)&linestart);
 
             //draw the fadein
             if (draw_fadein)
             {
-                glColor3ub(colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
-                glVertex3fv((GLfloat *)&fadestart);
-                glColor3ub(colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
-                glVertex3fv((GLfloat *)&fadestart);
+                RL_IMM_COLOR3UB(imm, colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
+                RL_IMM_VERTEX3FV(imm, (GLfloat *)&fadestart);
+                RL_IMM_COLOR3UB(imm, colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
+                RL_IMM_VERTEX3FV(imm, (GLfloat *)&fadestart);
             }
-            glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-            glVertex3fv((GLfloat *)&pulsestart);
+            RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+            RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulsestart);
 
         }
         else
         {
-            glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-            glVertex3fv((GLfloat *)&linestart);
-            glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-            glVertex3fv((GLfloat *)&pulsestart);
+            RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+            RL_IMM_VERTEX3FV(imm, (GLfloat *)&linestart);
+            RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+            RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulsestart);
         }
 
         //draw the pulse
-        glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-        glVertex3fv((GLfloat *)&pulsestart);
+        RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulsestart);
 
         if (!pulse_at_end)
         {
-            glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-            glVertex3fv((GLfloat *)&pulseend);
+            RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+            RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulseend);
 
             //draw the line from the pulse to the end of the line
-            glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-            glVertex3fv((GLfloat *)&pulseend);
+            RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+            RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulseend);
 
             //draw the fadeout
             if (draw_fadeout)
             {
-                glColor3ub(colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
-                glVertex3fv((GLfloat *)&fadeend);
-                glColor3ub(colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
-                glVertex3fv((GLfloat *)&fadeend);
+                RL_IMM_COLOR3UB(imm, colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
+                RL_IMM_VERTEX3FV(imm, (GLfloat *)&fadeend);
+                RL_IMM_COLOR3UB(imm, colRed(linecolor), colGreen(linecolor), colBlue(linecolor));
+                RL_IMM_VERTEX3FV(imm, (GLfloat *)&fadeend);
             }
         }
-        glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-        glVertex3fv((GLfloat *)&lineend);
+        RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&lineend);
     }
-    glEnd();
+    RL_IMM_END(imm);
 
     return pulse_at_end;
 }
@@ -4555,15 +4557,16 @@ void toDrawMoveFromLine(ShipPtr ship)
         return;
     }
 
-    glBegin(GL_LINES);
+    bool32 imm;
+    RL_IMM_BEGIN(imm, GL_LINES, FALSE);     // (the render layer's queue, rlpart.c)
     {
         //draw the line from the ship to the pulse
-        glColor3ub(colRed(TO_MOVE_LINE_COLOR), colGreen(TO_MOVE_LINE_COLOR), colBlue(TO_MOVE_LINE_COLOR));
-        glVertex3fv((GLfloat *)&shipback);
-        glColor3ub(colRed(TO_MOVE_LINE_COLOR), colGreen(TO_MOVE_LINE_COLOR), colBlue(TO_MOVE_LINE_COLOR));
-        glVertex3fv((GLfloat *)&ship->moveFrom);
+        RL_IMM_COLOR3UB(imm, colRed(TO_MOVE_LINE_COLOR), colGreen(TO_MOVE_LINE_COLOR), colBlue(TO_MOVE_LINE_COLOR));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&shipback);
+        RL_IMM_COLOR3UB(imm, colRed(TO_MOVE_LINE_COLOR), colGreen(TO_MOVE_LINE_COLOR), colBlue(TO_MOVE_LINE_COLOR));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&ship->moveFrom);
     }
-    glEnd();
+    RL_IMM_END(imm);
 
 
 }
@@ -4989,15 +4992,16 @@ void toPulse1(vector linestart, vector lineend, real32 pulsesize, color pulsecol
     vecAddTo(pulsestart,linestart);
     vecAddTo(pulseend,linestart);
 
-    glBegin(GL_LINES);
+    bool32 imm;
+    RL_IMM_BEGIN(imm, GL_LINES, FALSE);     // (the render layer's queue, rlpart.c)
     {
-        glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-        glVertex3fv((GLfloat *)&pulsestart);
-        glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-        glVertex3fv((GLfloat *)&pulseend);
+        RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulsestart);
+        RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulseend);
 
     }
-    glEnd();
+    RL_IMM_END(imm);
 
 }
 
@@ -5197,15 +5201,16 @@ void toPulse2(vector linestart, vector lineend, real32 pulsesize, color pulsecol
     vecAddTo(pulsestart,linestart);
     vecAddTo(pulseend,linestart);
 
-    glBegin(GL_LINES);
+    bool32 imm;
+    RL_IMM_BEGIN(imm, GL_LINES, FALSE);     // (the render layer's queue, rlpart.c)
     {
-        glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-        glVertex3fv((GLfloat *)&pulsestart);
-        glColor3ub(colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
-        glVertex3fv((GLfloat *)&pulseend);
+        RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulsestart);
+        RL_IMM_COLOR3UB(imm, colRed(pulsecolor), colGreen(pulsecolor), colBlue(pulsecolor));
+        RL_IMM_VERTEX3FV(imm, (GLfloat *)&pulseend);
 
     }
-    glEnd();
+    RL_IMM_END(imm);
 
 }
 
@@ -5474,17 +5479,18 @@ static void mrScreenFadesDraw(bool32 eyePass)
         {
             y = NIS_LetterHeight;
         }
+        bool32 imm;                 // (the render layer's queue, rlpart.c)
         glEnable(GL_BLEND);
-        glBegin(GL_TRIANGLE_STRIP);
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
-        glColor4f(0.0f, 0.0f, 0.0f, nisBlackFade);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
-        glEnd();
+        RL_IMM_BEGIN(imm, GL_TRIANGLE_STRIP, TRUE);
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, nisBlackFade);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, nisBlackFade);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, nisBlackFade);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(y - NIS_EXCESSSCISSORMARGIN));
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, nisBlackFade);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight - y + NIS_EXCESSSCISSORMARGIN));
+        RL_IMM_END(imm);
         glDisable(GL_BLEND);
     }
 

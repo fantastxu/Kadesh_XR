@@ -101,6 +101,40 @@ void rlPart2DAdd(udword primitive, const real32 (*xy)[2], const ubyte (*colors)[
 // colour, under rlPart2DBegin's conditions. FALSE (draw it the old way) if the queue can't
 // take it or HW_RL_UI=0 (debug.hw.rlui, read again twice a second on Android).
 bool32 rlPartUIQuad(const real32 xy[8], const real32 uv[8]);
+// Immediate mode (3B D-8): the glBegin/glEnd draws left outside the other items (NIS fades,
+// static, letterbox bars, the subtitle bar, the controller's laser, move-to lines, small
+// asteroids, the sensors manager's nebula strands). rlPartImmBegin takes the GL state now
+// (twoD: 2D with the game's own blending, as rlPart2DBegin; else 3D like the effects: no
+// texturing, blending off or one of rndAdditiveBlends's) and returns FALSE (draw with
+// glBegin) if the queue can't take it or HW_RL_NIS=0 (debug.hw.rlnis, read again twice a
+// second on Android). Then colours, texture coordinates and vertices as between glBegin
+// and glEnd, and rlPartImmEnd (queues them; the current colour and texture coordinate as
+// glEnd leaves them). The RL_IMM_* macros pick the path by a flag the caller keeps.
+bool32 rlPartNisOn(void);
+bool32 rlPartImmBegin(udword mode, bool32 twoD);
+void rlPartImmColor4f(real32 r, real32 g, real32 b, real32 a);
+void rlPartImmTexCoord2f(real32 u, real32 v);
+void rlPartImmVertex3f(real32 x, real32 y, real32 z);
+void rlPartImmEnd(void);
+#define RL_IMM_BEGIN(imm, mode, twoD)   do { (imm) = rlPartImmBegin(mode, twoD); if (!(imm)) glBegin(mode); } while (0)
+#define RL_IMM_END(imm)                 do { if (imm) rlPartImmEnd(); else glEnd(); } while (0)
+#define RL_IMM_COLOR3UB(imm, r, g, b)   do { if (imm) rlPartImmColor4f((r) / 255.0f, (g) / 255.0f, (b) / 255.0f, 1.0f); \
+                                             else glColor3ub(r, g, b); } while (0)
+#define RL_IMM_COLOR4UB(imm, r, g, b, a) do { if (imm) rlPartImmColor4f((r) / 255.0f, (g) / 255.0f, (b) / 255.0f, (a) / 255.0f); \
+                                             else glColor4ub(r, g, b, a); } while (0)
+#define RL_IMM_COLOR4F(imm, r, g, b, a) do { if (imm) rlPartImmColor4f(r, g, b, a); else glColor4f(r, g, b, a); } while (0)
+#define RL_IMM_TEXCOORD2F(imm, u, v)    do { if (imm) rlPartImmTexCoord2f(u, v); else glTexCoord2f(u, v); } while (0)
+#define RL_IMM_VERTEX2F(imm, x, y)      do { if (imm) rlPartImmVertex3f(x, y, 0.0f); else glVertex2f(x, y); } while (0)
+#define RL_IMM_VERTEX3F(imm, x, y, z)   do { if (imm) rlPartImmVertex3f(x, y, z); else glVertex3f(x, y, z); } while (0)
+#define RL_IMM_VERTEX3FV(imm, p)        do { const GLfloat *rlImmP_ = (const GLfloat *)(p); \
+                                             if (imm) rlPartImmVertex3f(rlImmP_[0], rlImmP_[1], rlImmP_[2]); \
+                                             else glVertex3fv(rlImmP_); } while (0)
+// A 2D quad with GL lighting on (the loading screen's progress bar): FALSE (draw it the old
+// way) unless the queue can take it (as rlPart2DBegin, HW_RL_NIS on) and the lighting is
+// what this works out (no colour material, at most lights 0 and 1, directional). Else
+// color is its lit colour (one for the whole quad; xy: its first three corners, for its
+// facing under two-sided lighting), to be queued with rlPart2DAdd and rlPartEnd.
+bool32 rlPart2DLitBegin(const real32 (*xy)[2], ubyte color[4]);
 // What is queued from now on is drawn shifted by (dx, dy) in the right eye's NDC when a
 // one-pass eye pass draws both eyes (render.c's rndXrAnchor2D: 2D at a point of the 3D
 // scene, projected with the left eye's matrices). 0, 0 for none.

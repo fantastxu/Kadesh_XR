@@ -396,6 +396,24 @@ void primRectSolid2(rectangle *rect, color c)
         p2dSolidRect(rect, colRed(c), colGreen(c), colBlue(c), P2D_A4(colAlpha(c)));
         return;
     }
+    if (glIsEnabled(GL_LIGHTING))
+    {   // lighting left on (the loading screen's progress bar): the lit colour, not c
+        real32 xy[3][2] = { { primScreenToGLX(rect->x0), primScreenToGLY(rect->y0) },
+                            { primScreenToGLX(rect->x0), primScreenToGLY(rect->y1) },
+                            { primScreenToGLX(rect->x1), primScreenToGLY(rect->y0) } };
+        ubyte lit[4];
+        if (rlPart2DLitBegin((const real32 (*)[2])xy, lit))
+        {
+            p2dV(0, primScreenToGLX(rect->x0), primScreenToGLY(rect->y0), lit[0], lit[1], lit[2], lit[3]);
+            p2dV(1, primScreenToGLX(rect->x0), primScreenToGLY(rect->y1), lit[0], lit[1], lit[2], lit[3]);
+            p2dV(2, primScreenToGLX(rect->x1), primScreenToGLY(rect->y0), lit[0], lit[1], lit[2], lit[3]);
+            p2dV(3, primScreenToGLX(rect->x1), primScreenToGLY(rect->y1), lit[0], lit[1], lit[2], lit[3]);
+            p2dEmit(GL_TRIANGLE_STRIP, 4, FALSE, 0.0f);
+            rlPartEnd();
+            primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));  // (the old path's current colour)
+            return;
+        }
+    }
     P2D_COUNT(XRCOUNT_2D_OLD);
     glBegin(GL_TRIANGLE_STRIP);
     primColor4ub(colRed(c), colGreen(c), colBlue(c), colAlpha(c));

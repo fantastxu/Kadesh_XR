@@ -1299,16 +1299,17 @@ renderDerelictAsDot:
         sdword t;
         nebulae_t* neb = &nebNebulae[index];
 
-        glBegin(GL_LINES);
+        bool32 imm;                     // (the render layer's queue, rlpart.c)
+        RL_IMM_BEGIN(imm, GL_LINES, FALSE);
         for (t = 0; t < neb->numTendrils; t++)
         {
             color c = neb->tendrilTable[t].colour;
-            glColor4ub(colRed(c), colGreen(c), colBlue(c), 192);
-            glVertex3fv((GLfloat*)&neb->tendrilTable[t].a->position);
-            glColor4ub(colRed(c), colGreen(c), colBlue(c), 192);
-            glVertex3fv((GLfloat*)&neb->tendrilTable[t].b->position);
+            RL_IMM_COLOR4UB(imm, colRed(c), colGreen(c), colBlue(c), 192);
+            RL_IMM_VERTEX3FV(imm, &neb->tendrilTable[t].a->position);
+            RL_IMM_COLOR4UB(imm, colRed(c), colGreen(c), colBlue(c), 192);
+            RL_IMM_VERTEX3FV(imm, &neb->tendrilTable[t].b->position);
         }
-        glEnd();
+        RL_IMM_END(imm);
     }
     glDisable(GL_BLEND);
 

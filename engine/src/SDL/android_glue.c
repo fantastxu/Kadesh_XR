@@ -138,6 +138,10 @@ static void setupPaths(void)
         {
             setenv("HW_RL_UI", value, 1);       // render layer: 0 = front-end bitmaps, loading screen the old way
         }
+        if (__system_property_get("debug.hw.rlnis", value) > 0)
+        {
+            setenv("HW_RL_NIS", value, 1);      // render layer: 0 = immediate-mode leftovers (fades, static, ...) the old way
+        }
         if (__system_property_get("debug.hw.rlbg", value) > 0)
         {
             setenv("HW_RL_BG", value, 1);       // render layer: 0 = background the old way (rlbg.c)

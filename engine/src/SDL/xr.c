@@ -2453,6 +2453,9 @@ int xrFrameBegin(void)
                              xrPerfSensorsOnePass(), perfCounts[XRCOUNT_SM_ANCHORS] / (double)fpsFrames);
                         LOGI("perf new renderer: front-end bitmaps, loading screen %.0f queued, %.0f old path per frame",
                              perfCounts[XRCOUNT_UI] / (double)fpsFrames, perfCounts[XRCOUNT_UI_OLD] / (double)fpsFrames);
+                        LOGI("perf new renderer: immediate mode (fades, static, bars, laser, move lines, asteroids, ...) %.1f queued (%.0f vertices), %.1f old path per frame",
+                             perfCounts[XRCOUNT_NIS] / (double)fpsFrames, perfCounts[XRCOUNT_NIS_VERTICES] / (double)fpsFrames,
+                             perfCounts[XRCOUNT_NIS_OLD] / (double)fpsFrames);
                     }
                     {   // what still draws through gl4es (glinc.h)
                         static unsigned int gl4esLast;

@@ -68,6 +68,7 @@ enum { XRCOUNT_SHIPS, XRCOUNT_EFFECTS, XRCOUNT_POLYS,   // per eye pass, summed
        XRCOUNT_GL4ES_EYE,                                  // draws made through gl4es in the eye passes
        XRCOUNT_PLANET, XRCOUNT_PLANET_OLD,                 // planets (rlMeshWorldRender): native, old path
        XRCOUNT_SM_ANCHORS,                                 // sensors manager, one-pass eye pass: 2D items moved for the right eye
+       XRCOUNT_NIS, XRCOUNT_NIS_OLD, XRCOUNT_NIS_VERTICES, // immediate-mode draws (rlPartImm*, lit 2D): queued, old path; vertices queued
        XRCOUNT_COUNT };
 void xrPerfAdd(int slot, unsigned long long ticks);
 void xrPerfCount(int slot, int n);

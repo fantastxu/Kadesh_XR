@@ -41,6 +41,7 @@
 #include "StringSupport.h"
 #include "Tracking.h"
 #include "Universe.h"
+#include "rlpart.h"
 #include "UnivUpdate.h"
 
 #ifndef SW_Render
@@ -5287,6 +5288,7 @@ void nisStaticDraw(nisstatic *snow)
     real32 one = primScreenToGLScaleY(1);
     real32 red, green, blue, alpha, hue, lum, sat;
     real32 minHue, maxHue, minLum, maxLum, minSat, maxSat, minAlpha, maxAlpha;
+    bool32 imm;                         // (the render layer's queue, rlpart.c)
 
     shortest = (snow->width - snow->widthVariation) / 2.0f;
     longest = (snow->width + snow->widthVariation) / 2.0f;
@@ -5302,7 +5304,7 @@ void nisStaticDraw(nisstatic *snow)
             glEnable(GL_BLEND);
         }
         rndGLStateLog("Textured Static");
-        glBegin(GL_TRIANGLES);
+        RL_IMM_BEGIN(imm, GL_TRIANGLES, TRUE);
         while (nLines)
         {
             y0 = frandyrandombetween(RANDOM_STATIC, top, bottom);
@@ -5316,24 +5318,24 @@ void nisStaticDraw(nisstatic *snow)
             s1 = s0 + width * 2 * MAIN_WindowWidth / NIS_NoiseTextureWidth;
             t0 = frandyrandom(RANDOM_STATIC, 1.0f);
 
-            glTexCoord2f(s0, t0);
-            glVertex2f(x0, y1);
+            RL_IMM_TEXCOORD2F(imm, s0, t0);
+            RL_IMM_VERTEX2F(imm, x0, y1);
 
-            glTexCoord2f(s0, t0);
-            glVertex2f(x0, y0);
+            RL_IMM_TEXCOORD2F(imm, s0, t0);
+            RL_IMM_VERTEX2F(imm, x0, y0);
 
-            glTexCoord2f(s1, t0);
-            glVertex2f(x1, y0);
+            RL_IMM_TEXCOORD2F(imm, s1, t0);
+            RL_IMM_VERTEX2F(imm, x1, y0);
 
 
-            glTexCoord2f(s0, t0);
-            glVertex2f(x0, y1);
+            RL_IMM_TEXCOORD2F(imm, s0, t0);
+            RL_IMM_VERTEX2F(imm, x0, y1);
 
-            glTexCoord2f(s1, t0);
-            glVertex2f(x1, y0);
+            RL_IMM_TEXCOORD2F(imm, s1, t0);
+            RL_IMM_VERTEX2F(imm, x1, y0);
 
-            glTexCoord2f(s1, t0);
-            glVertex2f(x1, y1);
+            RL_IMM_TEXCOORD2F(imm, s1, t0);
+            RL_IMM_VERTEX2F(imm, x1, y1);
 
         }
     }
@@ -5351,7 +5353,7 @@ void nisStaticDraw(nisstatic *snow)
         {                                                   //if it uses an alpha texture
             glEnable(GL_BLEND);
         }
-        glBegin(GL_LINES);
+        RL_IMM_BEGIN(imm, GL_LINES, TRUE);
         while (nLines)
         {
             hue = frandyrandombetween(RANDOM_STATIC, minHue, maxHue);
@@ -5365,13 +5367,13 @@ void nisStaticDraw(nisstatic *snow)
             x0 -= width;
             x1 += width;
             nLines--;
-            glColor4f(red, green, blue, alpha);
-            glVertex2f(x0, y0);
-            glColor4f(red, green, blue, alpha);
-            glVertex2f(x1, y0);
+            RL_IMM_COLOR4F(imm, red, green, blue, alpha);
+            RL_IMM_VERTEX2F(imm, x0, y0);
+            RL_IMM_COLOR4F(imm, red, green, blue, alpha);
+            RL_IMM_VERTEX2F(imm, x1, y0);
         }
     }
-    glEnd();
+    RL_IMM_END(imm);
     glDisable(GL_BLEND);
     rndTextureEnable(FALSE);
 }

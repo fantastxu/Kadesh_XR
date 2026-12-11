@@ -2353,13 +2353,14 @@ void rndXrPointerDraw(Camera *camera)
         }
         GLboolean cull = glIsEnabled(GL_CULL_FACE);
         glDisable(GL_CULL_FACE);                // the ribbon's winding depends on the view
+        bool32 imm;                             // (the render layer's queue, rlpart.c)
         glColor3ub(colRed(RND_XR_LASER_COLOR), colGreen(RND_XR_LASER_COLOR), colBlue(RND_XR_LASER_COLOR));
-        glBegin(GL_TRIANGLE_STRIP);
-        glVertex3f(a.x - side[0][0], a.y - side[0][1], a.z - side[0][2]);
-        glVertex3f(a.x + side[0][0], a.y + side[0][1], a.z + side[0][2]);
-        glVertex3f(b.x - side[1][0], b.y - side[1][1], b.z - side[1][2]);
-        glVertex3f(b.x + side[1][0], b.y + side[1][1], b.z + side[1][2]);
-        glEnd();
+        RL_IMM_BEGIN(imm, GL_TRIANGLE_STRIP, FALSE);
+        RL_IMM_VERTEX3F(imm, a.x - side[0][0], a.y - side[0][1], a.z - side[0][2]);
+        RL_IMM_VERTEX3F(imm, a.x + side[0][0], a.y + side[0][1], a.z + side[0][2]);
+        RL_IMM_VERTEX3F(imm, b.x - side[1][0], b.y - side[1][1], b.z - side[1][2]);
+        RL_IMM_VERTEX3F(imm, b.x + side[1][0], b.y + side[1][1], b.z + side[1][2]);
+        RL_IMM_END(imm);
         if (cull) glEnable(GL_CULL_FACE);
     }
     primLine3(&a, &b, RND_XR_LASER_COLOR);
@@ -3231,17 +3232,18 @@ void rndDrawAsteroid0(sdword n)
     sdword  index;
     color   c;
     vector* v;
+    bool32  imm;
 
     glPointSize(2.0f);
-    glBegin(GL_POINTS);
+    RL_IMM_BEGIN(imm, GL_POINTS, FALSE);    // (the render layer's queue, rlpart.c)
     for (index = 0; index < n; index++)
     {
         c = asteroid0Data[index].c;
         v = asteroid0Data[index].position;
-        glColor3ub(colRed(c), colGreen(c), colBlue(c));
-        glVertex3fv((GLfloat*)v);
+        RL_IMM_COLOR3UB(imm, colRed(c), colGreen(c), colBlue(c));
+        RL_IMM_VERTEX3FV(imm, v);
     }
-    glEnd();
+    RL_IMM_END(imm);
     glPointSize(1.0f);
 }
 
@@ -5255,6 +5257,7 @@ void rndDrawScissorBars(bool32 scissorEnabled)
 {
     sdword y;
     real32 GLy, oneGLy;
+    bool32 imm;                         // (the render layer's queue, rlpart.c)
 
     if (nisScissorFade == 0.0f && !scissorEnabled)
     {
@@ -5271,48 +5274,48 @@ void rndDrawScissorBars(bool32 scissorEnabled)
         dbgAssertOrIgnore(!nisFullyScissored || !scissorEnabled);
         dbgAssertOrIgnore((nisScissorFade > 0.0f && nisScissorFade <= 1.0f) || !scissorEnabled);
         glColor3f(MR_LetterboxGrey);
-        glBegin(GL_TRIANGLES);
+        RL_IMM_BEGIN(imm, GL_TRIANGLES, TRUE);
         //top grey part
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(0));
-        glVertex2f(primScreenToGLX(-1), GLy);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(0));
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), GLy);
         
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
-        glVertex2f(primScreenToGLX(-1), GLy);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), GLy);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), GLy);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), GLy);
         
         //bottom scissor part
-        glVertex2f(primScreenToGLX(-1), oneGLy);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight));
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), oneGLy);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight));
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
         
-        glVertex2f(primScreenToGLX(-1), oneGLy);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), oneGLy);
-        glEnd();
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), oneGLy);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), oneGLy);
+        RL_IMM_END(imm);
 
         glEnable(GL_BLEND);
         glColor4f(0.0f, 0.0f, 0.0f, nisScissorFade);
     }
-    glBegin(GL_TRIANGLES);
+    RL_IMM_BEGIN(imm, GL_TRIANGLES, TRUE);
     //top scissor part
-    glVertex2f(primScreenToGLX(-1), primScreenToGLY(0));
-    glVertex2f(primScreenToGLX(-1), GLy);
-    glVertex2f(primScreenToGLX(MAIN_WindowWidth), GLy);
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(0));
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), GLy);
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), GLy);
     
-    glVertex2f(primScreenToGLX(-1), primScreenToGLY(0));
-    glVertex2f(primScreenToGLX(MAIN_WindowWidth), GLy);
-    glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(0));
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), GLy);
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
     
     //bottom scissor part
-    glVertex2f(primScreenToGLX(-1), oneGLy);
-    glVertex2f(primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight));
-    glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), oneGLy);
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(MAIN_WindowHeight));
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
     
-    glVertex2f(primScreenToGLX(-1), oneGLy);
-    glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
-    glVertex2f(primScreenToGLX(MAIN_WindowWidth), oneGLy);
-    glEnd();
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), oneGLy);
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(MAIN_WindowHeight));
+    RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), oneGLy);
+    RL_IMM_END(imm);
     glDisable(GL_BLEND);
 }
 

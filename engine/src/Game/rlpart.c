@@ -77,6 +77,7 @@ static const char rlpVertexShader[] =
     "varying vec2 vTexCoord;\n"
     "uniform float uPointSize;\n"      // GL_POINTS runs: the old glPointSize (square points)
     "attribute vec2 aEyeOffset;\n"     // the right eye's NDC shift (rlPart2DEyeOffset)
+    "uniform vec4 uClipPlane;\n"       // GL_CLIP_PLANE0 in eye space (enabled only then)
     "#define RL_EYE_OFFSET(e) ((e) == 1 ? aEyeOffset : vec2(0.0))\n"
     RL_NATIVE_STEREO_GLSL
     "void main()\n"
@@ -87,6 +88,9 @@ static const char rlpVertexShader[] =
     "    vMode = aMode.xyz;\n"
     "    vTexCoord = aTexCoord;\n"
     "    rlStereoPosition(vec4(aPosition, 1.0));\n"
+    "#ifdef RL_CLIP\n"
+    "    gl_ClipDistance[2] = dot(uClipPlane, vec4(aPosition, 1.0));\n"
+    "#endif\n"
     "}\n";
 
 static const char rlpFragmentShader[] =
@@ -140,7 +144,8 @@ static const char rlpFragmentShader[] =
 static GLuint rlpProgram;
 static int rlpProgramFailed;
 static rlNativeStereoUniforms rlpStereo;
-static GLint rlpUTexture, rlpUAlphaTest, rlpUTint, rlpUPointSize;
+static GLint rlpUTexture, rlpUAlphaTest, rlpUTint, rlpUPointSize, rlpUClipPlane;
+#define RLP_CLIP_DISTANCE2  0x3002  // GL_CLIP_DISTANCE2_EXT (0 and 1 are the eyes' edges)
 /*-----------------------------------------------------------------------------
     Vertex buffers. Each flush uploads the queue into a buffer of its own that the GPU is
     done with: reused only RLP_REUSE_FRAMES frames later. Re-specifying one buffer at each
@@ -194,6 +199,8 @@ typedef struct
     GLint blendSrc, blendDst;
     GLint projection;               // rlpProjections index
     GLint depthTest, depthFunc;     // (overlays draw twice: depth test GL_GREATER, then GL_LEQUAL)
+    GLint clipOn;                   // GL_CLIP_PLANE0 (a hyperspace window, HS.c): clipPlane in eye space
+    GLfloat clipPlane[4];
 }
 rlpState;
 
@@ -228,6 +235,8 @@ static rlpRun *rlpRuns;
 static sdword rlpNRuns, rlpRunAlloc;
 static GLboolean rlpDepthTest;      // now, for what is queued next
 static GLint rlpDepthFunc;
+static GLint rlpClipOn;             // GL_CLIP_PLANE0 now (rlpBegin), its eye-space plane
+static GLfloat rlpClipPlane[4];
 static GLboolean rlpColorMask[4];   // (the UI layer pass runs the 3D with colour writes masked)
 static GLint rlpViewport[4], rlpScissor[4];
 static GLboolean rlpScissorTest;    // (the viewport and scissor aren't draws: queued draws keep theirs)
@@ -237,6 +246,7 @@ static int rlp2DSwitch = 1;         // HW_RL_2D=0 (debug.hw.rl2d): 2D primitives
 static int rlpPrimSwitch = 1;       // HW_RL_PRIM=0 (debug.hw.rlprim): 3D primitives the old way
 static int rlpNebSwitch = 1;        // HW_RL_NEB=0 (debug.hw.rlneb): nebulae, dust clouds, hyperspace the old way
 static int rlpUISwitch = 1;         // HW_RL_UI=0 (debug.hw.rlui): front-end bitmaps, loading screen the old way
+static int rlpNisSwitch = 1;        // HW_RL_NIS=0 (debug.hw.rlnis): cutscene 2D and the rest (rlPartImm*) the old way
 
 static void rlpBeforeDraw(void)
 {
@@ -254,6 +264,7 @@ static void rlpSwitches(void)
         const char *tint = getenv("HW_RL_TINT");
         const char *twoD = getenv("HW_RL_2D");
         const char *ui = getenv("HW_RL_UI");
+        const char *nis = getenv("HW_RL_NIS");
         rlpGeneration = rlGeneration();
         rlpProgram = 0;
         rlpProgramFailed = 0;
@@ -267,12 +278,14 @@ static void rlpSwitches(void)
         rlpNebSwitch = neb == NULL || atoi(neb) != 0;
         rlp2DSwitch = twoD == NULL || atoi(twoD) != 0;
         rlpUISwitch = ui == NULL || atoi(ui) != 0;
+        rlpNisSwitch = nis == NULL || atoi(nis) != 0;
         rlpTint = (tint != NULL && atoi(tint) != 0) ? 0.6f : 0.0f;
         printf("rl: particles %s\n", rlpSwitch ? "on" : "off (HW_RL_PART=0)");
         printf("rl: 3D primitives %s\n", rlpPrimSwitch ? "on" : "off (HW_RL_PRIM=0)");
         printf("rl: nebulae, dust clouds, hyperspace %s\n", rlpNebSwitch ? "on" : "off (HW_RL_NEB=0)");
         printf("rl: 2D primitives, text, cursor %s\n", rlp2DSwitch ? "on" : "off (HW_RL_2D=0)");
         printf("rl: front-end bitmaps, loading screen %s\n", rlpUISwitch ? "on" : "off (HW_RL_UI=0)");
+        printf("rl: cutscene 2D, fades, static, the rest %s\n", rlpNisSwitch ? "on" : "off (HW_RL_NIS=0)");
     }
 #ifdef __ANDROID__
     {   // switch while running (A/B on a paused frame)
@@ -301,6 +314,10 @@ static void rlpSwitches(void)
             if (__system_property_get("debug.hw.rlui", value) > 0)
             {
                 rlpUISwitch = atoi(value) != 0;
+            }
+            if (__system_property_get("debug.hw.rlnis", value) > 0)
+            {
+                rlpNisSwitch = atoi(value) != 0;
             }
             if (__system_property_get("debug.hw.rltint", value) > 0)
             {
@@ -335,6 +352,7 @@ static bool32 rlpReady(void)
         rlpUAlphaTest = rlNativeUniform(rlpProgram, "uAlphaTest");
         rlpUTint = rlNativeUniform(rlpProgram, "uTint");
         rlpUPointSize = rlNativeUniform(rlpProgram, "uPointSize");
+        rlpUClipPlane = rlNativeUniform(rlpProgram, "uClipPlane");
     }
     return TRUE;
 }
@@ -353,9 +371,22 @@ static bool32 rlpBegin(bool32 mesh)
     {   // lit sprites, fog: not in the shader (mesh particles check each material run)
         return FALSE;
     }
+    rlpClipOn = 0;
     if (glIsEnabled(GL_CLIP_PLANE0))
-    {   // a ship slicing through a hyperspace window (HS.c): the queue doesn't clip
-        return FALSE;
+    {   // what is drawn while a ship slices through a hyperspace window (HS.c): clipped by
+        // the plane in eye space (as GL keeps it), gl_ClipDistance[2], if the driver has
+        // clip distances (and not with HW_RL_NIS=0)
+        GLdouble eq[4] = { 0.0, 0.0, 0.0, 1.0 };
+        if (!rlpNisSwitch || !rlNativeStereoOneDraw())
+        {
+            return FALSE;
+        }
+        glGetClipPlane(GL_CLIP_PLANE0, eq);
+        rlpClipOn = 1;
+        rlpClipPlane[0] = (GLfloat)eq[0];
+        rlpClipPlane[1] = (GLfloat)eq[1];
+        rlpClipPlane[2] = (GLfloat)eq[2];
+        rlpClipPlane[3] = (GLfloat)eq[3];
     }
     glGetFloatv(GL_PROJECTION_MATRIX, projection);
     depthTest = glIsEnabled(GL_DEPTH_TEST);
@@ -477,6 +508,15 @@ static rlpVertex *rlpAddState(sdword n, const rlpState *state)
     s.projection = rlpNProjections - 1;
     s.depthTest = rlpDepthTest ? 1 : 0;
     s.depthFunc = rlpDepthFunc;
+    s.clipOn = rlpClipOn;
+    if (rlpClipOn)
+    {
+        memcpy(s.clipPlane, rlpClipPlane, sizeof(s.clipPlane));
+    }
+    else
+    {
+        memset(s.clipPlane, 0, sizeof(s.clipPlane));
+    }
 
     if (rlpNRuns == 0 || memcmp(&rlpRuns[rlpNRuns - 1].state, &s, sizeof(s)) != 0)
     {
@@ -921,6 +961,434 @@ bool32 rlPartUIQuad(const real32 xy[8], const real32 uv[8])
     return TRUE;
 }
 
+/*-----------------------------------------------------------------------------
+    Immediate mode (3B stage D-8): the scattered glBegin/glEnd draws left after the other
+    items (NIS fades, static and letterbox bars, subtitle bar, the controller's laser, the
+    move-to lines, small asteroids, the sensors manager's nebula strands). The caller
+    records its vertices here instead of glBegin/glColor/glVertex/glEnd (rlpart.h's
+    RL_IMM_* macros), with the GL state at rlPartImmBegin; rlPartImmEnd splits strips,
+    fans and loops as GL orders them and queues the result: 2D with the game's own
+    blending (rlPart2DAdd), 3D like the effects (rlPartLines/Triangles/Points). The current
+    colour and texture coordinate are left as glEnd would leave them.
+-----------------------------------------------------------------------------*/
+static struct
+{
+    int twoD, mode, blend, depthMask, cull, colorSet, texSet;
+    GLfloat lineWidth, pointSize;
+    GLfloat color[4], tex[2];       // current colour, texture coordinate
+    sdword n, alloc;
+    real32 (*xyz)[3];
+    real32 (*uv)[2];
+    ubyte (*col)[4];
+    // the primitives' vertices (rlpImmEmit)
+    sdword nOut, allocOut;
+    real32 (*outXYZ)[3];
+    real32 (*outXY)[2];
+    real32 (*outUV)[2];
+    ubyte (*outCol)[4];
+}
+rlpImm;
+
+bool32 rlPartNisOn(void)
+{
+    rlpSwitches();
+    return rlpNisSwitch;
+}
+
+bool32 rlPartImmBegin(udword mode, bool32 twoD)
+{
+    switch (mode)
+    {
+        case GL_POINTS: case GL_LINES: case GL_LINE_STRIP: case GL_LINE_LOOP:
+        case GL_TRIANGLES: case GL_TRIANGLE_STRIP: case GL_TRIANGLE_FAN:
+            break;
+        default:
+            goto old;
+    }
+    if (!rlPartNisOn())
+    {
+        goto old;
+    }
+    if (twoD)
+    {
+        if (!rlp2DBegin(FALSE))
+        {
+            goto old;
+        }
+        if ((mode == GL_LINES || mode == GL_LINE_STRIP || mode == GL_LINE_LOOP) && glIsEnabled(GL_LINE_SMOOTH))
+        {   // (as prim2d.c's lines)
+            goto old;
+        }
+    }
+    else
+    {
+        if (glIsEnabled(GL_TEXTURE_2D) || !rlpBegin(FALSE) || (rlpImm.blend = rlPartBlendNow()) < 0)
+        {
+            goto old;
+        }
+        {
+            GLboolean depthMask = GL_TRUE;
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+            rlpImm.depthMask = depthMask ? 1 : 0;
+        }
+        rlpImm.cull = glIsEnabled(GL_CULL_FACE) ? 1 : 0;
+        glGetFloatv(GL_LINE_WIDTH, &rlpImm.lineWidth);
+        glGetFloatv(GL_POINT_SIZE, &rlpImm.pointSize);
+    }
+    rlpImm.twoD = twoD ? 1 : 0;
+    rlpImm.mode = (int)mode;
+    rlpImm.n = 0;
+    rlpImm.colorSet = rlpImm.texSet = 0;
+    glGetFloatv(GL_CURRENT_COLOR, rlpImm.color);
+    {
+        GLfloat t[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+        glGetFloatv(GL_CURRENT_TEXTURE_COORDS, t);
+        rlpImm.tex[0] = t[0];
+        rlpImm.tex[1] = t[1];
+    }
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_NIS, 1);
+#endif
+    return TRUE;
+old:
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_NIS_OLD, 1);
+#endif
+    return FALSE;
+}
+
+void rlPartImmColor4f(real32 r, real32 g, real32 b, real32 a)
+{
+    rlpImm.color[0] = r;
+    rlpImm.color[1] = g;
+    rlpImm.color[2] = b;
+    rlpImm.color[3] = a;
+    rlpImm.colorSet = 1;
+}
+
+void rlPartImmTexCoord2f(real32 u, real32 v)
+{
+    rlpImm.tex[0] = u;
+    rlpImm.tex[1] = v;
+    rlpImm.texSet = 1;
+}
+
+void rlPartImmVertex3f(real32 x, real32 y, real32 z)
+{
+    sdword i = rlpImm.n;
+    if (i == rlpImm.alloc)
+    {
+        rlpImm.alloc = rlpImm.alloc ? rlpImm.alloc * 2 : 256;
+        rlpImm.xyz = realloc(rlpImm.xyz, (size_t)rlpImm.alloc * sizeof(rlpImm.xyz[0]));
+        rlpImm.uv = realloc(rlpImm.uv, (size_t)rlpImm.alloc * sizeof(rlpImm.uv[0]));
+        rlpImm.col = realloc(rlpImm.col, (size_t)rlpImm.alloc * sizeof(rlpImm.col[0]));
+    }
+    rlpImm.xyz[i][0] = x;
+    rlpImm.xyz[i][1] = y;
+    rlpImm.xyz[i][2] = z;
+    rlpImm.uv[i][0] = rlpImm.tex[0];
+    rlpImm.uv[i][1] = rlpImm.tex[1];
+    rlpImm.col[i][0] = rlpByte(rlpImm.color[0]);
+    rlpImm.col[i][1] = rlpByte(rlpImm.color[1]);
+    rlpImm.col[i][2] = rlpByte(rlpImm.color[2]);
+    rlpImm.col[i][3] = rlpByte(rlpImm.color[3]);
+    rlpImm.n = i + 1;
+}
+
+static void rlpImmOut(sdword i)
+{
+    sdword o = rlpImm.nOut;
+    if (o == rlpImm.allocOut)
+    {
+        rlpImm.allocOut = rlpImm.allocOut ? rlpImm.allocOut * 2 : 512;
+        rlpImm.outXYZ = realloc(rlpImm.outXYZ, (size_t)rlpImm.allocOut * sizeof(rlpImm.outXYZ[0]));
+        rlpImm.outXY = realloc(rlpImm.outXY, (size_t)rlpImm.allocOut * sizeof(rlpImm.outXY[0]));
+        rlpImm.outUV = realloc(rlpImm.outUV, (size_t)rlpImm.allocOut * sizeof(rlpImm.outUV[0]));
+        rlpImm.outCol = realloc(rlpImm.outCol, (size_t)rlpImm.allocOut * sizeof(rlpImm.outCol[0]));
+    }
+    memcpy(rlpImm.outXYZ[o], rlpImm.xyz[i], sizeof(rlpImm.outXYZ[0]));
+    rlpImm.outXY[o][0] = rlpImm.xyz[i][0];
+    rlpImm.outXY[o][1] = rlpImm.xyz[i][1];
+    memcpy(rlpImm.outUV[o], rlpImm.uv[i], sizeof(rlpImm.outUV[0]));
+    memcpy(rlpImm.outCol[o], rlpImm.col[i], sizeof(rlpImm.outCol[0]));
+    rlpImm.nOut = o + 1;
+}
+
+void rlPartImmEnd(void)
+{
+    sdword i, n = rlpImm.n;
+    udword prim;
+
+    rlpImm.nOut = 0;
+    switch (rlpImm.mode)
+    {   // (as prim2d.c's p2dEmit)
+        case GL_TRIANGLE_STRIP:
+            for (i = 0; i + 2 < n; i++)
+            {   // odd triangles reversed, as GL orders them
+                rlpImmOut((i & 1) ? i + 1 : i);
+                rlpImmOut((i & 1) ? i : i + 1);
+                rlpImmOut(i + 2);
+            }
+            prim = GL_TRIANGLES;
+            break;
+        case GL_TRIANGLE_FAN:
+            for (i = 1; i + 1 < n; i++)
+            {
+                rlpImmOut(0);
+                rlpImmOut(i);
+                rlpImmOut(i + 1);
+            }
+            prim = GL_TRIANGLES;
+            break;
+        case GL_LINE_STRIP:
+        case GL_LINE_LOOP:
+            for (i = 0; i + 1 < n; i++)
+            {
+                rlpImmOut(i);
+                rlpImmOut(i + 1);
+            }
+            if (rlpImm.mode == GL_LINE_LOOP && n > 1)
+            {
+                rlpImmOut(n - 1);
+                rlpImmOut(0);
+            }
+            prim = GL_LINES;
+            break;
+        case GL_TRIANGLES:
+            for (i = 0; i < n - n % 3; i++) rlpImmOut(i);   // (whole triangles, as GL)
+            prim = GL_TRIANGLES;
+            break;
+        case GL_LINES:
+            for (i = 0; i < (n & ~1); i++) rlpImmOut(i);
+            prim = GL_LINES;
+            break;
+        default:    // GL_POINTS
+            for (i = 0; i < n; i++) rlpImmOut(i);
+            prim = GL_POINTS;
+            break;
+    }
+    if (rlpImm.nOut != 0)
+    {
+        if (rlpImm.twoD)
+        {
+            rlPart2DAdd(prim, (const real32 (*)[2])rlpImm.outXY, (const ubyte (*)[4])rlpImm.outCol,
+                        rlp2D.state.texture != 0 ? (const real32 (*)[2])rlpImm.outUV : NULL, rlpImm.nOut, 0.0f);
+        }
+        else if (prim == GL_TRIANGLES)
+        {
+            rlPartTriangles((const real32 (*)[3])rlpImm.outXYZ, (const ubyte (*)[4])rlpImm.outCol, rlpImm.nOut,
+                            rlpImm.blend, rlpImm.depthMask, rlpImm.cull);
+        }
+        else if (prim == GL_LINES)
+        {
+            rlPartLines((const real32 (*)[3])rlpImm.outXYZ, (const ubyte (*)[4])rlpImm.outCol, rlpImm.nOut,
+                        rlpImm.blend, rlpImm.lineWidth);
+        }
+        else
+        {
+            rlPartPoints((const real32 (*)[3])rlpImm.outXYZ, (const ubyte (*)[4])rlpImm.outCol, rlpImm.nOut,
+                         rlpImm.blend, rlpImm.pointSize);
+        }
+#ifdef HW_ENABLE_XR
+        xrPerfCount(XRCOUNT_NIS_VERTICES, rlpImm.nOut);
+#endif
+    }
+    rlPartEnd();
+    if (rlpImm.colorSet)
+    {   // (what glEnd leaves current)
+        glColor4f(rlpImm.color[0], rlpImm.color[1], rlpImm.color[2], rlpImm.color[3]);
+    }
+    if (rlpImm.texSet)
+    {
+        glTexCoord2f(rlpImm.tex[0], rlpImm.tex[1]);
+    }
+}
+
+/*-----------------------------------------------------------------------------
+    A 2D quad drawn with GL lighting on (the loading screen's progress bar: lighting is
+    left on there). Its colour is the lit colour, not the vertex colour: the same at every
+    vertex (one normal, directional lights, infinite viewer), worked out here as gl4es's
+    fixed-function shader does it (fpe_shader.c; as rlmesh.c's planets), front or back
+    material and normal by the quad's facing in the window under two-sided lighting.
+-----------------------------------------------------------------------------*/
+bool32 rlPart2DLitBegin(const real32 (*xy)[2], ubyte color[4])
+{
+    GLfloat modelview[16], projection[16], normal[3], modelAmbient[4], v[4];
+    GLfloat result[4];
+    GLint twoSide = 0, frontFace = GL_CCW;
+    bool32 back = FALSE;
+    sdword i, k;
+
+    if (!rlPartNisOn() || !glIsEnabled(GL_LIGHTING) || glIsEnabled(GL_COLOR_MATERIAL) || glIsEnabled(GL_FOG) ||
+        glIsEnabled(GL_TEXTURE_2D))
+    {
+        goto old;
+    }
+    for (i = 0; i < 8; i++)
+    {
+        if (glIsEnabled(GL_LIGHT0 + i))
+        {
+            if (i >= 2)
+            {
+                goto old;
+            }
+            glGetLightfv(GL_LIGHT0 + i, GL_POSITION, v);
+            if (v[3] != 0.0f)
+            {
+                goto old;           // a point light
+            }
+            glGetLightfv(GL_LIGHT0 + i, GL_SPOT_CUTOFF, v);
+            if (v[0] != 180.0f)
+            {
+                goto old;
+            }
+        }
+    }
+    if (!rlp2DBegin(TRUE))
+    {
+        goto old;
+    }
+    glGetFloatv(GL_MODELVIEW_MATRIX, modelview);
+    glGetFloatv(GL_PROJECTION_MATRIX, projection);
+    glGetIntegerv(GL_LIGHT_MODEL_TWO_SIDE, &twoSide);
+    if (twoSide)
+    {   // the first triangle's winding in clip space (w > 0 here: 2D)
+        GLfloat c[3][4];
+        real32 area;
+        for (i = 0; i < 3; i++)
+        {
+            GLfloat e[4];
+            for (k = 0; k < 4; k++)
+            {
+                e[k] = modelview[k] * xy[i][0] + modelview[4 + k] * xy[i][1] + modelview[12 + k];
+            }
+            for (k = 0; k < 4; k++)
+            {
+                c[i][k] = projection[k] * e[0] + projection[4 + k] * e[1] + projection[8 + k] * e[2] +
+                          projection[12 + k] * e[3];
+            }
+            if (c[i][3] <= 0.0f)
+            {
+                goto old;
+            }
+            c[i][0] /= c[i][3];
+            c[i][1] /= c[i][3];
+        }
+        area = (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]);
+        if (area == 0.0f)
+        {
+            goto old;
+        }
+        glGetIntegerv(GL_FRONT_FACE, &frontFace);
+        back = (area > 0.0f) != (frontFace == GL_CCW);
+    }
+    {   // the normal: current normal x inverse transpose of the model-view's 3x3
+        GLfloat nIn[4] = { 0.0f, 0.0f, 1.0f, 0.0f }, inv[9], det;
+        const GLfloat *m = modelview;
+        glGetFloatv(GL_CURRENT_NORMAL, nIn);
+        // cofactors of the upper 3x3 (column-major m[col * 4 + row])
+        inv[0] = m[5] * m[10] - m[9] * m[6];
+        inv[1] = m[8] * m[6] - m[4] * m[10];
+        inv[2] = m[4] * m[9] - m[8] * m[5];
+        inv[3] = m[9] * m[2] - m[1] * m[10];
+        inv[4] = m[0] * m[10] - m[8] * m[2];
+        inv[5] = m[8] * m[1] - m[0] * m[9];
+        inv[6] = m[1] * m[6] - m[5] * m[2];
+        inv[7] = m[4] * m[2] - m[0] * m[6];
+        inv[8] = m[0] * m[5] - m[4] * m[1];
+        det = m[0] * inv[0] + m[4] * inv[1] + m[8] * inv[2];
+        if (det == 0.0f)
+        {
+            goto old;
+        }
+        // (inverse transpose: row r of the cofactor matrix over det)
+        for (k = 0; k < 3; k++)
+        {
+            normal[k] = (inv[k * 3 + 0] * nIn[0] + inv[k * 3 + 1] * nIn[1] + inv[k * 3 + 2] * nIn[2]) / det;
+        }
+        if (glIsEnabled(GL_NORMALIZE) || glIsEnabled(GL_RESCALE_NORMAL))
+        {
+            real32 len = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+            if (len > 0.0f)
+            {
+                for (k = 0; k < 3; k++) normal[k] /= len;
+            }
+        }
+    }
+    glGetFloatv(GL_LIGHT_MODEL_AMBIENT, modelAmbient);
+    {
+        GLenum face = back ? GL_BACK : GL_FRONT;
+        GLfloat ambient[4], diffuse[4], specular[4], emission[4], shininess = 0.0f;
+        real32 sign = back ? -1.0f : 1.0f;
+        glGetMaterialfv(face, GL_AMBIENT, ambient);
+        glGetMaterialfv(face, GL_DIFFUSE, diffuse);
+        glGetMaterialfv(face, GL_SPECULAR, specular);
+        glGetMaterialfv(face, GL_EMISSION, emission);
+        glGetMaterialfv(face, GL_SHININESS, &shininess);
+        for (k = 0; k < 3; k++)
+        {
+            result[k] = ambient[k] * modelAmbient[k] + emission[k];
+        }
+        result[3] = diffuse[3];
+        for (i = 0; i < 2; i++)
+        {
+            GLfloat pos[4], la[4], ld[4], ls[4], vp[3], hi[3], len, nVP, lVP;
+            if (!glIsEnabled(GL_LIGHT0 + i))
+            {
+                continue;
+            }
+            glGetLightfv(GL_LIGHT0 + i, GL_POSITION, pos);
+            glGetLightfv(GL_LIGHT0 + i, GL_AMBIENT, la);
+            glGetLightfv(GL_LIGHT0 + i, GL_DIFFUSE, ld);
+            glGetLightfv(GL_LIGHT0 + i, GL_SPECULAR, ls);
+            len = sqrtf(pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]);
+            if (len == 0.0f)
+            {
+                goto old;
+            }
+            for (k = 0; k < 3; k++) vp[k] = pos[k] / len;
+            hi[0] = vp[0];
+            hi[1] = vp[1];
+            hi[2] = vp[2] + 1.0f;
+            len = sqrtf(hi[0] * hi[0] + hi[1] * hi[1] + hi[2] * hi[2]);
+            if (len == 0.0f)
+            {
+                goto old;
+            }
+            for (k = 0; k < 3; k++) hi[k] /= len;
+            // (the back colour uses the reversed normal)
+            nVP = sign * (normal[0] * vp[0] + normal[1] * vp[1] + normal[2] * vp[2]);
+            lVP = sign * (normal[0] * hi[0] + normal[1] * hi[1] + normal[2] * hi[2]);
+            for (k = 0; k < 3; k++)
+            {
+                real32 c = ambient[k] * la[k];
+                if (nVP > 0.0f)
+                {
+                    c += nVP * diffuse[k] * ld[k];
+                    if (lVP > 0.0f)
+                    {
+                        c += (shininess > 0.0f ? powf(lVP, shininess) : 1.0f) * specular[k] * ls[k];
+                    }
+                }
+                result[k] += c;
+            }
+        }
+    }
+    for (k = 0; k < 4; k++)
+    {
+        color[k] = rlpByte(result[k]);
+    }
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_NIS, 1);
+#endif
+    return TRUE;
+old:
+#ifdef HW_ENABLE_XR
+    xrPerfCount(XRCOUNT_NIS_OLD, 1);
+#endif
+    return FALSE;
+}
+
 void rlPart2DTexture(udword texture)
 {
     if (rlp2D.state.texture != 0)
@@ -1209,6 +1677,8 @@ void rlPartFlush(void)
     GLint depthFuncWas = GL_LESS, viewportWas[4], scissorWas[4], blend = 1, src = GL_ONE, dst = GL_ONE_MINUS_SRC_ALPHA;
     GLboolean scissorTestWas;
     GLfloat lineWidthWas = 1.0f, lineWidth = -1.0f, pointSize = -1.0f;
+    GLint clipOn = 0;
+    GLfloat clipPlane[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     sdword textureEnabledWas;
     sdword i;
 #ifdef HW_ENABLE_XR
@@ -1367,7 +1837,21 @@ void rlPartFlush(void)
             alphaTestNow[1] = alphaTest[1];
             rlN.Uniform2fv(rlpUAlphaTest, 1, alphaTest);
         }
+        if (s->clipOn != clipOn)
+        {
+            clipOn = s->clipOn;
+            if (clipOn) rlN.Enable(RLP_CLIP_DISTANCE2); else rlN.Disable(RLP_CLIP_DISTANCE2);
+        }
+        if (clipOn && memcmp(s->clipPlane, clipPlane, sizeof(clipPlane)) != 0)
+        {
+            memcpy(clipPlane, s->clipPlane, sizeof(clipPlane));
+            rlN.Uniform4fv(rlpUClipPlane, 1, clipPlane);
+        }
         rlNativeStereoDrawArrays(&ns, s->primitive, rlpRuns[i].first, rlpRuns[i].count);
+    }
+    if (clipOn)
+    {
+        rlN.Disable(RLP_CLIP_DISTANCE2);
     }
 
     rlNativeStereoEnd(&ns);

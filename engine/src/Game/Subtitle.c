@@ -27,6 +27,7 @@
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #endif
+#include "rlpart.h"
 
 /*=============================================================================
     Data:
@@ -1343,18 +1344,19 @@ void subTitlesDraw(subregion *region)
 
     if ((!mrRenderMainScreen && !smFleetIntel) && region == &subRegion[STR_LetterboxBar])
     {                                                       //if some full screen gui is up
+        bool32 imm;                         // (the render layer's queue, rlpart.c)
         rndTextureEnable(FALSE);
-        glBegin(GL_TRIANGLE_STRIP);
+        RL_IMM_BEGIN(imm, GL_TRIANGLE_STRIP, TRUE);
         //top scissor part
-        glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(0));
-        glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
-        glVertex2f(primScreenToGLX(-1), primScreenToGLY(NIS_LetterHeight));
-        glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
-        glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
-        glVertex2f(primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(NIS_LetterHeight));
-        glEnd();
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, 0.0f);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(0));
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, 0.0f);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(-1), primScreenToGLY(NIS_LetterHeight));
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, 0.0f);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(0));
+        RL_IMM_COLOR4F(imm, 0.0f, 0.0f, 0.0f, 0.0f);
+        RL_IMM_VERTEX2F(imm, primScreenToGLX(MAIN_WindowWidth), primScreenToGLY(NIS_LetterHeight));
+        RL_IMM_END(imm);
         //ferDrawBoxRegion(region->rect, ferMediumTextures, ferInternalGlow, NULL, FALSE);
     }
     //scroll the text, if applicable
