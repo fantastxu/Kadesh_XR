@@ -70,7 +70,7 @@ static const char rlpVertexShader[] =
     "attribute vec2 aTexCoord;\n"
     "attribute vec4 aColor;\n"
     "attribute vec4 aBias;\n"           // rgb: bias colour (second pass)
-    "attribute vec4 aMode;\n"           // x: blending 0 off, 1 alpha, 2 additive, 3 the run's own (2D); y: bias 0 none, 1 whitened texture, 2 texture; z: 1 untextured
+    "attribute vec4 aMode;\n"           // x: blending 0 off (2D too: alpha 1), 1 alpha, 2 additive, 3 the run's own (2D, blended); y: bias 0 none, 1 whitened texture, 2 texture; z: 1 untextured
     "varying vec4 vColor;\n"
     "varying vec3 vBias;\n"
     "varying vec3 vMode;\n"
@@ -1446,7 +1446,12 @@ void rlPart2DAdd(udword primitive, const real32 (*xy)[2], const ubyte (*colors)[
             v->u = rlp2D.texCoord[0];
             v->v = rlp2D.texCoord[1];
         }
-        v->blend = 3;
+        // Blending off writes alpha 1 (mode 0), not the texture's or colour's alpha: what
+        // the game drew there replaces what was below, so on the stereo UI layer the pixel is
+        // opaque (the front end's box glows are drawn so; with their texture alpha the 3D
+        // scene showed through a ring around nested dialogs). Blended runs keep the game's
+        // factors (mode 3; the alpha's factors are rndBlendFunc's).
+        v->blend = s.blend == 1 ? 0 : 3;
     }
 }
 
@@ -1806,7 +1811,7 @@ void rlPartFlush(void)
             {
                 src = sSrc;
                 dst = sDst;
-                glBlendFunc((GLenum)src, (GLenum)dst);
+                rndBlendFunc((GLenum)src, (GLenum)dst);   // (the UI layer: premultiplied alpha)
             }
         }
         if (s->cull != cull)
@@ -1860,7 +1865,7 @@ void rlPartFlush(void)
     rlNativeEnd();
 
     glBindTexture(GL_TEXTURE_2D, (GLuint)textureWas);  // trCurrentHandle stays right
-    glBlendFunc((GLenum)blendSrc, (GLenum)blendDst);
+    rndBlendFunc((GLenum)blendSrc, (GLenum)blendDst);
     if (blendWas) glEnable(GL_BLEND); else glDisable(GL_BLEND);
     if (depthTestWas) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (cullWas) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);

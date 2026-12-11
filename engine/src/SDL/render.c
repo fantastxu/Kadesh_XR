@@ -159,6 +159,7 @@ sdword rndPassCount = 1;
 sdword rndEyeIndex = -1;
 sdword rndFirstFullPass = 0;
 bool32 rndUiLayerPass = FALSE;
+bool32 rndUiPremultiplied = FALSE;
 static bool32 rndFlushingFrame = FALSE;  // rndFlush called by rndRenderTask at the end of a frame
 
 #if USE_RND_HINT
@@ -5575,6 +5576,7 @@ DEFINE_TASK(rndRenderTask)
             // After stereo eye passes that drew the 3D scene, this pass is the transparent UI
             // layer: everything but the 3D scene's pixels, on alpha 0.
             rndUiLayerPass = xrUiLayerPass();
+            rndUiPremultipliedSet(rndUiLayerPass);
 #endif
             glColor3ub(colRed(RND_StarColor), colGreen(RND_StarColor), colBlue(RND_StarColor));
             if (rndUiLayerPass)
@@ -5886,6 +5888,9 @@ afterTheSwap:
         rndPassIndex = 0;
         rndEyeIndex = -1;
         rndUiLayerPass = FALSE;
+#ifdef HW_ENABLE_XR
+        rndUiPremultipliedSet(FALSE);
+#endif
         rndFirstFullPass = 0;
 
 #if RND_GL_STATE_DEBUG
@@ -6051,15 +6056,70 @@ sdword rndAdditiveBlends(sdword bAdditive)
         rndAdditiveBlending = bAdditive;
         if (bAdditive)
         {
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            rndBlendFunc(GL_SRC_ALPHA, GL_ONE);
         }
         else
         {
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            rndBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
     }
 
     return(oldStatus);
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndBlendFunc
+    Description : glBlendFunc, except while rndUiPremultiplied is set (the stereo UI layer
+                  pass and the radial menu): there the canvas is composited as premultiplied
+                  alpha over the eye views, so the alpha channel gets its own factors and the
+                  canvas stays premultiplied (colour = what the flat game would show times
+                  coverage, alpha = coverage):
+                    GL_SRC_ALPHA / GL_ONE_MINUS_SRC_ALPHA   alpha: GL_ONE / GL_ONE_MINUS_SRC_ALPHA
+                        (Porter-Duff over: a + dst * (1 - a); with the game's straight factors
+                        applied to alpha too, dst alpha became a * a + dst * (1 - a), so a
+                        half-transparent glow over an opaque panel left it 75% opaque and the
+                        3D scene showed through: the "ring" around nested dialogs)
+                    GL_SRC_ALPHA / GL_ONE (additive)        alpha: GL_ZERO / GL_ONE
+                        (adds light, covers nothing)
+                    anything else (GL_ONE / GL_ONE_MINUS_SRC_ALPHA: already premultiplied)
+                        alpha uses the colour's factors
+    Inputs      : src, dst - the colour's blend factors
+----------------------------------------------------------------------------*/
+void rndBlendFunc(GLenum src, GLenum dst)
+{
+#ifdef HW_ENABLE_XR
+    if (rndUiPremultiplied)
+    {
+        GLenum srcAlpha = src, dstAlpha = dst;
+        if (src == GL_SRC_ALPHA && dst == GL_ONE_MINUS_SRC_ALPHA)
+        {
+            srcAlpha = GL_ONE;
+        }
+        else if (src == GL_SRC_ALPHA && dst == GL_ONE)
+        {
+            srcAlpha = GL_ZERO;
+        }
+        glBlendFuncSeparate(src, dst, srcAlpha, dstAlpha);
+        return;
+    }
+#endif
+    glBlendFunc(src, dst);
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndUiPremultipliedSet
+    Description : Turns rndBlendFunc's premultiplied alpha on or off and reapplies the
+                  game's current blend function (rndAdditiveBlends' state) under the new rule.
+    Inputs      : on - TRUE from the start of the stereo UI layer pass to the end of the frame
+----------------------------------------------------------------------------*/
+void rndUiPremultipliedSet(bool32 on)
+{
+    if (on == rndUiPremultiplied)
+    {
+        return;
+    }
+    rndUiPremultiplied = on;
+    rndBlendFunc(GL_SRC_ALPHA, rndAdditiveBlending ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
 }
 
 #define vcSub(a,b,c) \

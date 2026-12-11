@@ -2817,9 +2817,9 @@ static void endFrame(void)
         quad->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
         if (haveLayerSettings) quad->next = &quadSettings;     // sharper text
         if (haveEyes)
-        {   // the UI layer: transparent where the game drew nothing
-            quad->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
-                               XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+        {   // the UI layer: transparent where the game drew nothing; its alpha is kept
+            // premultiplied (rndBlendFunc), like the captions and the menus' panel cut from it
+            quad->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
         }
         quad->subImage.swapchain = passTarget(pass)->handle;
         quad->subImage.imageRect.extent.width = scWidth;
@@ -2869,8 +2869,7 @@ static void endFrame(void)
             cq->space = localSpace;
             cq->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
             if (haveLayerSettings) cq->next = &quadSettings;
-            cq->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
-                             XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+            cq->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;  // (premultiplied)
             cq->subImage.swapchain = panelTarget.handle;
             cq->subImage.imageRect.offset.x = cr[0];
             cq->subImage.imageRect.offset.y = scHeight - cr[3];     // GL: rows from the bottom
@@ -2897,8 +2896,7 @@ static void endFrame(void)
         panelQuad.space = localSpace;
         panelQuad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
         if (haveLayerSettings) panelQuad.next = &quadSettings;
-        panelQuad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
-                               XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+        panelQuad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;  // (premultiplied)
         panelQuad.subImage.swapchain = panelTarget.handle;
         panelQuad.subImage.imageRect.offset.x = panelRect[0];
         panelQuad.subImage.imageRect.offset.y = scHeight - panelRect[3];   // GL: rows from the bottom
@@ -2919,7 +2917,7 @@ static void endFrame(void)
         radialQuad.space = localSpace;
         radialQuad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
         if (haveLayerSettings) radialQuad.next = &quadSettings;
-        // (the render layer's 2D blends premultiplied: no UNPREMULTIPLIED flag)
+        // (premultiplied alpha: rndBlendFunc, as on the UI layer)
         radialQuad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
         radialQuad.subImage.swapchain = radialTarget.handle;
         radialQuad.subImage.imageRect.extent.width = XRR_SIZE;

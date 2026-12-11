@@ -101,6 +101,7 @@ extern sdword rndPassIndex;     // pass being drawn, 0-based
 extern sdword rndPassCount;     // passes this frame
 extern sdword rndEyeIndex;      // stereo eye drawn by this pass (0 left, 1 right), -1 = a normal pass
 extern bool32 rndUiLayerPass;   // stereo: this full pass is the transparent UI layer (3D not drawn)
+extern bool32 rndUiPremultiplied;   // the UI layer's canvas keeps premultiplied alpha (rndBlendFunc)
 extern sdword rndFirstFullPass; // first normal pass: per-frame work that follows the 3D view runs there
 #ifdef HW_ENABLE_XR
 extern bool32 rndXrPicking;     // XR ray picking this frame (4b-8)
@@ -171,6 +172,8 @@ void rndBillboardDisable(void);
 udword rndTextureEnvironment(udword mode);
 sdword rndNormalizeEnable(sdword bEnable);
 sdword rndAdditiveBlends(sdword bAdditive);
+void rndBlendFunc(GLenum src, GLenum dst);
+void rndUiPremultipliedSet(bool32 on);
 sdword rndMaterialfv(sdword face, sdword pname, real32* params);
 void rndSetClearColor(color c);
 void rndGetClearColor(GLfloat c[4]);

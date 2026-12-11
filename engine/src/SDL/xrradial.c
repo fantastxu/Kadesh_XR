@@ -659,7 +659,7 @@ void xrRadialDraw(void)
     glDisable(GL_CULL_FACE);
     rndTextureEnable(FALSE);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rndBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     primCircleSolid2(XRR_SIZE / 2, XRR_SIZE / 2, XRR_OUTER, 72, COL_DISC);
 
     for (int i = 0; i < n; i++)
