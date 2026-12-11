@@ -3595,6 +3595,10 @@ void kasfSpeechEvent(sdword event, sdword variable)
     subMessageEnded = 0;
     universeTurbo = FALSE;
 
+    if (tutVoiceMuted(event))
+    {                                                       // mouse/keyboard line, XR build (T-3)
+        return;
+    }
     speechEventFleet(event, variable, universe.curPlayerIndex);
 }
 

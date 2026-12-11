@@ -29,6 +29,7 @@
 #include "NIS.h"
 #include "ObjTypes.h"
 #include "Select.h"
+#include "SpeechEvent.h"
 #include "Universe.h"
 #include "Tutor.h"
 #include "render.h"
@@ -408,6 +409,19 @@ static void debugRun(const char *spec)
         }
         printf("xrcmd: tut_images '%s'\n", images);
         tutShowImages(images);
+        return;
+    }
+    if (strcmp(name, "tut_next") == 0)
+    {   // tutorial test: as if the Next button was clicked (only while it is shown)
+        printf("xrcmd: tut_next: %s\n", tutNextButtonPress() ? "clicked" : "no Next button shown");
+        return;
+    }
+    if (strcmp(name, "tut_mute_check") == 0)
+    {   // T-3 check: run every fleet command tutorial event number through the mute table
+        int muted = 0;
+        for (int e = 0; e <= SPEECH_EVENT_MASK; e++)
+            muted += tutVoiceMuted(e + SPEECH_ACTOR_FLEET_COMMAND + SPEECH_TYPE_TUTORIAL) ? 1 : 0;
+        printf("xrcmd: tut_mute_check: %d tutorial lines muted\n", muted);
         return;
     }
     if (strcmp(name, "screenshot") == 0)

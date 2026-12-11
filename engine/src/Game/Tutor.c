@@ -1616,6 +1616,17 @@ void tutDrawNextButtonFunction(regionhandle reg)
 //  glDisable(GL_BLEND);
 }
 
+// Debug (xrcmd tut_next): click the Next button if it is shown.
+bool32 tutNextButtonPress(void)
+{
+    if (!tutNextVisible)
+    {
+        return FALSE;
+    }
+    tutNextButtonState = 1;
+    return TRUE;
+}
+
 sdword tutNextButtonClicked(void)
 {
 sdword  RetVal;
@@ -2448,4 +2459,114 @@ ShipType st;
         StrIndex = GetNextCommaDelimitedToken(NULL, szToken, StrIndex);
     }
     return Count;
+}
+
+
+/*-----------------------------------------------------------------------------
+    Tutorial voice lines muted in the XR build (T-3, Docs/controller-ui-plan.md
+    4.5 b). The original recordings can't be changed, and these 28 tell the
+    player to use the mouse or keyboard, which contradicts the controller text
+    on screen (T-1). Muting only drops the voice: the tutorial script never
+    waits for speech (its steps advance on Next or game state), and the
+    subtitle of a line only appears when its stream plays (sstream.c).
+-----------------------------------------------------------------------------*/
+static const struct
+{
+    sdword event;
+    const char *name;
+} tutMutedVoice[] =
+{
+    // "hold the right mouse button and drag the mouse"
+    { TUT_CameraMoveDescription,        "TUT_CameraMoveDescription" },
+    // "hold both mouse buttons and drag ... mouse wheel"
+    { TUT_CameraZoomDescription,        "TUT_CameraZoomDescription" },
+    // "leftclick on the Close button or press (ESCAPE)"
+    { TUT_BuildManagerClose,            "TUT_BuildManagerClose" },
+    // "hold down the left mouse button and drag a selection box"
+    { TUT_BandboxMothership,            "TUT_BandboxMothership" },
+    // "click your middle mouse button or press the (F) key"
+    { TUT_4_12_FocusResCollect,         "TUT_4_12_FocusResCollect" },
+    // "click the middle mouse button again, or press the (F) key"
+    { TUT_4_14_CameraFocusAgain,        "TUT_4_14_CameraFocusAgain" },
+    // "hold down the left mouse button and drag a selection box"
+    { TUT_4_16_SelectScouts,            "TUT_4_16_SelectScouts" },
+    // "click the middle mouse button or press the (F) key"
+    { TUT_4_17_SelectFocusScouts,       "TUT_4_17_SelectFocusScouts" },
+    // "click the middle mouse button or press the (F) key again"
+    { TUT_4_18_ScoutsCenteredFocusIn,   "TUT_4_18_ScoutsCenteredFocusIn" },
+    // "its rightclick menu. Right click on the Resource Collector"
+    { TUT_SelectResCollContextMenu,     "TUT_SelectResCollContextMenu" },
+    // "rightclick on one of the Scouts to bring up its menu"
+    { TUT_MoveContextMenu,              "TUT_MoveContextMenu" },
+    // "bring up the Movement Disc by pressing the (M) key"
+    { TUT_MoveHitM,                     "TUT_MoveHitM" },
+    // "hold the (SHIFT) key and drag the mouse up or down"
+    { TUT_MoveUp,                       "TUT_MoveUp" },
+    // "drag the mouse to move the destination cursor"
+    { TUT_6_14_MoveUpRelease,           "TUT_6_14_MoveUpRelease" },
+    // "use the taskbar or press (SPACE)"
+    { TUT_SMExit,                       "TUT_SMExit" },
+    // "press (F) or click the middle mouse button"
+    { TUT_SMFocus,                      "TUT_SMFocus" },
+    // "right click on the scouts to bring up their menu"
+    { TUT_FormationIntro,               "TUT_FormationIntro" },
+    // "use the rightclick menu again"
+    { TUT_FormationDeltaBroad,          "TUT_FormationDeltaBroad" },
+    // "assigned using the (TAB) key. Press (TAB)"
+    { TUT_FormationXClaw,               "TUT_FormationXClaw" },
+    // "(TAB) will cycle ... Press (TAB) again"
+    { TUT_FormationClawWall,            "TUT_FormationClawWall" },
+    // "press (TAB) for Sphere formation"
+    { TUT_FormationWallSphere,          "TUT_FormationWallSphere" },
+    // "hold down (CTRL) and drag a selection box"
+    { TUT_9_2_AttackingBandbox,         "TUT_9_2_AttackingBandbox" },
+    // "Lesson 10: (ALT)-Focusing" (the controller has no ALT key)
+    { TUT_10_ALT_Focusing,              "TUT_10_ALT_Focusing" },
+    // "hold down the (ALT) key and leftclick on any ship"
+    { TUT_10_1_AltFocus,                "TUT_10_1_AltFocus" },
+    // "holding (ALT) and dragging a selection box"
+    { TUT_10_2_AltFocusBandbox,         "TUT_10_2_AltFocusBandbox" },
+    // "press (P) to unpause the action"
+    { TUT_10_3_PracticeAndUnPause,      "TUT_10_3_PracticeAndUnPause" },
+    // "first bring up the rightclick menu"
+    { TUT_11_0_Docking,                 "TUT_11_0_Docking" },
+    // "rightclick on the Scouts and bring up their menu"
+    { TUT_12_1_CommandCancelContextMenu, "TUT_12_1_CommandCancelContextMenu" },
+};
+
+/*-----------------------------------------------------------------------------
+    Name        : tutVoiceMuted
+    Description : TRUE if a tutorial speech event is one of the muted
+                    mouse/keyboard lines (logs it). Always on in the XR build;
+                    elsewhere only with the debug environment variable
+                    HW_XR_TUT_MUTE set (and not "0").
+    Inputs      : event - speech event number from the mission script
+    Outputs     :
+    Return      : TRUE if the line must not be played
+----------------------------------------------------------------------------*/
+bool32 tutVoiceMuted(sdword event)
+{
+    udword i;
+
+#ifndef HW_ENABLE_XR
+    const char *e = getenv("HW_XR_TUT_MUTE");
+    if (e == NULL || e[0] == 0 || strcmp(e, "0") == 0)
+    {
+        return FALSE;
+    }
+#endif
+    if (!(event & SPEECH_TYPE_TUTORIAL))
+    {
+        return FALSE;
+    }
+    for (i = 0; i < sizeof(tutMutedVoice) / sizeof(tutMutedVoice[0]); i++)
+    {
+        if (tutMutedVoice[i].event == event)
+        {
+            dbgMessagef("tutorial voice muted: %s (%d)", tutMutedVoice[i].name,
+                        event & SPEECH_EVENT_MASK);
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
