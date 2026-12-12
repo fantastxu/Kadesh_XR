@@ -337,6 +337,9 @@ sdword kasfTutGameSentMessage(char *commandNames);
 void kasfTutResetGameMessageQueue(void);
 sdword kasfTutContextMenuDisplayedForShipType(char *shipType);
 void  kasfTutResetContextMenuShipTypeTest(void);
+sdword kasfTutRadialMenuOpen(void);
+sdword kasfTutRadialMenuEvent(char *eventNames);
+void kasfTutResetRadialMenuEvents(void);
 void kasfTutRedrawEverything(void);
 
 sdword kasfBuildManagerShipTypeInBatchQueue(char *shipType);

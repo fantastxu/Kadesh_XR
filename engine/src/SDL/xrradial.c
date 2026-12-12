@@ -28,6 +28,7 @@
 #include "SoundEventDefs.h"
 #include "xr.h"
 #include "xrcmd.h"
+#include "Tutor.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "HWXR", __VA_ARGS__)
 
@@ -132,6 +133,16 @@ static const Ring rings[RING_COUNT] = {
 #undef CMD
 #undef SUB
 #undef NONE
+// Event names for the tutorial ("ring_<name>", tutRadialMenuEvent)
+static const char *const ringNames[RING_COUNT] = {"main", "groups", "formation", "tactics", "save", "more"};
+
+// Tell the tutorial what happened (the XR tutorial's Quick Menu lesson waits on these).
+static void tutEvent(const char *prefix, const char *name)
+{
+    char buf[48];
+    snprintf(buf, sizeof(buf), "%s%s", prefix, name);
+    tutRadialMenuEvent(buf);
+}
 
 /*-----------------------------------------------------------------------------
     State
@@ -202,6 +213,7 @@ static void openMenu(void)
     setRing(RING_MAIN);
     xrHaptic(XR_HAND_MODIFIER, XRR_OPEN_MS, XRR_OPEN_AMP);
     LOGI("radial: open");
+    tutEvent("", "open");
 }
 
 static void closeMenu(const char *why)
@@ -219,6 +231,7 @@ static void closeMenu(const char *why)
 
 static void deny(void)
 {
+    tutEvent("", "deny");
     xrHaptic(XR_HAND_MODIFIER, XRR_DENY_MS, XRR_DENY_AMP);
     denyPulseTicks = SDL_GetTicks() + XRR_DENY_GAP_MS;
 }
@@ -237,6 +250,7 @@ static void activate(int sector)
         LOGI("radial: ring %s", rings[it->target].title);
         setRing(it->target);
         xrHaptic(XR_HAND_MODIFIER, XRR_OPEN_MS, XRR_OPEN_AMP);
+        tutEvent("ring_", ringNames[it->target]);
         return;
     }
     XrCmd cmd = (XrCmd)it->target;
@@ -256,6 +270,7 @@ static void activate(int sector)
         return;
     }
     LOGI("radial: run %s", xrcmdName(cmd));
+    tutEvent("run_", xrcmdName(cmd));
     xrcmdRun(cmd, mods);
     xrHaptic(XR_HAND_MODIFIER, XRR_RUN_MS, XRR_RUN_AMP);
     soundEvent(NULL, UI_Click);
@@ -268,6 +283,7 @@ static void activateCentre(void)
     if (ring == RING_MAIN)
     {
         closeMenu("centre");
+        tutEvent("", "close");
     }
     else if (ring == RING_GROUPS)
     {
@@ -279,17 +295,23 @@ static void activateCentre(void)
     {
         setRing(RING_MAIN);
         xrHaptic(XR_HAND_MODIFIER, XRR_TICK_MS, XRR_TICK_AMP);
+        tutEvent("", "back");
     }
 }
 
 static void goBack(void)
 {
-    if (ring == RING_MAIN) closeMenu("B");
+    if (ring == RING_MAIN)
+    {
+        closeMenu("B");
+        tutEvent("", "close");
+    }
     else
     {
         LOGI("radial: back to the main ring");
         setRing(RING_MAIN);
         xrHaptic(XR_HAND_MODIFIER, XRR_TICK_MS, XRR_TICK_AMP);
+        tutEvent("", "back");
     }
 }
 

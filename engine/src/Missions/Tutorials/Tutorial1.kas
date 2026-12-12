@@ -1520,6 +1520,60 @@
 //            "French stuff here"
 //            "German stuff here"
 
+#ifdef HW_ENABLE_XR
+        // Lesson 13 (XR build only): the radial "Quick Menu". Our own text, English in
+        // every language slot.
+        LSTRING_SaveQuickMenu
+            "Lesson 13 - Quick Menu"
+            "Lesson 13 - Quick Menu"
+            "Lesson 13 - Quick Menu"
+            "Lesson 13 - Quick Menu"
+            "Lesson 13 - Quick Menu"
+
+        LSTRING_LessonTitleQuickMenu
+            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
+            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
+            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
+            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
+            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
+
+        LSTRING_QuickMenuOpen
+            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+
+        LSTRING_QuickMenuOverlay
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
+
+        LSTRING_QuickMenuSubRing
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+
+        LSTRING_QuickMenuClose
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
+
+        LSTRING_QuickMenuNotes
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
+
+#endif
+
         LSTRING_TutorialFinish
             "Congratulations! You have now finished the Homeworld tutorial."
             "Félicitations! Vous venez de terminer le didacticiel de Homeworld."
@@ -1613,6 +1667,10 @@ FSM Tutorial10
             CancelCommandDescription,
 
             PracticeStart, TutorialPractice, PracticeTip1, PracticeTip2, TutorialFinish
+#ifdef HW_ENABLE_XR
+            , QuickMenuStart, LessonTitleQuickMenu, QuickMenuOpen, QuickMenuOverlay, QuickMenuSubRing,
+            QuickMenuClose, QuickMenuNotes
+#endif
             ;
 
     INIT
@@ -6477,7 +6535,14 @@ FSM Tutorial10
                 ClearScreen();
             ENDIF
             IF (VarGet("G_ActiveDead3") && VarGet("G_WimpyDead3"))
+#ifdef HW_ENABLE_XR
+                // the XR build teaches its radial menu before the end
+                TutHideBackButton();
+                TutHideText();
+                JUMP QuickMenuStart;
+#else
                 JUMP TutorialFinish;
+#endif
             ENDIF
         ENDWATCH
     ENDSTATE TutorialPractice
@@ -6527,6 +6592,171 @@ FSM Tutorial10
 //        ENDWATCH
 //    ENDSTATE PracticeTip2
 //---------------------------------------------------------------------
+
+#ifdef HW_ENABLE_XR
+//*********************************************************************
+//
+// Lesson 13 (XR build only): Quick Menu, the radial menu on the modifier
+// hand's stick (engine/src/SDL/xrradial.c). The steps wait on the menu's
+// own events (TutRadialMenuEvent), so the stick and the pointer ray both work.
+//
+//*********************************************************************
+//---------------------------------------------------------------------
+//  In-Game: QuickMenuStart
+//  Starts the Quick Menu lesson
+//---------------------------------------------------------------------
+    STATE QuickMenuStart
+        INIT
+            TutSaveLesson(VarGet("LessonCnt"), LSTRING_SaveQuickMenu);
+        ENDINIT
+
+        WATCH
+            VarInc("LessonCnt");
+            JUMP LessonTitleQuickMenu;
+        ENDWATCH
+    ENDSTATE QuickMenuStart
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: LessonTitleQuickMenu
+//  Displays the lesson title on the screen
+//---------------------------------------------------------------------
+    STATE LessonTitleQuickMenu
+        INIT
+            TutEnableEverything();
+            TutShowText(LSTRING_LessonTitleQuickMenu);
+            TutShowNextButton();
+            TutShowPrevButton();
+        ENDINIT
+
+        WATCH
+            IF (TutNextButtonClicked())
+                TutHideNextButton();
+                TutHideBackButton();
+                TutHideText();
+                JUMP QuickMenuOpen;
+            ENDIF
+        ENDWATCH
+    ENDSTATE LessonTitleQuickMenu
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: QuickMenuOpen
+//  Player opens the radial menu (modifier stick held down)
+//---------------------------------------------------------------------
+    STATE QuickMenuOpen
+        INIT
+            TutShowText(LSTRING_QuickMenuOpen);
+            TutShowImages("Tut_XR_Radial");
+            TutShowBackButton();
+            TutResetRadialMenuEvents();
+        ENDINIT
+
+        WATCH
+            IF (TutRadialMenuOpen() || TutRadialMenuEvent("open"))
+                TutHideImages();
+                TutHideBackButton();
+                TutHideText();
+                JUMP QuickMenuOverlay;
+            ENDIF
+        ENDWATCH
+    ENDSTATE QuickMenuOpen
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: QuickMenuOverlay
+//  Player picks OVERLAY (stick pushed to it and let go, or ray + trigger)
+//---------------------------------------------------------------------
+    STATE QuickMenuOverlay
+        INIT
+            TutShowText(LSTRING_QuickMenuOverlay);
+            TutShowImages("Tut_XR_RadialPick,Tut_Mouse_ButtonL");
+            TutShowBackButton();
+            TutResetRadialMenuEvents();
+        ENDINIT
+
+        WATCH
+            IF (TutRadialMenuEvent("run_tactical_overlay"))
+                TutHideImages();
+                TutHideBackButton();
+                TutHideText();
+                JUMP QuickMenuSubRing;
+            ENDIF
+        ENDWATCH
+    ENDSTATE QuickMenuOverlay
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: QuickMenuSubRing
+//  Player opens the menu again and enters the FORMATION ring
+//---------------------------------------------------------------------
+    STATE QuickMenuSubRing
+        INIT
+            TutShowText(LSTRING_QuickMenuSubRing);
+            TutShowImages("Tut_XR_RadialPick,Tut_Mouse_ButtonL");
+            TutShowBackButton();
+            TutResetRadialMenuEvents();
+        ENDINIT
+
+        WATCH
+            IF (TutRadialMenuEvent("ring_formation"))
+                TutHideImages();
+                TutHideBackButton();
+                TutHideText();
+                JUMP QuickMenuClose;
+            ENDIF
+        ENDWATCH
+    ENDSTATE QuickMenuSubRing
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: QuickMenuClose
+//  Player goes back to the main ring and closes the menu (B or a press
+//  at the centre); a menu closed by running a command doesn't count
+//---------------------------------------------------------------------
+    STATE QuickMenuClose
+        INIT
+            TutShowText(LSTRING_QuickMenuClose);
+            TutShowImages("Tut_XR_ButtonB,Tut_XR_StickPress");
+            TutShowBackButton();
+            TutResetRadialMenuEvents();
+        ENDINIT
+
+        WATCH
+            IF (TutRadialMenuEvent("close") && (TutRadialMenuOpen() == 0))
+                TutHideImages();
+                TutHideBackButton();
+                TutHideText();
+                JUMP QuickMenuNotes;
+            ENDIF
+        ENDWATCH
+    ENDSTATE QuickMenuClose
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: QuickMenuNotes
+//  Sensors Manager and greyed-out items, then the end of the tutorial
+//---------------------------------------------------------------------
+    STATE QuickMenuNotes
+        INIT
+            TutShowText(LSTRING_QuickMenuNotes);
+            TutShowImages("Tut_XR_Radial");
+            TutShowNextButton();
+            TutShowBackButton();
+        ENDINIT
+
+        WATCH
+            IF (TutNextButtonClicked())
+                TutHideImages();
+                TutHideNextButton();
+                TutHideBackButton();
+                TutHideText();
+                JUMP TutorialFinish;
+            ENDIF
+        ENDWATCH
+    ENDSTATE QuickMenuNotes
+//---------------------------------------------------------------------
+#endif
 
 //---------------------------------------------------------------------
 //  In-Game: TutorialFinish

@@ -194,6 +194,10 @@ bool32 tutGameMessageInQueue(char *commandNames);
 void tutResetGameMessageQueue(void);
 sdword tutContextMenuDisplayedForShipType(char *pShipType);
 void  tutResetContextMenuShipTypeTest(void);
+// XR radial menu events (xrradial.c) for the tutorial's Quick Menu lesson.
+void tutRadialMenuEvent(const char *eventName);
+bool32 tutRadialMenuEventSeen(char *eventNames);
+void tutResetRadialMenuEvents(void);
 
 sdword tutBuildManagerShipTypeInBatchQueue(char *pShipType);
 sdword tutBuildManagerShipTypeInBuildQueue(char *pShipType);

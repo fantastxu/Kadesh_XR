@@ -255,7 +255,7 @@ featom tutBackAtom =
 };
 
 
-#define TUT_NUM_IMAGES 35
+#define TUT_NUM_IMAGES 38
 
 #define TUT_NEXT_ON     0
 #define TUT_NEXT_OFF    1
@@ -303,6 +303,9 @@ char *tutImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Lbandbox",
     "Tut_XR_ButtonB",           // XR build only: glyph, no image file
     "Tut_XR_Menu",
+    "Tut_XR_Radial",
+    "Tut_XR_RadialPick",
+    "Tut_XR_StickPress",
     ""
 };
 
@@ -342,6 +345,9 @@ char *tutFrenchImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Lbandbox",
     "Tut_XR_ButtonB",           // XR build only: glyph, no image file
     "Tut_XR_Menu",
+    "Tut_XR_Radial",
+    "Tut_XR_RadialPick",
+    "Tut_XR_StickPress",
     ""
 };
 
@@ -381,6 +387,9 @@ char *tutGermanImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Lbandbox",
     "Tut_XR_ButtonB",           // XR build only: glyph, no image file
     "Tut_XR_Menu",
+    "Tut_XR_Radial",
+    "Tut_XR_RadialPick",
+    "Tut_XR_StickPress",
     ""
 };
 
@@ -420,6 +429,9 @@ char *tutSpanishImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Lbandbox",
     "Tut_XR_ButtonB",           // XR build only: glyph, no image file
     "Tut_XR_Menu",
+    "Tut_XR_Radial",
+    "Tut_XR_RadialPick",
+    "Tut_XR_StickPress",
     ""
 };
 
@@ -459,6 +471,9 @@ char *tutItalianImageList[TUT_NUM_IMAGES] =
     "Tut_Mouse_Lbandbox",
     "Tut_XR_ButtonB",           // XR build only: glyph, no image file
     "Tut_XR_Menu",
+    "Tut_XR_Radial",
+    "Tut_XR_RadialPick",
+    "Tut_XR_StickPress",
     ""
 };
 
@@ -2254,6 +2269,9 @@ static const struct { const char *image; XrGlyph glyph; } tutXrGlyphMap[] =
     { "Tut_Key_Tab",                XRG_NEXT_FORMATION }, // modifier stick pushed right and held
     { "Tut_XR_ButtonB",             XRG_BACK },       // pointer B (left-handed: Y): Escape
     { "Tut_XR_Menu",                XRG_MENU },       // the left controller's menu button: pause
+    { "Tut_XR_Radial",              XRG_RADIAL },     // modifier stick held down: open the radial menu
+    { "Tut_XR_RadialPick",          XRG_RADIAL_PICK },    // modifier stick held, pushed to a sector, let go
+    { "Tut_XR_StickPress",          XRG_SENSORS },    // modifier stick pressed (radial menu centre: back / close)
 };
 
 // The glyph that replaces image tutImageList[index], or -1 (no glyphs, or kept as it is).
@@ -2305,6 +2323,8 @@ static const struct { const char *images; const char *separators; } tutXrSeparat
     { "Tut_Key_M,Tut_Rightclick",           "|" },  // MoveHitM, MoveHitM2, MovePractice: stick press or the menu's Move
     { "Tut_Rightclick,Tut_Key_Tab",         "|" },  // FormationPractice: the menu's Formation or the next-formation flick
     { "Tut_Mouse_ButtonL,Tut_XR_ButtonB",   "|" },  // BuildManagerClose: click Close or press B
+    { "Tut_XR_RadialPick,Tut_Mouse_ButtonL", "|" }, // QuickMenuOverlay, QuickMenuSubRing (XR): stick pick or ray + trigger
+    { "Tut_XR_ButtonB,Tut_XR_StickPress",   "|" },  // QuickMenuClose (XR): B or a press at the menu's centre
     // THEN: a sequence
     { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox,Tut_Mouse_ButtonM,Tut_Key_F", "|>" },  // SelectFocusPractice: (click or box) then focus
 };
@@ -2841,6 +2861,69 @@ bool32 tutGameMessageInQueue(char *eventNames)
 void tutResetGameMessageQueue(void)
 {
     tutGameMessageIndex = 0;
+}
+
+/*-----------------------------------------------------------------------------
+    Radial menu events for the XR tutorial's Quick Menu lesson (xrradial.c reports
+    them; Tutorial1.kas waits on them with TutRadialMenuEvent): "open", "ring_<name>"
+    (a sub-ring entered, e.g. "ring_formation"), "run_<xrcmd name>" (a command run,
+    e.g. "run_tactical_overlay"), "back" (a sub-ring back to the main ring), "close"
+    (closed with B / the centre on the main ring), "deny" (a greyed-out item picked).
+    Unlike the game message queue, a query doesn't clear them: only
+    TutResetRadialMenuEvents does.
+-----------------------------------------------------------------------------*/
+#define TUT_RADIAL_EVENTS       32
+#define TUT_RADIAL_EVENT_LEN    40
+static char tutRadialEventList[TUT_RADIAL_EVENTS][TUT_RADIAL_EVENT_LEN];
+static udword tutRadialEventCount;
+
+void tutRadialMenuEvent(const char *eventName)
+{
+    udword i;
+
+    if (!tutorial)
+    {
+        return;
+    }
+    for (i = 0; i < tutRadialEventCount; i++)
+    {
+        if (strcasecmp(tutRadialEventList[i], eventName) == 0)
+        {
+            return;
+        }
+    }
+    if (tutRadialEventCount < TUT_RADIAL_EVENTS)
+    {
+        strncpy(tutRadialEventList[tutRadialEventCount], eventName, TUT_RADIAL_EVENT_LEN - 1);
+        tutRadialEventList[tutRadialEventCount][TUT_RADIAL_EVENT_LEN - 1] = 0;
+        tutRadialEventCount++;
+    }
+}
+
+bool32 tutRadialMenuEventSeen(char *eventNames)
+{
+    udword  i;
+    char    szToken[256];
+    long    StrIndex;
+
+    StrIndex = GetNextCommaDelimitedToken(eventNames, szToken, 0);
+    while (StrIndex)
+    {
+        for (i = 0; i < tutRadialEventCount; i++)
+        {
+            if (strcasecmp(szToken, tutRadialEventList[i]) == 0)
+            {
+                return TRUE;
+            }
+        }
+        StrIndex = GetNextCommaDelimitedToken(NULL, szToken, StrIndex);
+    }
+    return FALSE;
+}
+
+void tutResetRadialMenuEvents(void)
+{
+    tutRadialEventCount = 0;
 }
 
 sdword tutContextMenuDisplayedForShipType(char *pShipType)

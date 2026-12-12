@@ -23,6 +23,7 @@ typedef enum
     XRG_SENSORS,
     XRG_NEXT_FORMATION,
     XRG_RADIAL,
+    XRG_RADIAL_PICK,
     XRG_BACK,
     XRG_MENU,
     XRG_COUNT
@@ -586,6 +587,22 @@ static const char xrgF49[] =
     "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M51,21 A15,15 0 1 1 36,36\" fill"
     "=\"none\" stroke=\"#FFB347\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>";
 static const char xrgF50[] =
+    "<circle cx=\"77\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"77\" cy=\""
+    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M81.24,31.76 L92.56,20.44\" fill"
+    "=\"none\" stroke=\"#101218\" stroke-width=\"6.8\" stroke-linecap=\"round\"/><path d=\"M97.51,15.49 L95.82,25."
+    "83 L87.17,17.18 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d"
+    "=\"M81.24,31.76 L92.56,20.44\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"3.8\" stroke-linecap=\"round\"/"
+    "><path d=\"M97.51,15.49 L95.82,25.83 L87.17,17.18 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0."
+    "8\" stroke-linejoin=\"round\"/>";
+static const char xrgF51[] =
+    "<circle cx=\"51\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"51\" cy=\""
+    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M46.76,31.76 L35.44,20.44\" fill"
+    "=\"none\" stroke=\"#101218\" stroke-width=\"6.8\" stroke-linecap=\"round\"/><path d=\"M30.49,15.49 L40.83,17."
+    "18 L32.18,25.83 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d"
+    "=\"M46.76,31.76 L35.44,20.44\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"3.8\" stroke-linecap=\"round\"/"
+    "><path d=\"M30.49,15.49 L40.83,17.18 L32.18,25.83 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0."
+    "8\" stroke-linejoin=\"round\"/>";
+static const char xrgF52[] =
     "<path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,12"
     "2 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fil"
     "l-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path "
@@ -613,7 +630,7 @@ static const char xrgF50[] =
     ".6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\""
     " stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\""
     " fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/>";
-static const char xrgF51[] =
+static const char xrgF53[] =
     "<path d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
     "ath d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
     "ath d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
@@ -623,7 +640,7 @@ static const char xrgF51[] =
     "\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
     "h=\"5\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
     "width=\"2.4\" stroke-linecap=\"round\"/>";
-static const char xrgF52[] =
+static const char xrgF54[] =
     "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
     "8,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z"
     "\" transform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stro"
@@ -653,7 +670,7 @@ static const char xrgF52[] =
     "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" strok"
     "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke"
     "=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/>";
-static const char xrgF53[] =
+static const char xrgF55[] =
     "<path d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
     "ath d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
     "ath d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
@@ -663,11 +680,11 @@ static const char xrgF53[] =
     "\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
     "h=\"5\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
     "width=\"2.4\" stroke-linecap=\"round\"/>";
-static const char xrgF54[] =
-    "<circle cx=\"83\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
-static const char xrgF55[] =
-    "<circle cx=\"45\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
 static const char xrgF56[] =
+    "<circle cx=\"83\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
+static const char xrgF57[] =
+    "<circle cx=\"45\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
+static const char xrgF58[] =
     "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
     "8,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z"
     "\" transform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stro"
@@ -697,7 +714,7 @@ static const char xrgF56[] =
     "ke=\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M78.6,55 H83.4\" fill=\"none\" stroke="
     "\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M78.6,56.7 H83.4\" fill=\"none\" stroke=\""
     "#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/>";
-static const char xrgF57[] =
+static const char xrgF59[] =
     "<path d=\"M82.65,64.36 L83.52,69.28\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"ro"
     "und\"/><path d=\"M82.65,64.36 L83.52,69.28\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-lin"
     "ecap=\"round\"/><path d=\"M88.28,61.11 L92.11,64.32\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stro"
@@ -707,7 +724,7 @@ static const char xrgF57[] =
     "\" stroke-linecap=\"round\"/><path d=\"M88.28,48.89 L92.11,45.68\" fill=\"none\" stroke=\"#101218\" stroke-wi"
     "dth=\"5\" stroke-linecap=\"round\"/><path d=\"M88.28,48.89 L92.11,45.68\" fill=\"none\" stroke=\"#FFB347\" str"
     "oke-width=\"2.4\" stroke-linecap=\"round\"/>";
-static const char xrgF58[] =
+static const char xrgF60[] =
     "<circle cx=\"81\" cy=\"55\" r=\"7.2\" fill=\"#fff\"/>";
 
 static const char *const xrgDoc0[] = { xrgF0, xrgF2, xrgF3, xrgF4, xrgF1, NULL };
@@ -782,14 +799,18 @@ static const char *const xrgDoc68[] = { xrgF0, xrgF5, xrgF48, xrgF7, xrgF1, NULL
 static const char *const xrgDoc69[] = { xrgF0, xrgF2, xrgF49, xrgF4, xrgF1, NULL };
 static const char *const xrgDoc70[] = { xrgF0, xrgF9, xrgF1, NULL };
 static const char *const xrgDoc71[] = { xrgF0, xrgF8, xrgF1, NULL };
-static const char *const xrgDoc72[] = { xrgF0, xrgF50, xrgF51, xrgF4, xrgF1, NULL };
-static const char *const xrgDoc73[] = { xrgF0, xrgF52, xrgF53, xrgF7, xrgF1, NULL };
-static const char *const xrgDoc74[] = { xrgF0, xrgF54, xrgF1, NULL };
-static const char *const xrgDoc75[] = { xrgF0, xrgF55, xrgF1, NULL };
-static const char *const xrgDoc76[] = { xrgF0, xrgF56, xrgF57, xrgF7, xrgF1, NULL };
-static const char *const xrgDoc77[] = { xrgF0, xrgF56, xrgF57, xrgF7, xrgF1, NULL };
-static const char *const xrgDoc78[] = { xrgF0, xrgF58, xrgF1, NULL };
-static const char *const xrgDoc79[] = { xrgF0, xrgF58, xrgF1, NULL };
+static const char *const xrgDoc72[] = { xrgF0, xrgF5, xrgF50, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc73[] = { xrgF0, xrgF2, xrgF51, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc74[] = { xrgF0, xrgF9, xrgF1, NULL };
+static const char *const xrgDoc75[] = { xrgF0, xrgF8, xrgF1, NULL };
+static const char *const xrgDoc76[] = { xrgF0, xrgF52, xrgF53, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc77[] = { xrgF0, xrgF54, xrgF55, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc78[] = { xrgF0, xrgF56, xrgF1, NULL };
+static const char *const xrgDoc79[] = { xrgF0, xrgF57, xrgF1, NULL };
+static const char *const xrgDoc80[] = { xrgF0, xrgF58, xrgF59, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc81[] = { xrgF0, xrgF58, xrgF59, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc82[] = { xrgF0, xrgF60, xrgF1, NULL };
+static const char *const xrgDoc83[] = { xrgF0, xrgF60, xrgF1, NULL };
 
 typedef struct
 {
@@ -821,8 +842,9 @@ static const XrGlyphSvg xrGlyphSvg[XRG_COUNT] =
     { "sensors", "PRESS", { 1, 1 }, 0, { xrgDoc60, xrgDoc61 }, { xrgDoc62, xrgDoc63 } },
     { "next_formation", "PUSH + HOLD", { 1, 1 }, 0, { xrgDoc64, xrgDoc65 }, { xrgDoc66, xrgDoc67 } },
     { "radial", "HOLD", { 1, 1 }, 0, { xrgDoc68, xrgDoc69 }, { xrgDoc70, xrgDoc71 } },
-    { "back", "PRESS", { 1, 1 }, 1, { xrgDoc72, xrgDoc73 }, { xrgDoc74, xrgDoc75 } },
-    { "menu", "PRESS", { 1, 1 }, 2, { xrgDoc76, xrgDoc77 }, { xrgDoc78, xrgDoc79 } },
+    { "radial_pick", "HOLD + PUSH", { 1, 1 }, 0, { xrgDoc72, xrgDoc73 }, { xrgDoc74, xrgDoc75 } },
+    { "back", "PRESS", { 1, 1 }, 1, { xrgDoc76, xrgDoc77 }, { xrgDoc78, xrgDoc79 } },
+    { "menu", "PRESS", { 1, 1 }, 2, { xrgDoc80, xrgDoc81 }, { xrgDoc82, xrgDoc83 } },
 };
 
 #endif // XRGLYPH_SVG_DATA

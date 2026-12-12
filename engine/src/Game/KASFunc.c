@@ -57,6 +57,10 @@
 #include "utility.h"
 #include "Vector.h"
 
+#ifdef HW_ENABLE_XR
+#include "xrradial.h"
+#endif
+
 #if defined _MSC_VER
 	#define strncasecmp _strnicmp
 	#define snprintf _snprintf
@@ -3220,6 +3224,27 @@ sdword kasfTutContextMenuDisplayedForShipType(char *shipType)
 void kasfTutResetContextMenuShipTypeTest(void)
 {
     tutResetContextMenuShipTypeTest();
+}
+
+// XR radial menu ("Quick Menu" lesson): whether it is open, and its events since the last
+// reset (see tutRadialMenuEvent). Always 0 in builds without the radial menu.
+sdword kasfTutRadialMenuOpen(void)
+{
+#ifdef HW_ENABLE_XR
+    return xrRadialIsOpen();
+#else
+    return 0;
+#endif
+}
+
+sdword kasfTutRadialMenuEvent(char *eventNames)
+{
+    return tutRadialMenuEventSeen(eventNames);
+}
+
+void kasfTutResetRadialMenuEvents(void)
+{
+    tutResetRadialMenuEvents();
 }
 
 void kasfTutRedrawEverything(void)

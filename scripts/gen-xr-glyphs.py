@@ -412,6 +412,19 @@ def ov_stick_hold(hand):
             f'<path d="{arc}" fill="none" stroke="{ARROW}" stroke-width="3.6" stroke-linecap="round"/>')
 
 
+def ov_stick_pick(hand):
+    """Radial menu pick: the stick held down (the ring of ov_stick_hold, all grey) and pushed
+    toward a sector, then let go. The arrow points up and away from the face buttons."""
+    cx, cy = mx(hand, STICK[0]), STICK[1]
+    r = 15.0
+    a = math.radians(-135 if hand == 'R' else -45)
+    x0, y0 = cx + 6 * math.cos(a), cy + 6 * math.sin(a)
+    x1, y1 = cx + 29 * math.cos(a), cy + 29 * math.sin(a)
+    o = (f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="none" stroke="{INK}" stroke-width="6.5"/>'
+         f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="none" stroke="#5b616c" stroke-width="2.6"/>')
+    return o + arrow(x0, y0, x1, y1, w=3.8, head=8.5)
+
+
 def ov_button_press(part):
     def fn(hand):
         bx, by = BTN[part]
@@ -486,6 +499,7 @@ GLYPHS = [
     ('SENSORS',    'M', 'face', 'stick',   'PRESS',       ov_stick_press),
     ('NEXT_FORMATION', 'M', 'face', 'stick', 'PUSH + HOLD', ov_stick_push_right),
     ('RADIAL',     'M', 'face', 'stick',   'HOLD',        ov_stick_hold),
+    ('RADIAL_PICK', 'M', 'face', 'stick', 'HOLD + PUSH', ov_stick_pick),
     ('BACK',       'P', 'face', 'btn2',    'PRESS',       ov_button_press('btn2')),
     ('MENU',       'L', 'face', 'sys',     'PRESS',       ov_sys_press),
 ]

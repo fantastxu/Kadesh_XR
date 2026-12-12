@@ -970,6 +970,18 @@ static FunctionCall functions[] =
         { "", 0 },
     } },
 
+    { "TutRadialMenuOpen", 1, "kasfTutRadialMenuOpen", 0, {
+        { "", 0 },
+    } },
+
+    { "TutRadialMenuEvent",  1, "kasfTutRadialMenuEvent", 1, {
+        { "eventNames",   PARAM_CHARPTR },
+    } },
+
+    { "TutResetRadialMenuEvents", 0, "kasfTutResetRadialMenuEvents", 0, {
+        { "", 0 },
+    } },
+
     { "TutRedrawEverything", 0, "kasfTutRedrawEverything", 0, {
         { "", 0 },
     } },
