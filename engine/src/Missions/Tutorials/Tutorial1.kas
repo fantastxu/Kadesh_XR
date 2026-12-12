@@ -1521,28 +1521,21 @@
 //            "German stuff here"
 
 #ifdef HW_ENABLE_XR
-        // Lesson 13 (XR build only): the radial "Quick Menu". Our own text, English in
-        // every language slot.
-        LSTRING_SaveQuickMenu
-            "Lesson 13 - Quick Menu"
-            "Lesson 13 - Quick Menu"
-            "Lesson 13 - Quick Menu"
-            "Lesson 13 - Quick Menu"
-            "Lesson 13 - Quick Menu"
-
-        LSTRING_LessonTitleQuickMenu
-            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
-            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
-            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
-            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
-            "Lesson 13: Quick Menu\n\nClick &N&e&x&t to begin."
+        // XR build only: lesson 12 gets a title and starts with the radial "Quick Menu"
+        // before the practice battle. Our own text, English in every language slot.
+        LSTRING_LessonTitlePractice
+            "Lesson 12: Practice\n\nClick &N&e&x&t to begin."
+            "Lesson 12: Practice\n\nClick &N&e&x&t to begin."
+            "Lesson 12: Practice\n\nClick &N&e&x&t to begin."
+            "Lesson 12: Practice\n\nClick &N&e&x&t to begin."
+            "Lesson 12: Practice\n\nClick &N&e&x&t to begin."
 
         LSTRING_QuickMenuOpen
-            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "The Quick Menu holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
 
         LSTRING_QuickMenuOverlay
             "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
@@ -1566,11 +1559,11 @@
             "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
 
         LSTRING_QuickMenuNotes
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to finish."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
 
 #endif
 
@@ -1668,7 +1661,7 @@ FSM Tutorial10
 
             PracticeStart, TutorialPractice, PracticeTip1, PracticeTip2, TutorialFinish
 #ifdef HW_ENABLE_XR
-            , QuickMenuStart, LessonTitleQuickMenu, QuickMenuOpen, QuickMenuOverlay, QuickMenuSubRing,
+            , LessonTitlePractice, QuickMenuOpen, QuickMenuOverlay, QuickMenuSubRing,
             QuickMenuClose, QuickMenuNotes
 #endif
             ;
@@ -6505,126 +6498,34 @@ FSM Tutorial10
 
         WATCH
             VarInc("LessonCnt");
+#ifdef HW_ENABLE_XR
+            JUMP LessonTitlePractice;
+#else
             JUMP TutorialPractice;
+#endif
         ENDWATCH
     ENDSTATE PracticeStart
 //---------------------------------------------------------------------
 
-//---------------------------------------------------------------------
-//  In-Game: TutorialPractice
-//  Sets up practice session
-//---------------------------------------------------------------------
-    STATE TutorialPractice
-        INIT
-            TutShowText(LSTRING_TutorialPractice);
-            SpeechEvent(TUT_12_4_TutorialPractice,0);
-            TutShowPrevButton();
-            TimerCreateSetStart("PracticeTimer", 35);
-            MsgSend(TEAM_ActiveFighters, "UnhideBuddy");
-            MsgSend(TEAM_WimpyCorvettes, "UnhideBuddy");
-            TutEnableEverything();
-            BuilderRestrictNone();
-            TutResetGameMessageQueue();
-        ENDINIT
-
-        WATCH
-            IF (TutGameSentMessage("KB_Build,KB_Research,KB_Launch,CSM_Build,CSM_Research,CSM_Launch") ||
-                TimerExpiredDestroy("PracticeTimer"))
-                TutHideBackButton();
-                TutHideText();
-                ClearScreen();
-            ENDIF
-            IF (VarGet("G_ActiveDead3") && VarGet("G_WimpyDead3"))
-#ifdef HW_ENABLE_XR
-                // the XR build teaches its radial menu before the end
-                TutHideBackButton();
-                TutHideText();
-                JUMP QuickMenuStart;
-#else
-                JUMP TutorialFinish;
-#endif
-            ENDIF
-        ENDWATCH
-    ENDSTATE TutorialPractice
-//---------------------------------------------------------------------
-
-//---------------------------------------------------------------------
-//  In-Game: PracticeTip1
-//  Tip during practice battle
-//---------------------------------------------------------------------
-//    STATE PracticeTip1
-//        INIT
-//            TutShowText(LSTRING_PracticeTip1);
-////****            SpeechEvent(,0);
-//            TutShowBackButton();
-//            TutShowNextButton();
-//        ENDINIT
-//
-//        WATCH
-//            IF (TutNextButtonClicked())
-//                TutHideBackButton();
-//                TutHideNextButton();
-//                TutHideText();
-//                JUMP PracticeTip2;
-//            ENDIF
-//        ENDWATCH
-//    ENDSTATE PracticeTip1
-//---------------------------------------------------------------------
-
-//---------------------------------------------------------------------
-//  In-Game: PracticeTip2
-//  Tip during practice battle
-//---------------------------------------------------------------------
-//    STATE PracticeTip2
-//        INIT
-//            TutShowText(LSTRING_PracticeTip2);
-////****            SpeechEvent(,0);
-//            TutShowBackButton();
-//        ENDINIT
-//
-//        WATCH
-//            IF (!ShipsCount(TEAMSHIPS_ActiveFighters) &&
-//                !ShipsCount(TEAMSHIPS_WimpyCorvettes))
-//                TutHideBackButton();
-//                TutHideText();
-//                JUMP Main;
-//            ENDIF
-//        ENDWATCH
-//    ENDSTATE PracticeTip2
-//---------------------------------------------------------------------
-
 #ifdef HW_ENABLE_XR
 //*********************************************************************
 //
-// Lesson 13 (XR build only): Quick Menu, the radial menu on the modifier
-// hand's stick (engine/src/SDL/xrradial.c). The steps wait on the menu's
-// own events (TutRadialMenuEvent), so the stick and the pointer ray both work.
+// XR build only: lesson 12 starts with a title and the Quick Menu, the
+// radial menu on the modifier hand's stick (engine/src/SDL/xrradial.c),
+// before TutorialPractice unhides the enemies. Lesson 11's UI restrictions
+// stay on (the menu only needs the game running; the overlay key and the
+// sub-rings aren't restricted); TutorialPractice enables everything as in
+// the original. The steps wait on the menu's own events
+// (TutRadialMenuEvent), so the stick and the pointer ray both work.
 //
 //*********************************************************************
 //---------------------------------------------------------------------
-//  In-Game: QuickMenuStart
-//  Starts the Quick Menu lesson
-//---------------------------------------------------------------------
-    STATE QuickMenuStart
-        INIT
-            TutSaveLesson(VarGet("LessonCnt"), LSTRING_SaveQuickMenu);
-        ENDINIT
-
-        WATCH
-            VarInc("LessonCnt");
-            JUMP LessonTitleQuickMenu;
-        ENDWATCH
-    ENDSTATE QuickMenuStart
-//---------------------------------------------------------------------
-
-//---------------------------------------------------------------------
-//  In-Game: LessonTitleQuickMenu
+//  In-Game: LessonTitlePractice
 //  Displays the lesson title on the screen
 //---------------------------------------------------------------------
-    STATE LessonTitleQuickMenu
+    STATE LessonTitlePractice
         INIT
-            TutEnableEverything();
-            TutShowText(LSTRING_LessonTitleQuickMenu);
+            TutShowText(LSTRING_LessonTitlePractice);
             TutShowNextButton();
             TutShowPrevButton();
         ENDINIT
@@ -6637,7 +6538,7 @@ FSM Tutorial10
                 JUMP QuickMenuOpen;
             ENDIF
         ENDWATCH
-    ENDSTATE LessonTitleQuickMenu
+    ENDSTATE LessonTitlePractice
 //---------------------------------------------------------------------
 
 //---------------------------------------------------------------------
@@ -6735,7 +6636,7 @@ FSM Tutorial10
 
 //---------------------------------------------------------------------
 //  In-Game: QuickMenuNotes
-//  Sensors Manager and greyed-out items, then the end of the tutorial
+//  Sensors Manager and greyed-out items, then the practice battle
 //---------------------------------------------------------------------
     STATE QuickMenuNotes
         INIT
@@ -6751,12 +6652,88 @@ FSM Tutorial10
                 TutHideNextButton();
                 TutHideBackButton();
                 TutHideText();
-                JUMP TutorialFinish;
+                JUMP TutorialPractice;
             ENDIF
         ENDWATCH
     ENDSTATE QuickMenuNotes
 //---------------------------------------------------------------------
 #endif
+
+//---------------------------------------------------------------------
+//  In-Game: TutorialPractice
+//  Sets up practice session
+//---------------------------------------------------------------------
+    STATE TutorialPractice
+        INIT
+            TutShowText(LSTRING_TutorialPractice);
+            SpeechEvent(TUT_12_4_TutorialPractice,0);
+            TutShowPrevButton();
+            TimerCreateSetStart("PracticeTimer", 35);
+            MsgSend(TEAM_ActiveFighters, "UnhideBuddy");
+            MsgSend(TEAM_WimpyCorvettes, "UnhideBuddy");
+            TutEnableEverything();
+            BuilderRestrictNone();
+            TutResetGameMessageQueue();
+        ENDINIT
+
+        WATCH
+            IF (TutGameSentMessage("KB_Build,KB_Research,KB_Launch,CSM_Build,CSM_Research,CSM_Launch") ||
+                TimerExpiredDestroy("PracticeTimer"))
+                TutHideBackButton();
+                TutHideText();
+                ClearScreen();
+            ENDIF
+            IF (VarGet("G_ActiveDead3") && VarGet("G_WimpyDead3"))
+                JUMP TutorialFinish;
+            ENDIF
+        ENDWATCH
+    ENDSTATE TutorialPractice
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: PracticeTip1
+//  Tip during practice battle
+//---------------------------------------------------------------------
+//    STATE PracticeTip1
+//        INIT
+//            TutShowText(LSTRING_PracticeTip1);
+////****            SpeechEvent(,0);
+//            TutShowBackButton();
+//            TutShowNextButton();
+//        ENDINIT
+//
+//        WATCH
+//            IF (TutNextButtonClicked())
+//                TutHideBackButton();
+//                TutHideNextButton();
+//                TutHideText();
+//                JUMP PracticeTip2;
+//            ENDIF
+//        ENDWATCH
+//    ENDSTATE PracticeTip1
+//---------------------------------------------------------------------
+
+//---------------------------------------------------------------------
+//  In-Game: PracticeTip2
+//  Tip during practice battle
+//---------------------------------------------------------------------
+//    STATE PracticeTip2
+//        INIT
+//            TutShowText(LSTRING_PracticeTip2);
+////****            SpeechEvent(,0);
+//            TutShowBackButton();
+//        ENDINIT
+//
+//        WATCH
+//            IF (!ShipsCount(TEAMSHIPS_ActiveFighters) &&
+//                !ShipsCount(TEAMSHIPS_WimpyCorvettes))
+//                TutHideBackButton();
+//                TutHideText();
+//                JUMP Main;
+//            ENDIF
+//        ENDWATCH
+//    ENDSTATE PracticeTip2
+//---------------------------------------------------------------------
 
 //---------------------------------------------------------------------
 //  In-Game: TutorialFinish
