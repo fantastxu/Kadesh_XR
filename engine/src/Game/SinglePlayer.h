@@ -237,6 +237,7 @@ KASWatchFunction MissionEnumToWatchFunction(MissionEnum mission);
 
 udword FunctionListSize(MissionEnum mission);
 funcptr const* MissionEnumToFunctionList(MissionEnum mission);
+funcptr const* MissionEnumToBuildOnlyFunctions(MissionEnum mission, udword *count, udword *baseCount);
 
 #if SP_NISLET_TEST
 void spNISletTestAttempt(sdword index);

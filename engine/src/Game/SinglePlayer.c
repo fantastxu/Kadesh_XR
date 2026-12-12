@@ -3063,6 +3063,52 @@ funcptr const* MissionEnumToFunctionList(MissionEnum mission)
     return FunctionListAddress(mission);
 }
 
+/*-----------------------------------------------------------------------------
+    Saved games store KAS init/watch functions as indices into the mission's function
+    list (kasConvertFuncPtrToOffset), and that list follows the order of the states in the
+    .kas file. States that only one build has (the XR build's lesson 12 Quick Menu steps
+    in Tutorial1.kas) would shift every later index, so a save made by another build or
+    before the states were added would hand the enemy teams the tutorial's state functions
+    (the lesson 12 enemies never attacked, and their tutorial steps showed images). The
+    functions listed here are given indices after all the others instead; baseCount is the
+    number of the others, which is the flat build's list size: a mismatch means a
+    build-only state is missing from the list. Keep the list complete and in sync with the
+    #ifdef HW_ENABLE_XR states in Tutorial1.kas.
+-----------------------------------------------------------------------------*/
+#ifdef HW_ENABLE_XR
+static funcptr const Tutorial1_XrOnlyFunctions[] =
+{
+    (funcptr)Init_Tutorial1_Tutorial10_LessonTitlePractice,
+    (funcptr)Watch_Tutorial1_Tutorial10_LessonTitlePractice,
+    (funcptr)Init_Tutorial1_Tutorial10_QuickMenuOpen,
+    (funcptr)Watch_Tutorial1_Tutorial10_QuickMenuOpen,
+    (funcptr)Init_Tutorial1_Tutorial10_QuickMenuOverlay,
+    (funcptr)Watch_Tutorial1_Tutorial10_QuickMenuOverlay,
+    (funcptr)Init_Tutorial1_Tutorial10_QuickMenuSubRing,
+    (funcptr)Watch_Tutorial1_Tutorial10_QuickMenuSubRing,
+    (funcptr)Init_Tutorial1_Tutorial10_QuickMenuClose,
+    (funcptr)Watch_Tutorial1_Tutorial10_QuickMenuClose,
+    (funcptr)Init_Tutorial1_Tutorial10_QuickMenuNotes,
+    (funcptr)Watch_Tutorial1_Tutorial10_QuickMenuNotes,
+};
+#define TUTORIAL1_FLAT_FUNCTION_COUNT   302     // Tutorial1_FunctionPointerCount without HW_ENABLE_XR
+#endif
+
+funcptr const* MissionEnumToBuildOnlyFunctions(MissionEnum mission, udword *count, udword *baseCount)
+{
+#ifdef HW_ENABLE_XR
+    if (mission == MISSION_TUTORIAL)
+    {
+        *count = sizeof(Tutorial1_XrOnlyFunctions) / sizeof(Tutorial1_XrOnlyFunctions[0]);
+        *baseCount = TUTORIAL1_FLAT_FUNCTION_COUNT;
+        return Tutorial1_XrOnlyFunctions;
+    }
+#endif
+    *count = 0;
+    *baseCount = FunctionListSize(mission);
+    return NULL;
+}
+
 //Note: single player order has been changed.  The Previous mission 3
 //      where the player meets the traders and fights the Turanic raiders
 //      has been moved to mission 4.  Previous mission 4 (capture the

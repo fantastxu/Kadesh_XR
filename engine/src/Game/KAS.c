@@ -1447,6 +1447,48 @@ void kasLoad(void)
     timTimerLoad();
 }
 
+// Position of func in the build-only list (MissionEnumToBuildOnlyFunctions), or -1.
+static sdword kasBuildOnlyIndex(funcptr func, funcptr const* only, udword onlyCount)
+{
+    udword k;
+
+    for (k = 0; k < onlyCount; k++)
+    {
+        if (only[k] == func)
+        {
+            return (sdword)k;
+        }
+    }
+    return -1;
+}
+
+// The function list, and the build-only functions that are saved at indices after the
+// others (see MissionEnumToBuildOnlyFunctions), so saves don't depend on build-only states.
+static funcptr const* kasSaveFunctionList(udword *size, funcptr const** only, udword *onlyCount)
+{
+    static MissionEnum checked = MISSION_ENUM_NOT_INITIALISED;
+    MissionEnum mission = spGetCurrentMission();
+    funcptr const* func_list = MissionEnumToFunctionList(mission);
+    udword baseCount;
+
+    *size = func_list ? FunctionListSize(mission) : 0;
+    *only = MissionEnumToBuildOnlyFunctions(mission, onlyCount, &baseCount);
+    if (*onlyCount > *size)
+    {
+        *onlyCount = 0;
+    }
+    if (*onlyCount && checked != mission)
+    {
+        checked = mission;
+        if (*size - *onlyCount != baseCount)
+        {
+            printf("KAS: %u functions, %u build-only, expected %u others: saves won't match other builds\n",
+                        *size, *onlyCount, baseCount);
+        }
+    }
+    return func_list;
+}
+
 sdword kasConvertFuncPtrToOffset(funcptr func)
 {
     if (func == NULL)
@@ -1455,22 +1497,24 @@ sdword kasConvertFuncPtrToOffset(funcptr func)
     }
     else
     {
-        udword i;
+        udword i, func_list_size, onlyCount;
         funcptr const* func_list;
-        udword func_list_size;
+        funcptr const* only;
+        sdword offset = 0, k;
 
-        func_list
-            = MissionEnumToFunctionList(spGetCurrentMission());
-            
-        func_list_size
-            = func_list
-            ? FunctionListSize(spGetCurrentMission())
-            : 0;
+        func_list = kasSaveFunctionList(&func_list_size, &only, &onlyCount);
 
+        k = kasBuildOnlyIndex(func, only, onlyCount);
+        if (k >= 0)
+        {
+            return (sdword)(func_list_size - onlyCount) + k;
+        }
         for (i = 0; i < func_list_size; i++)
         {
             if (func_list[i] == func)
-                return (sdword)i;
+                return offset;
+            if (kasBuildOnlyIndex(func_list[i], only, onlyCount) < 0)
+                offset++;
         }
 
         return -1;
@@ -1485,25 +1529,30 @@ funcptr kasConvertOffsetToFuncPtr(sdword offset)
     }
     else
     {
+        udword i, func_list_size, onlyCount;
         funcptr const* func_list;
-        udword func_list_size;
+        funcptr const* only;
+        sdword n = 0;
 
-        func_list =
-            MissionEnumToFunctionList(spGetCurrentMission());
-        func_list_size = (func_list
-            ? FunctionListSize(spGetCurrentMission())
-            : 0);
+        func_list = kasSaveFunctionList(&func_list_size, &only, &onlyCount);
 
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
-#endif
-        return ((udword)offset < func_list_size
-            ? func_list[offset]
-            : NULL);
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
+        if ((udword)offset >= func_list_size)
+        {
+            return NULL;
+        }
+        if ((udword)offset >= func_list_size - onlyCount)
+        {
+            return only[offset - (sdword)(func_list_size - onlyCount)];
+        }
+        for (i = 0; i < func_list_size; i++)
+        {
+            if (kasBuildOnlyIndex(func_list[i], only, onlyCount) >= 0)
+                continue;
+            if (n == offset)
+                return func_list[i];
+            n++;
+        }
+        return NULL;
     }
 }
 

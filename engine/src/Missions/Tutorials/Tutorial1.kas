@@ -6517,6 +6517,10 @@ FSM Tutorial10
 // sub-rings aren't restricted); TutorialPractice enables everything as in
 // the original. The steps wait on the menu's own events
 // (TutRadialMenuEvent), so the stick and the pointer ray both work.
+// Every XR-only state must be listed in Tutorial1_XrOnlyFunctions
+// (Game/SinglePlayer.c): saves store state functions by index, and the
+// list keeps the original states' indices, so saves from the flat build
+// and from before these states existed still load.
 //
 //*********************************************************************
 //---------------------------------------------------------------------
