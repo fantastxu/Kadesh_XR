@@ -96,20 +96,11 @@ static xrfepatch xrfePatches[] =
     {"In_game_ESC_menu.fib", "Keys", "OP_KeyResetToDefault",     NULL, XRFE_Function, NULL, xrfeControllerPage0},
     {"In_game_ESC_menu.fib", "Keys", "Keys-TO-In_Game_Key_Pool", NULL, XRFE_Function, NULL, xrfeControllerPage1},
 
-    // Gameplay: MOUSE SENSITIVITY (opMouseSens -> cameraSensitivitySet -> CAMERA_MOUSE_SENS) scales
-    // only mouse-driven camera moves: right-drag turn / left+right-drag zoom, the wheel and the
-    // +/- keys (Camera.c cameraControl). The controller's stick turn and zoom go through camJoy*
-    // with their own constants, and the pointer ray doesn't move the cursor while the grip (right
-    // button) is held, so the game's right-drag never sees motion. Nothing a controller player
-    // does depends on it: hide the slider, its frame and its three labels (S-3).
-    {"Front_end.fib", "Gameplay_Options", "OP_Mouse_Sensitivity", NULL, XRFE_Hide},
-    {"Front_end.fib", "Gameplay_Options", NULL, "MOUSE SENSITIVITY",  XRFE_Hide},
-    {"Front_end.fib", "Gameplay_Options", NULL, "LO",                 XRFE_Hide},
-    {"Front_end.fib", "Gameplay_Options", NULL, "HI",                 XRFE_Hide},
-    {"In_game_ESC_menu.fib", "Gameplay", "OP_Mouse_Sensitivity", NULL, XRFE_Hide},
-    {"In_game_ESC_menu.fib", "Gameplay", NULL, "MOUSE SENSITIVITY",  XRFE_Hide},
-    {"In_game_ESC_menu.fib", "Gameplay", NULL, "LO",                 XRFE_Hide},
-    {"In_game_ESC_menu.fib", "Gameplay", NULL, "HI",                 XRFE_Hide},
+    // Gameplay: MOUSE SENSITIVITY (opMouseSens -> cameraSensitivitySet -> CAMERA_MOUSE_SENS)
+    // scales the game's mouse camera moves; the controller's stick turn and zoom (xr.c) are
+    // scaled by it too, so it is shown as CAMERA SENSITIVITY (S-3 hid it before that).
+    {"Front_end.fib", "Gameplay_Options", NULL, "MOUSE SENSITIVITY", XRFE_Text, "CAMERA SENSITIVITY"},
+    {"In_game_ESC_menu.fib", "Gameplay", NULL, "MOUSE SENSITIVITY", XRFE_Text, "CAMERA SENSITIVITY"},
     {NULL}
 };
 

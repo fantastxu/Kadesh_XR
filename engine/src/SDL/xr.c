@@ -308,11 +308,15 @@ int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (
 
 // Camera control: the game's joystick hooks (Camera.c), consumed and reset every frame.
 extern short camJoyZoom, camJoyDeclination, camJoyRightAscension;
+// Options > Gameplay > CAMERA SENSITIVITY (the game's MOUSE SENSITIVITY slider, renamed by
+// xrfepatch.c): cameraSensitivitySet sets it to 2^(-1..+1) for slider 0..100, 1 at the default 50.
+// Set live while the slider moves; the options' CANCEL puts the saved value back.
+extern float CAMERA_MOUSE_SENS;
 #define CAM_JOY_ROT_SENS  0.15f     // CAMERA_JOYSTICK_*_SENS in Camera.c
 #define CAM_JOY_ZOOM_SENS 0.2f      // CAMERA_JOYSTICK_ZOOM_SENS
 #define STICK_DEADZONE    0.15f
-#define ROTATE_MAX_RAD_S  1.75f     // ~100 degrees per second at full deflection
-#define ZOOM_MAX_PER_S    3.0f      // x3 closer / farther per second at full deflection
+#define ROTATE_MAX_RAD_S  1.75f     // ~100 degrees per second at full deflection (sensitivity 1)
+#define ZOOM_MAX_PER_S    3.0f      // x3 closer / farther per second at full deflection (sensitivity 1)
 
 static int xrCheck(XrResult r, const char *what)
 {
@@ -2279,9 +2283,11 @@ static void updateInput(XrTime time, XrDuration period)
     xrcmdKeyHold(XRK_MOVE, p.stickClick);       // move
 
     // Camera orbit, like dragging with the right mouse button: stick right = drag right.
+    // Speed scales with CAMERA SENSITIVITY (x0.5 .. x2).
     float rx = deadzone(p.stick.x), ry = deadzone(p.stick.y);
-    camJoyRightAscension = toCamJoy(-rx * ROTATE_MAX_RAD_S * dt / CAM_JOY_ROT_SENS);
-    camJoyDeclination = toCamJoy(ry * ROTATE_MAX_RAD_S * dt / CAM_JOY_ROT_SENS);
+    float rotate = ROTATE_MAX_RAD_S * CAMERA_MOUSE_SENS * dt / CAM_JOY_ROT_SENS;
+    camJoyRightAscension = toCamJoy(-rx * rotate);
+    camJoyDeclination = toCamJoy(ry * rotate);
 
     // --- Modifier hand: keyboard modifiers, held (not while the radial menu has them: there
     // they only modify group picks). The stick press (sensors manager) is the radial menu's.
@@ -2300,7 +2306,8 @@ static void updateInput(XrTime time, XrDuration period)
 
     // Zoom: push forward to zoom in. camJoyZoom > 0 zooms out (multiplier 1 + 0.2 * v).
     float mz = deadzone(m.stick.y);
-    float factor = powf(ZOOM_MAX_PER_S, -mz * dt);
+    // CAMERA SENSITIVITY scales the speed in log space: x3^sens per second (x1.7 .. x9).
+    float factor = powf(ZOOM_MAX_PER_S, -mz * dt * CAMERA_MOUSE_SENS);
     camJoyZoom = toCamJoy((factor - 1.0f) / CAM_JOY_ZOOM_SENS);
     {   // log zoom gestures (one line each way), to check nothing zooms on its own
         static int zooming;
