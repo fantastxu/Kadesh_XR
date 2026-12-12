@@ -26,6 +26,10 @@ typedef enum
     XRG_RADIAL_PICK,
     XRG_BACK,
     XRG_MENU,
+    XRG_VIEW_P,
+    XRG_VIEW_P_SIDE,
+    XRG_VIEW_M,
+    XRG_VIEW_M_SIDE,
     XRG_COUNT
 } XrGlyph;
 
@@ -726,6 +730,153 @@ static const char xrgF59[] =
     "oke-width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF60[] =
     "<circle cx=\"81\" cy=\"55\" r=\"7.2\" fill=\"#fff\"/>";
+static const char xrgF61[] =
+    "<path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,12"
+    "2 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fil"
+    "l-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path "
+    "d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,1"
+    "22 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fill-opac"
+    "ity=\"0.12\" stroke=\"#000\" stroke-opacity=\"0.1\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M"
+    "30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 5"
+    "4,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" fill=\"url(#gShell)\" stroke=\"#4a505b\" stroke-width=\"1"
+    ".3\" stroke-linejoin=\"round\"/><path d=\"M66,70 C74,69.5 80,68.6 81,68 C80,85 78,103 75,114 C73.6,118.4"
+    " 70,120.4 66,120.6 C70.6,104 70.6,86 66,70 Z\" fill=\"#5d636d\" fill-opacity=\"0.45\"/><path d=\"M51,74 C5"
+    "2.6,90 54,102 57,112\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.55\" stroke-width=\"1.5\" stroke-l"
+    "inecap=\"round\"/><path d=\"M36,29 C42,18 52,12.6 64,12.6 C77,12.6 87,17 93,25\" fill=\"none\" stroke=\"#ff"
+    "ffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M34,40 C34,25 47,15 6"
+    "4,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\""
+    " stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d8"
+    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12."
+    "1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
+    "0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"7"
+    "4\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#7278"
+    "88\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r="
+    "\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill="
+    "\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/><p"
+    "ath d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"translate(71.78,44.3) scale(0.74)\" fill=\"none\" str"
+    "oke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.4,10 V"
+    "0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2.6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(80"
+    ".78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" strok"
+    "e-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/"
+    ">";
+static const char xrgF62[] =
+    "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
+    "8,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z"
+    "\" transform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stro"
+    "ke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 9"
+    "1,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" tran"
+    "sform=\"translate(2,3)\" fill=\"#000\" fill-opacity=\"0.12\" stroke=\"#000\" stroke-opacity=\"0.1\" stroke-wid"
+    "th=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63"
+    " 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" fill=\"ur"
+    "l(#gShell)\" stroke=\"#4a505b\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><path d=\"M66,70 C74,69.5 80"
+    ",68.6 81,68 C80,85 78,103 75,114 C73.6,118.4 70,120.4 66,120.6 C70.6,104 70.6,86 66,70 Z\" fill=\"#5d6"
+    "36d\" fill-opacity=\"0.45\"/><path d=\"M51,74 C52.6,90 54,102 57,112\" fill=\"none\" stroke=\"#ffffff\" strok"
+    "e-opacity=\"0.55\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M36,29 C42,18 52,12.6 64,12.6 C"
+    "77,12.6 87,17 93,25\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-lin"
+    "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
+    "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
+    "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
+    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy="
+    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8"
+    "\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0"
+    ".8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gB"
+    "tn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"tra"
+    "nslate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"rou"
+    "nd\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5.8,0 M3,5 V10\" transform=\"translate(42.78,26.3) "
+    "scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin"
+    "=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap="
+    "\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"ro"
+    "und\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"rou"
+    "nd\"/>";
+static const char xrgF63[] =
+    "<g transform=\"translate(29.72,4.03) rotate(24) scale(0.95792)\"><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80"
+    ",12 98,26 112,37 C121,44 125,54 121,62 C117,69 108,71 100,68 C84,61 62,52 46,46 C40,44 34,43.5 29,42"
+    " C24,40.5 21,36 19.5,31 C18,26 17,22 14,20 C10,18.5 4,17 3,13 C2.5,10 4,8 6,7 Z\" transform=\"translat"
+    "e(2.5,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" stroke-opacity=\"0.08\" stroke-width=\"5\" stroke"
+    "-linejoin=\"round\"/><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80,12 98,26 112,37 C121,44 125,54 121,62 C117,"
+    "69 108,71 100,68 C84,61 62,52 46,46 C40,44 34,43.5 29,42 C24,40.5 21,36 19.5,31 C18,26 17,22 14,20 C"
+    "10,18.5 4,17 3,13 C2.5,10 4,8 6,7 Z\" transform=\"translate(2.5,3)\" fill=\"#000\" fill-opacity=\"0.12\" st"
+    "roke=\"#000\" stroke-opacity=\"0.1\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/><path d=\"M6,7 C24,5.5 4"
+    "8,6 62,8.5 C80,12 98,26 112,37 C121,44 125,54 121,62 C117,69 108,71 100,68 C84,61 62,52 46,46 C40,44"
+    " 34,43.5 29,42 C24,40.5 21,36 19.5,31 C18,26 17,22 14,20 C10,18.5 4,17 3,13 C2.5,10 4,8 6,7 Z\" fill="
+    "\"url(#g3Body)\" stroke=\"#3f4550\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><path d=\"M63,11 C80,14.5"
+    " 96,26 108,36\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.85\" stroke-width=\"2\" stroke-linecap=\"r"
+    "ound\"/><path d=\"M98,65 C84,60 64,51 50,45.5\" fill=\"none\" stroke=\"#5c626d\" stroke-opacity=\"0.5\" strok"
+    "e-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M116,46 C119,52 119,58 116,62\" fill=\"none\" stroke=\"#f"
+    "fffff\" stroke-opacity=\"0.5\" stroke-width=\"1.2\" stroke-linecap=\"round\"/><path d=\"M61,10.5 C58,18 55,2"
+    "2 52,26\" fill=\"none\" stroke=\"#6b717c\" stroke-width=\"0.8\" stroke-opacity=\"0.9\"/><path d=\"M45.5,43 C44"
+    ",44 42,43.6 40,42.6\" fill=\"none\" stroke=\"#6b717c\" stroke-width=\"0.8\" stroke-opacity=\"0.8\"/><path d=\""
+    "M53.4,21.4 C60.4,19.6 70.6,21.4 75.2,27.6 C79.6,33.8 77.4,43 68.4,46.8 C61.6,49.6 52.4,49.2 46.2,46."
+    "8 C44,46 43.6,44 44.4,41.8 L50.8,23.4 C51.4,22.2 52.2,21.6 53.4,21.4 Z\" transform=\"translate(0.6,1.1"
+    ")\" fill=\"#4a505b\" fill-opacity=\"0.4\" stroke=\"#4a505b\" stroke-opacity=\"0.2\" stroke-width=\"2\"/><path d"
+    "=\"M53.4,21.4 C60.4,19.6 70.6,21.4 75.2,27.6 C79.6,33.8 77.4,43 68.4,46.8 C61.6,49.6 52.4,49.2 46.2,4"
+    "6.8 C44,46 43.6,44 44.4,41.8 L50.8,23.4 C51.4,22.2 52.2,21.6 53.4,21.4 Z\" fill=\"url(#g3Grip)\" stroke"
+    "=\"#555b66\" stroke-width=\"0.9\"/><path d=\"M54,23.4 C61,21.8 69.8,23.6 73.4,28.4\" fill=\"none\" stroke=\"#"
+    "ffffff\" stroke-width=\"1.2\" stroke-linecap=\"round\"/><path d=\"M4,12.5 C2.4,25.5 8.6,37 20,43.6 C24,46 "
+    "28.4,41.6 25,38.4 C19,34 15.4,26 15.6,14 Z\" transform=\"translate(1.6,1.2)\" fill=\"#2a2e36\" fill-opaci"
+    "ty=\"0.4\" stroke=\"#2a2e36\" stroke-opacity=\"0.2\" stroke-width=\"2\"/><path d=\"M4,12.5 C2.4,25.5 8.6,37 2"
+    "0,43.6 C24,46 28.4,41.6 25,38.4 C19,34 15.4,26 15.6,14 Z\" fill=\"url(#g3Trig)\" stroke=\"#3f4550\" strok"
+    "e-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M15.6,15 C15.4,26 19,34 25,38.4 C24.2,39.6 22.8,39.8 2"
+    "1.6,39 C16.6,35 13.2,27 13.4,16 Z\" fill=\"#6f7580\" fill-opacity=\"0.7\"/>";
+static const char xrgF64[] =
+    "<path d=\"M5.9,16 C5.4,26.4 10.4,35.8 19.4,41.4\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.8\" st"
+    "roke-width=\"1.1\" stroke-linecap=\"round\"/><ellipse cx=\"32\" cy=\"8.6\" rx=\"31.6\" ry=\"8.4\" fill=\"#e9ebef\""
+    " stroke=\"#3f4550\" stroke-width=\"1.1\"/><ellipse cx=\"32.4\" cy=\"7.6\" rx=\"28.6\" ry=\"6.4\" fill=\"url(#gFac"
+    "e)\" stroke=\"#121316\" stroke-width=\"0.6\"/><path d=\"M6.5,6 C12,2.4 22,1.3 32,1.3 C42,1.3 52,2.4 58,5.4"
+    "\" fill=\"none\" stroke=\"#80868f\" stroke-width=\"0.7\" stroke-opacity=\"0.8\"/><ellipse cx=\"42.5\" cy=\"10\" r"
+    "x=\"3.9\" ry=\"2.1\" fill=\"#101114\"/><ellipse cx=\"42.5\" cy=\"9.4\" rx=\"3.6\" ry=\"1.8\" fill=\"url(#gBtn)\" str"
+    "oke=\"#6e7482\" stroke-width=\"0.4\"/><ellipse cx=\"51.5\" cy=\"7.2\" rx=\"3.9\" ry=\"2.1\" fill=\"#101114\"/><ell"
+    "ipse cx=\"51.5\" cy=\"6.6\" rx=\"3.6\" ry=\"1.8\" fill=\"url(#gBtn)\" stroke=\"#6e7482\" stroke-width=\"0.4\"/><el"
+    "lipse cx=\"31\" cy=\"11.4\" rx=\"1.8\" ry=\"1\" fill=\"#3a3d44\"/><ellipse cx=\"23\" cy=\"7.6\" rx=\"6.6\" ry=\"3.2\" "
+    "fill=\"#0e0f12\"/><rect x=\"20.7\" y=\"-1\" width=\"4.6\" height=\"8\" fill=\"#1c1e22\"/><ellipse cx=\"23\" cy=\"-0"
+    ".6\" rx=\"6.6\" ry=\"2.8\" fill=\"#101114\"/><ellipse cx=\"23\" cy=\"-1.3\" rx=\"6.4\" ry=\"2.4\" fill=\"url(#gCap)\""
+    " stroke=\"#6e7482\" stroke-width=\"0.5\"/></g>";
+static const char xrgF65[] =
+    "<g transform=\"translate(128,0) scale(-1,1)\"><g transform=\"translate(29.72,4.03) rotate(24) scale(0.9"
+    "5792)\"><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80,12 98,26 112,37 C121,44 125,54 121,62 C117,69 108,71 10"
+    "0,68 C84,61 62,52 46,46 C40,44 34,43.5 29,42 C24,40.5 21,36 19.5,31 C18,26 17,22 14,20 C10,18.5 4,17"
+    " 3,13 C2.5,10 4,8 6,7 Z\" transform=\"translate(2.5,3)\" fill=\"#000\" fill-opacity=\"0.1\" stroke=\"#000\" s"
+    "troke-opacity=\"0.08\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80"
+    ",12 98,26 112,37 C121,44 125,54 121,62 C117,69 108,71 100,68 C84,61 62,52 46,46 C40,44 34,43.5 29,42"
+    " C24,40.5 21,36 19.5,31 C18,26 17,22 14,20 C10,18.5 4,17 3,13 C2.5,10 4,8 6,7 Z\" transform=\"translat"
+    "e(2.5,3)\" fill=\"#000\" fill-opacity=\"0.12\" stroke=\"#000\" stroke-opacity=\"0.1\" stroke-width=\"2.4\" stro"
+    "ke-linejoin=\"round\"/><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80,12 98,26 112,37 C121,44 125,54 121,62 C11"
+    "7,69 108,71 100,68 C84,61 62,52 46,46 C40,44 34,43.5 29,42 C24,40.5 21,36 19.5,31 C18,26 17,22 14,20"
+    " C10,18.5 4,17 3,13 C2.5,10 4,8 6,7 Z\" fill=\"url(#g3Body)\" stroke=\"#3f4550\" stroke-width=\"1.2\" strok"
+    "e-linejoin=\"round\"/><path d=\"M63,11 C80,14.5 96,26 108,36\" fill=\"none\" stroke=\"#ffffff\" stroke-opaci"
+    "ty=\"0.85\" stroke-width=\"2\" stroke-linecap=\"round\"/><path d=\"M98,65 C84,60 64,51 50,45.5\" fill=\"none\""
+    " stroke=\"#5c626d\" stroke-opacity=\"0.5\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M116,46 C"
+    "119,52 119,58 116,62\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.5\" stroke-width=\"1.2\" stroke-li"
+    "necap=\"round\"/><path d=\"M61,10.5 C58,18 55,22 52,26\" fill=\"none\" stroke=\"#6b717c\" stroke-width=\"0.8\""
+    " stroke-opacity=\"0.9\"/><path d=\"M45.5,43 C44,44 42,43.6 40,42.6\" fill=\"none\" stroke=\"#6b717c\" stroke"
+    "-width=\"0.8\" stroke-opacity=\"0.8\"/><path d=\"M53.4,21.4 C60.4,19.6 70.6,21.4 75.2,27.6 C79.6,33.8 77."
+    "4,43 68.4,46.8 C61.6,49.6 52.4,49.2 46.2,46.8 C44,46 43.6,44 44.4,41.8 L50.8,23.4 C51.4,22.2 52.2,21"
+    ".6 53.4,21.4 Z\" transform=\"translate(0.6,1.1)\" fill=\"#4a505b\" fill-opacity=\"0.4\" stroke=\"#4a505b\" st"
+    "roke-opacity=\"0.2\" stroke-width=\"2\"/><path d=\"M53.4,21.4 C60.4,19.6 70.6,21.4 75.2,27.6 C79.6,33.8 7"
+    "7.4,43 68.4,46.8 C61.6,49.6 52.4,49.2 46.2,46.8 C44,46 43.6,44 44.4,41.8 L50.8,23.4 C51.4,22.2 52.2,"
+    "21.6 53.4,21.4 Z\" fill=\"url(#g3Grip)\" stroke=\"#555b66\" stroke-width=\"0.9\"/><path d=\"M54,23.4 C61,21."
+    "8 69.8,23.6 73.4,28.4\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.2\" stroke-linecap=\"round\"/><path"
+    " d=\"M4,12.5 C2.4,25.5 8.6,37 20,43.6 C24,46 28.4,41.6 25,38.4 C19,34 15.4,26 15.6,14 Z\" transform=\"t"
+    "ranslate(1.6,1.2)\" fill=\"#2a2e36\" fill-opacity=\"0.4\" stroke=\"#2a2e36\" stroke-opacity=\"0.2\" stroke-wi"
+    "dth=\"2\"/><path d=\"M4,12.5 C2.4,25.5 8.6,37 20,43.6 C24,46 28.4,41.6 25,38.4 C19,34 15.4,26 15.6,14 Z"
+    "\" fill=\"url(#g3Trig)\" stroke=\"#3f4550\" stroke-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M15.6,15 C"
+    "15.4,26 19,34 25,38.4 C24.2,39.6 22.8,39.8 21.6,39 C16.6,35 13.2,27 13.4,16 Z\" fill=\"#6f7580\" fill-o"
+    "pacity=\"0.7\"/>";
+static const char xrgF66[] =
+    "<path d=\"M5.9,16 C5.4,26.4 10.4,35.8 19.4,41.4\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.8\" st"
+    "roke-width=\"1.1\" stroke-linecap=\"round\"/><ellipse cx=\"32\" cy=\"8.6\" rx=\"31.6\" ry=\"8.4\" fill=\"#e9ebef\""
+    " stroke=\"#3f4550\" stroke-width=\"1.1\"/><ellipse cx=\"32.4\" cy=\"7.6\" rx=\"28.6\" ry=\"6.4\" fill=\"url(#gFac"
+    "e)\" stroke=\"#121316\" stroke-width=\"0.6\"/><path d=\"M6.5,6 C12,2.4 22,1.3 32,1.3 C42,1.3 52,2.4 58,5.4"
+    "\" fill=\"none\" stroke=\"#80868f\" stroke-width=\"0.7\" stroke-opacity=\"0.8\"/><ellipse cx=\"42.5\" cy=\"10\" r"
+    "x=\"3.9\" ry=\"2.1\" fill=\"#101114\"/><ellipse cx=\"42.5\" cy=\"9.4\" rx=\"3.6\" ry=\"1.8\" fill=\"url(#gBtn)\" str"
+    "oke=\"#6e7482\" stroke-width=\"0.4\"/><ellipse cx=\"51.5\" cy=\"7.2\" rx=\"3.9\" ry=\"2.1\" fill=\"#101114\"/><ell"
+    "ipse cx=\"51.5\" cy=\"6.6\" rx=\"3.6\" ry=\"1.8\" fill=\"url(#gBtn)\" stroke=\"#6e7482\" stroke-width=\"0.4\"/><el"
+    "lipse cx=\"31\" cy=\"11.4\" rx=\"1.8\" ry=\"1\" fill=\"#3a3d44\"/><ellipse cx=\"23\" cy=\"7.6\" rx=\"6.6\" ry=\"3.2\" "
+    "fill=\"#0e0f12\"/><rect x=\"20.7\" y=\"-1\" width=\"4.6\" height=\"8\" fill=\"#1c1e22\"/><ellipse cx=\"23\" cy=\"-0"
+    ".6\" rx=\"6.6\" ry=\"2.8\" fill=\"#101114\"/><ellipse cx=\"23\" cy=\"-1.3\" rx=\"6.4\" ry=\"2.4\" fill=\"url(#gCap)\""
+    " stroke=\"#6e7482\" stroke-width=\"0.5\"/></g></g>";
 
 static const char *const xrgDoc0[] = { xrgF0, xrgF2, xrgF3, xrgF4, xrgF1, NULL };
 static const char *const xrgDoc1[] = { xrgF0, xrgF5, xrgF6, xrgF7, xrgF1, NULL };
@@ -811,6 +962,22 @@ static const char *const xrgDoc80[] = { xrgF0, xrgF58, xrgF59, xrgF7, xrgF1, NUL
 static const char *const xrgDoc81[] = { xrgF0, xrgF58, xrgF59, xrgF7, xrgF1, NULL };
 static const char *const xrgDoc82[] = { xrgF0, xrgF60, xrgF1, NULL };
 static const char *const xrgDoc83[] = { xrgF0, xrgF60, xrgF1, NULL };
+static const char *const xrgDoc84[] = { xrgF0, xrgF61, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc85[] = { xrgF0, xrgF62, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc86[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc87[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc88[] = { xrgF0, xrgF63, xrgF64, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc89[] = { xrgF0, xrgF65, xrgF66, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc90[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc91[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc92[] = { xrgF0, xrgF62, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc93[] = { xrgF0, xrgF61, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc94[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc95[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc96[] = { xrgF0, xrgF65, xrgF66, xrgF7, xrgF1, NULL };
+static const char *const xrgDoc97[] = { xrgF0, xrgF63, xrgF64, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc98[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc99[] = { xrgF0, xrgF1, NULL };
 
 typedef struct
 {
@@ -845,6 +1012,10 @@ static const XrGlyphSvg xrGlyphSvg[XRG_COUNT] =
     { "radial_pick", "HOLD + PUSH", { 1, 1 }, 0, { xrgDoc72, xrgDoc73 }, { xrgDoc74, xrgDoc75 } },
     { "back", "PRESS", { 1, 1 }, 1, { xrgDoc76, xrgDoc77 }, { xrgDoc78, xrgDoc79 } },
     { "menu", "PRESS", { 1, 1 }, 2, { xrgDoc80, xrgDoc81 }, { xrgDoc82, xrgDoc83 } },
+    { "view_p", "", { 1, 1 }, 1, { xrgDoc84, xrgDoc85 }, { xrgDoc86, xrgDoc87 } },
+    { "view_p_side", "", { 0, 1 }, 1, { xrgDoc88, xrgDoc89 }, { xrgDoc90, xrgDoc91 } },
+    { "view_m", "", { 1, 1 }, 0, { xrgDoc92, xrgDoc93 }, { xrgDoc94, xrgDoc95 } },
+    { "view_m_side", "", { 1, 0 }, 0, { xrgDoc96, xrgDoc97 }, { xrgDoc98, xrgDoc99 } },
 };
 
 #endif // XRGLYPH_SVG_DATA

@@ -328,6 +328,26 @@ void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font)
     if (!blend) glDisable(GL_BLEND);
 }
 
+void xrGlyphDrawSized(int g, sdword x, sdword y, sdword size)
+{
+    const int lh = xrGlyphLeftHanded() ? 1 : 0;
+    bool32 blend = glIsEnabled(GL_BLEND);
+    rectangle rect;
+
+    if (g < 0 || g >= XRG_COUNT || !glyphsLoaded || glyphTex[g][lh][0] == TR_InvalidInternalHandle) return;
+    rect.x0 = x;
+    rect.y0 = y;
+    rect.x1 = x + size;
+    rect.y1 = y + size;
+    glEnable(GL_BLEND);
+    rndBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rndTextureEnvironment(RTE_Modulate);
+    trRGBTextureMakeCurrent(glyphTex[g][lh][0]);
+    primRectSolidTexturedFullRectC2(&rect, colRGBA(255, 255, 255, 255));
+    rndTextureEnable(FALSE);
+    if (!blend) glDisable(GL_BLEND);
+}
+
 /*-----------------------------------------------------------------------------
     Connector words between the glyphs (2026-12-11, user decision): AND, OR and
     THEN as bold vector letters in the arrows' orange with a dark edge, so they

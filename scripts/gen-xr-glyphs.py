@@ -246,6 +246,8 @@ def face_marks(hand, hl):
 
 
 def face_mask(hand, part):
+    if part is None:
+        return ''
     if part == 'stick':
         x, y, r = STICK[0], STICK[1], STICK_R + 0.6
     elif part == 'sys':
@@ -354,6 +356,8 @@ def side_wrap(hand, inner):
 
 
 def side_mask(hand, part):
+    if part is None:
+        return ''
     d = TRIG if part == 'trigger' else GRIP
     # a little wider than the part, so the pulsing layer covers its outline
     return side_wrap(hand, f'<path d="{d}" fill="#fff" stroke="#fff" stroke-width="1.2" '
@@ -502,6 +506,12 @@ GLYPHS = [
     ('RADIAL_PICK', 'M', 'face', 'stick', 'HOLD + PUSH', ov_stick_pick),
     ('BACK',       'P', 'face', 'btn2',    'PRESS',       ov_button_press('btn2')),
     ('MENU',       'L', 'face', 'sys',     'PRESS',       ov_sys_press),
+    # plain views, nothing to press: the options' CONTROLLER page (S-2, xrctlpage.c) draws
+    # one controller per column with its whole mapping beside it
+    ('VIEW_P',      'P', 'face', None,     '',            None),
+    ('VIEW_P_SIDE', 'P', 'side', None,     '',            None),
+    ('VIEW_M',      'M', 'face', None,     '',            None),
+    ('VIEW_M_SIDE', 'M', 'side', None,     '',            None),
 ]
 
 
@@ -520,15 +530,16 @@ ROLE_C = {'M': 0, 'P': 1, 'L': 2}      # XrGlyphSvg.pointer
 def build(glyph, left_handed):
     gid, role, view, part, label, overlay = glyph
     hand = controller_hand(role, left_handed)
+    hl = {part} if part else set()
     if view == 'face':
-        base = face_geometry(hand, {part}) + face_marks(hand, {part})
+        base = face_geometry(hand, hl) + face_marks(hand, hl)
         mask = face_mask(hand, part)
         label_right = 1
     else:
-        base = side_wrap(hand, side_local({part}))
+        base = side_wrap(hand, side_local(hl))
         mask = side_mask(hand, part)
         label_right = 0 if hand == 'R' else 1   # under the head, away from the handle
-    return [base, overlay(hand), badge(hand)], [mask], label_right
+    return [base, overlay(hand) if overlay else '', badge(hand)], [mask], label_right
 
 
 def c_string(s, indent='    '):

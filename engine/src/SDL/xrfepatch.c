@@ -23,6 +23,7 @@
 #include "Debug.h"
 #include "FEFlow.h"
 #include "StringSupport.h"
+#include "xrctlpage.h"
 #include "xrfepatch.h"
 
 typedef enum
@@ -30,6 +31,9 @@ typedef enum
     XRFE_Text,          // static text: replace (all languages)
     XRFE_Hide,          // any atom: hide (buttons, sliders etc. also disabled)
     XRFE_Function,      // button: call `function` instead of its link / function
+    XRFE_Region,        // any atom: becomes the user region `region` (drawn by its draw
+                        //   callback, no input) at rectangle `rect` (the 640 x 480 layout's
+                        //   pixels, as in the .fib; HW_FE_DUMP prints them centred on the screen)
 } xrfeop;
 
 typedef struct
@@ -42,12 +46,16 @@ typedef struct
     xrfeop op;
     char *text;         // XRFE_Text: the new text
     fefunction function;// XRFE_Function: called as function(atom->name, atom)
+    char *region;       // XRFE_Region: the user region's name (a draw callback's name)
+    sword rect[4];      // XRFE_Region: x, y, width, height
     // filled in at run time
     char *buffer;       // XRFE_Text: the new text in every language slot
 }
 xrfepatch;
 
 static void xrfeControllerEntry(char *name, featom *atom);
+static void xrfeControllerPage0(char *name, featom *atom);
+static void xrfeControllerPage1(char *name, featom *atom);
 
 /*-----------------------------------------------------------------------------
     The patch table. Screen and atom names were read from the loaded data
@@ -69,6 +77,24 @@ static xrfepatch xrfePatches[] =
     // In_game_ESC_menu.fib: Esc menu > OPTIONS
     {"In_game_ESC_menu.fib", "Game_options",     NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER"},
     {"In_game_ESC_menu.fib", "Game_options",     "Game_options-TO-Keys",         NULL, XRFE_Function, NULL, xrfeControllerEntry},
+
+    // The key binding page becomes the read-only CONTROLLER page (S-2, xrctlpage.c): same frame,
+    // title, tabs and ACCEPT / CANCEL; the binding list becomes our drawn region over the frame's
+    // inner area, the two buttons under it switch between its two pages. Nothing on the page
+    // leads to the key pool / "press the key" screens any more (their links, the list's clicks
+    // and the buttons' hotkeys all went through the list or these buttons).
+    {"Front_end.fib", "Keyboard", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER"},
+    {"Front_end.fib", "Keyboard", "OP_KeyBindingsList", NULL, XRFE_Region, NULL, NULL, XRCTL_REGION_NAME, {20, 55, 440, 287}},
+    {"Front_end.fib", "Keyboard", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS"},
+    {"Front_end.fib", "Keyboard", NULL, "&LIST KEY POOL",     XRFE_Text, "RADIAL MENU"},
+    {"Front_end.fib", "Keyboard", "OP_KeyResetToDefault",           NULL, XRFE_Function, NULL, xrfeControllerPage0},
+    {"Front_end.fib", "Keyboard", "Keyboard-TO-List_Mappable_Keys", NULL, XRFE_Function, NULL, xrfeControllerPage1},
+    {"In_game_ESC_menu.fib", "Keys", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER"},
+    {"In_game_ESC_menu.fib", "Keys", "OP_KeyBindingsList", NULL, XRFE_Region, NULL, NULL, XRCTL_REGION_NAME, {101, 69, 440, 281}},
+    {"In_game_ESC_menu.fib", "Keys", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS"},
+    {"In_game_ESC_menu.fib", "Keys", NULL, "&LIST KEY POOL",     XRFE_Text, "RADIAL MENU"},
+    {"In_game_ESC_menu.fib", "Keys", "OP_KeyResetToDefault",     NULL, XRFE_Function, NULL, xrfeControllerPage0},
+    {"In_game_ESC_menu.fib", "Keys", "Keys-TO-In_Game_Key_Pool", NULL, XRFE_Function, NULL, xrfeControllerPage1},
     {NULL}
 };
 
@@ -247,6 +273,22 @@ static void xrfeApply(xrfepatch *patch, fescreen *screen, featom *atom, sdword i
             xrfeOverrideAdd(atom, patch->function);
             what = "function";
             break;
+        case XRFE_Region:
+            // a user region gets its draw function from the name at screen start (feScreenStart);
+            // no list window, scroll bar, create/delete callbacks or tab stop of the old atom
+            atom->type = FA_UserRegion;
+            atom->name = patch->region;
+            atom->flags = FAF_ContentsVisible;
+            atom->tabstop = 0;
+            atom->pData = NULL;
+            atom->loadedX = patch->rect[0];
+            atom->loadedY = patch->rect[1];
+            atom->x = (sword)feResRepositionCentredX(atom->loadedX);   // as feScreensLoad did to the rest
+            atom->y = (sword)feResRepositionCentredY(atom->loadedY);
+            atom->width = atom->loadedWidth = patch->rect[2];
+            atom->height = atom->loadedHeight = patch->rect[3];
+            what = "region";
+            break;
     }
     dbgMessagef("xrfepatch: %s atom %d '%s'%s%s%s: %s%s%s%s", screen->name, index,
                 atom->name ? atom->name : "",
@@ -268,6 +310,7 @@ void xrfePatchScreens(fibfileheader *header, const char *fileName)
     {
         return;
     }
+    xrCtlPageRegister();
 
     for (p = 0; p < XRFE_NUM_PATCHES; p++)
     {
@@ -371,13 +414,25 @@ bool32 xrfeFollowLink(featom *atom)
 }
 
 /*-----------------------------------------------------------------------------
-    Options' CONTROLLER button (was KEY BINDINGS). For now it still opens the
-    key binding page; S-2 (Docs/controller-ui-plan.md) puts our read-only
-    controller mapping page here.
+    Options' CONTROLLER button (was KEY BINDINGS): opens the key binding screen,
+    which the patches above made the read-only controller page (S-2), on its
+    first page. Its two buttons (were RESET TO DEFAULT / LIST KEY POOL) pick
+    the page.
 -----------------------------------------------------------------------------*/
 static void xrfeControllerEntry(char *name, featom *atom)
 {
+    xrCtlPageShow(XRCTL_PAGE_CONTROLLERS);
     xrfeFollowLink(atom);
+}
+
+static void xrfeControllerPage0(char *name, featom *atom)
+{
+    xrCtlPageShow(XRCTL_PAGE_CONTROLLERS);
+}
+
+static void xrfeControllerPage1(char *name, featom *atom)
+{
+    xrCtlPageShow(XRCTL_PAGE_RADIAL);
 }
 
 bool32 xrfePatchButton(featom *atom)

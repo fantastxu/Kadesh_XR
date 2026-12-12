@@ -1,0 +1,35 @@
+#ifndef ___XRCTLPAGE_H
+#define ___XRCTLPAGE_H
+
+/*=============================================================================
+    xrctlpage: the options' read-only CONTROLLER page (S-2,
+    Docs/controller-ui-plan.md 4.3 / 4.6), in place of the key binding page.
+
+    The key binding screens (Front_end.fib "Keyboard", In_game_ESC_menu.fib
+    "Keys") keep their frame, title, tabs and ACCEPT / CANCEL; xrfepatch.c
+    turns their binding list into a user region drawn here and their two
+    buttons under it into this page's tabs (CONTROLLERS / RADIAL MENU).
+
+    Content, by role (pointer hand / modifier hand) in the current handedness
+    (xrGlyphLeftHanded): page 0 = both controllers' mapping with our own
+    controller drawings (xrglyph.c), the menu button with the left controller;
+    page 1 = the radial menu: its main ring (xrradial.c's table) as a diagram,
+    how to open / pick / go back / close, and the sub-rings' items.
+
+    Built on every platform; only reachable when xrfepatch is on (XR build, or
+    HW_XR_FEPATCH on the Mac).
+=============================================================================*/
+
+#include "FEFlow.h"
+
+#define XRCTL_REGION_NAME "XR_ControllerPage"
+
+enum { XRCTL_PAGE_CONTROLLERS, XRCTL_PAGE_RADIAL, XRCTL_PAGE_COUNT };
+
+// register the region's draw callback with the front end (once; before its screen starts)
+void xrCtlPageRegister(void);
+
+// show a page (redraws the region if its screen is up)
+void xrCtlPageShow(int page);
+
+#endif

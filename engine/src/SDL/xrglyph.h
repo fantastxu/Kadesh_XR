@@ -44,6 +44,9 @@ void xrGlyphsUnload(void);
 // Draw glyph g with its top-left corner at (x, y), XRG_SIZE square, in the current handedness.
 // pulse: 0-255 opacity of the highlight layer. font: the label's font (0: the default font).
 void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font);
+// Draw only glyph g's drawing (no highlight, no label), size x size pixels at (x, y), in the
+// current handedness. The options' CONTROLLER page (xrctlpage.c) uses the plain views.
+void xrGlyphDrawSized(int g, sdword x, sdword y, sdword size);
 // Connectors between two glyphs (2026-12-11, user decision), drawn as bold orange words:
 // AND = both controls together, OR = either one, THEN = one after the other; a plain gap
 // (XRG_SEP_NONE) between independent controls.

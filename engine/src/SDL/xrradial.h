@@ -1,6 +1,14 @@
 #ifndef ___XRRADIAL_H
 #define ___XRRADIAL_H
 
+// The menu's contents, on every platform (the options' CONTROLLER page, xrctlpage.c, draws
+// them). Ring 0 is the main ring; sector 0 is up, numbered clockwise.
+int xrRadialRingCount(void);
+const char *xrRadialRingTitle(int ring);
+int xrRadialRingSectors(int ring);
+// A sector's label (NULL: empty sector); *subRing = the ring it opens, or -1 for a command.
+const char *xrRadialItemLabel(int ring, int sector, int *subRing);
+
 #ifdef HW_ENABLE_XR
 
 /*=============================================================================

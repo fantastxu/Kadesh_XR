@@ -23,12 +23,14 @@ src_sdl = files(
     'texreg.c',
     'utility.c',
     'xrcmd.c',
+    'xrctlpage.c',
     'xrfepatch.c',
     'xrglyph.c',
+    'xrradial.c',
 )
 
 if host_machine.system() == 'android'
-    src_sdl += files('android_glue.c', 'gles_shim.c', 'xr.c', 'xrcheats.c', 'xrmenu.c', 'xrradial.c')
+    src_sdl += files('android_glue.c', 'gles_shim.c', 'xr.c', 'xrcheats.c', 'xrmenu.c')
 endif
 
 src_sdl += files(

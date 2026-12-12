@@ -3,61 +3,14 @@
     stick. See xrradial.h and Docs/controller-ui-plan.md section 3.
 =============================================================================*/
 
-#ifdef HW_ENABLE_XR
-
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-
-#include <android/log.h>
-#include <SDL2/SDL.h>
+#include <stddef.h>
 
 #include "xrradial.h"
-
-#include "Color.h"
-#include "FEFlow.h"
-#include "font.h"
-#include "glinc.h"
-#include "prim2d.h"
-#include "render.h"
-#include "Globals.h"
-#include "mainrgn.h"
-#include "mainswitches.h"
-#include "NIS.h"
-#include "SoundEvent.h"
-#include "SoundEventDefs.h"
-#include "xr.h"
 #include "xrcmd.h"
-#include "Tutor.h"
-
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "HWXR", __VA_ARGS__)
-
-extern bool32 mrDisabled;               // mainrgn.c
-extern bool32 smSensorsActive, smFleetIntel;    // Sensors.c
-extern regionhandle smBaseRegion;
 
 /*-----------------------------------------------------------------------------
-    Tuning
------------------------------------------------------------------------------*/
-#define XRR_HOLD_MS          300    // stick held pressed this long opens the menu
-#define XRR_PRESS_CENTRE_MAX 0.4f   // pressed further off-centre (zooming): no menu, just Space
-#define XRR_SELECT_IN        0.5f   // stick pushed this far highlights a sector ...
-#define XRR_SELECT_OUT       0.4f   // ... until it comes back below this
-#define XRR_HYSTERESIS_DEG   5.0f   // a highlighted sector holds this far past its edges
-#define XRR_LATCH_CENTRE     0.15f  // after closing, the stick is the game's again once inside this (xr.c's deadzone)
-#define XRR_RELEASE_GRACE_MS 120    // a sector left this recently still counts at release (thumb lift)
-#define XRR_TICK_MS          10     // haptics: sector change
-#define XRR_TICK_AMP         0.25f
-#define XRR_OPEN_MS          12     // menu opens / ring changes
-#define XRR_OPEN_AMP         0.35f
-#define XRR_RUN_MS           30     // command run
-#define XRR_RUN_AMP          0.6f
-#define XRR_DENY_MS          12     // greyed-out item: two short pulses
-#define XRR_DENY_AMP         0.4f
-#define XRR_DENY_GAP_MS      90
-
-/*-----------------------------------------------------------------------------
-    Rings (3.3). Sector 0 is up, numbered clockwise.
+    Rings (3.3). Sector 0 is up, numbered clockwise. Built on every platform:
+    the options' CONTROLLER page (xrctlpage.c) lists them too.
 -----------------------------------------------------------------------------*/
 enum { IT_EMPTY, IT_CMD, IT_RING };
 enum { RING_MAIN, RING_GROUPS, RING_FORMATIONS, RING_TACTICS, RING_SAVE, RING_MORE, RING_COUNT };
@@ -133,6 +86,74 @@ static const Ring rings[RING_COUNT] = {
 #undef CMD
 #undef SUB
 #undef NONE
+
+int xrRadialRingCount(void) { return RING_COUNT; }
+const char *xrRadialRingTitle(int r) { return r >= 0 && r < RING_COUNT ? rings[r].title : ""; }
+int xrRadialRingSectors(int r) { return r >= 0 && r < RING_COUNT ? rings[r].sectors : 0; }
+const char *xrRadialItemLabel(int r, int sector, int *subRing)
+{
+    const RingItem *it;
+    if (subRing != NULL) *subRing = -1;
+    if (r < 0 || r >= RING_COUNT || sector < 0 || sector >= rings[r].sectors) return NULL;
+    it = &rings[r].items[sector];
+    if (it->type == IT_EMPTY) return NULL;
+    if (it->type == IT_RING && subRing != NULL) *subRing = it->target;
+    return it->label;
+}
+
+#ifdef HW_ENABLE_XR
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <android/log.h>
+#include <SDL2/SDL.h>
+
+#include "xrradial.h"
+
+#include "Color.h"
+#include "FEFlow.h"
+#include "font.h"
+#include "glinc.h"
+#include "prim2d.h"
+#include "render.h"
+#include "Globals.h"
+#include "mainrgn.h"
+#include "mainswitches.h"
+#include "NIS.h"
+#include "SoundEvent.h"
+#include "SoundEventDefs.h"
+#include "xr.h"
+#include "xrcmd.h"
+#include "Tutor.h"
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "HWXR", __VA_ARGS__)
+
+extern bool32 mrDisabled;               // mainrgn.c
+extern bool32 smSensorsActive, smFleetIntel;    // Sensors.c
+extern regionhandle smBaseRegion;
+
+/*-----------------------------------------------------------------------------
+    Tuning
+-----------------------------------------------------------------------------*/
+#define XRR_HOLD_MS          300    // stick held pressed this long opens the menu
+#define XRR_PRESS_CENTRE_MAX 0.4f   // pressed further off-centre (zooming): no menu, just Space
+#define XRR_SELECT_IN        0.5f   // stick pushed this far highlights a sector ...
+#define XRR_SELECT_OUT       0.4f   // ... until it comes back below this
+#define XRR_HYSTERESIS_DEG   5.0f   // a highlighted sector holds this far past its edges
+#define XRR_LATCH_CENTRE     0.15f  // after closing, the stick is the game's again once inside this (xr.c's deadzone)
+#define XRR_RELEASE_GRACE_MS 120    // a sector left this recently still counts at release (thumb lift)
+#define XRR_TICK_MS          10     // haptics: sector change
+#define XRR_TICK_AMP         0.25f
+#define XRR_OPEN_MS          12     // menu opens / ring changes
+#define XRR_OPEN_AMP         0.35f
+#define XRR_RUN_MS           30     // command run
+#define XRR_RUN_AMP          0.6f
+#define XRR_DENY_MS          12     // greyed-out item: two short pulses
+#define XRR_DENY_AMP         0.4f
+#define XRR_DENY_GAP_MS      90
+
 // Event names for the tutorial ("ring_<name>", tutRadialMenuEvent)
 static const char *const ringNames[RING_COUNT] = {"main", "groups", "formation", "tactics", "save", "more"};
 
