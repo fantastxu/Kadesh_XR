@@ -146,6 +146,10 @@ static void setupPaths(void)
         {
             setenv("HW_RL_BG", value, 1);       // render layer: 0 = background the old way (rlbg.c)
         }
+        if (__system_property_get("debug.hw.fedump", value) > 0)
+        {
+            setenv("HW_FE_DUMP", value, 1);     // log every loaded front-end screen and atom (xrfepatch.c)
+        }
         if (__system_property_get("debug.hw.autostart", value) > 0)
         {
             setenv("HW_AUTOSTART", value, 1);   // start the campaign at once (utility.c)

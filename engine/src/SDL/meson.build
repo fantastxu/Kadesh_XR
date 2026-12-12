@@ -23,6 +23,7 @@ src_sdl = files(
     'texreg.c',
     'utility.c',
     'xrcmd.c',
+    'xrfepatch.c',
     'xrglyph.c',
 )
 

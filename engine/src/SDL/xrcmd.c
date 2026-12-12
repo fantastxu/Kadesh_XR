@@ -17,6 +17,7 @@
 #endif
 
 #include "CommandLayer.h"
+#include "FEFlow.h"
 #include "File.h"
 #include "Formation.h"
 #include "FormationDefs.h"
@@ -31,6 +32,7 @@
 #include "ObjTypes.h"
 #include "Select.h"
 #include "SpeechEvent.h"
+#include "UIControls.h"
 #include "Universe.h"
 #include "Tutor.h"
 #include "render.h"
@@ -445,6 +447,24 @@ static void debugRun(const char *spec)
         for (int e = 0; e <= SPEECH_EVENT_MASK; e++)
             muted += tutVoiceMuted(e + SPEECH_ACTOR_FLEET_COMMAND + SPEECH_TYPE_TUTORIAL) ? 1 : 0;
         printf("xrcmd: tut_mute_check: %d tutorial lines muted\n", muted);
+        return;
+    }
+    if (strcmp(name, "fe_click") == 0)
+    {   // front-end test: click a named button of the current front-end screen as the mouse
+        // would ("fe_click Gameplay_Options-TO-Keyboard"; names from the HW_FE_DUMP dump)
+        char atomName[96];
+        fescreen *screen = feStackIndex >= 0 ? feStack[feStackIndex].screen : NULL;
+        featom *atom;
+        snprintf(atomName, sizeof(atomName), "%s", spec + n + strspn(spec + n, " \t"));
+        atomName[strcspn(atomName, "#\r\n")] = 0;
+        atom = feAtomFindInScreen(screen, atomName);
+        if (atom == NULL || atom->region == NULL)
+        {
+            printf("xrcmd: fe_click: no button '%s' in screen '%s'\n", atomName, screen ? screen->name : "(none)");
+            return;
+        }
+        printf("xrcmd: fe_click '%s' in screen '%s'\n", atomName, screen->name);
+        feButtonProcess((regionhandle)atom->region, (smemsize)atom, CM_ButtonClick, 0);
         return;
     }
     if (strcmp(name, "screenshot") == 0)

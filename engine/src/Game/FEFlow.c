@@ -29,6 +29,7 @@
 #include "Tutor.h"
 #include "UIControls.h"
 #include "utility.h"
+#include "xrfepatch.h"
 
 #ifndef SW_Render
     #ifdef _WIN32
@@ -636,6 +637,11 @@ udword feButtonProcess(regionhandle region, smemsize ID, udword event, udword da
 #if FEF_VERBOSE_LEVEL >= 2
     dbgMessagef("feButtonProcess: front end button '%s' hit.", atom->name ? atom->name : "NULL");
 #endif
+
+    if (xrfePatchButton(atom))
+    {                                                       //XR: our function replaces this button's (xrfepatch.c)
+        return(0);
+    }
 
     if (atom->flags & FAF_Link)
     {
@@ -2009,6 +2015,8 @@ fibfileheader *feScreensLoad(char *fileName)
         feScreenEntryAdd(screen);
     }
 
+    xrfePatchScreens(header, fileName);                     //XR text patches, debug dump (xrfepatch.c)
+
 //    return(header->nScreens);
     return(header);
 }
@@ -2259,6 +2267,7 @@ sdword feScreensDelete(fibfileheader *screens)
     fescreen *screen;
     sdword screenIndex;
 
+    xrfePatchForget(screens);                               //drop XR button overrides into this file
     screen = (fescreen *)((ubyte *)screens + sizeof(fibfileheader));//pointer to first screen
     for (screenIndex = 0; screenIndex < screens->nScreens; screenIndex++, screen++)
     {
