@@ -1545,11 +1545,11 @@
             "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
 
         LSTRING_QuickMenuSubRing
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
 
         LSTRING_QuickMenuClose
             "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
@@ -6512,10 +6512,12 @@ FSM Tutorial10
 //
 // XR build only: lesson 12 starts with a title and the Quick Menu, the
 // radial menu on the modifier hand's stick (engine/src/SDL/xrradial.c),
-// before TutorialPractice unhides the enemies. Lesson 11's UI restrictions
-// stay on (the menu only needs the game running; the overlay key and the
-// sub-rings aren't restricted); TutorialPractice enables everything as in
-// the original. The steps wait on the menu's own events
+// before TutorialPractice unhides the enemies. LessonTitlePractice already
+// enables everything (the original does it in TutorialPractice): lesson 11
+// leaves ship selection off, and most of the menu's items need selected
+// ships. Nothing in lesson 12 reacts to that early: the enemy teams wait for
+// TutorialPractice's UnhideBuddy, and these steps wait only on the menu or
+// the Next button. The steps wait on the menu's own events
 // (TutRadialMenuEvent), so the stick and the pointer ray both work.
 // Every XR-only state must be listed in Tutorial1_XrOnlyFunctions
 // (Game/SinglePlayer.c): saves store state functions by index, and the
@@ -6529,6 +6531,7 @@ FSM Tutorial10
 //---------------------------------------------------------------------
     STATE LessonTitlePractice
         INIT
+            TutEnableEverything();
             TutShowText(LSTRING_LessonTitlePractice);
             TutShowNextButton();
             TutShowPrevButton();
@@ -6593,7 +6596,9 @@ FSM Tutorial10
 
 //---------------------------------------------------------------------
 //  In-Game: QuickMenuSubRing
-//  Player opens the menu again and enters the FORMATION ring
+//  Player opens the menu again and enters a second ring: FORMATION is
+//  suggested, any of them counts (entering one is an event of its own,
+//  so running a command from it afterwards doesn't undo the step)
 //---------------------------------------------------------------------
     STATE QuickMenuSubRing
         INIT
@@ -6604,7 +6609,7 @@ FSM Tutorial10
         ENDINIT
 
         WATCH
-            IF (TutRadialMenuEvent("ring_formation"))
+            IF (TutRadialMenuEvent("ring_formation,ring_groups,ring_tactics,ring_save,ring_more"))
                 TutHideImages();
                 TutHideBackButton();
                 TutHideText();
