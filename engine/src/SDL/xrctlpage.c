@@ -58,6 +58,8 @@ static sdword rowGap = ROW_GAP_CONTROLLERS;
     lower face button (A on the right controller, X on the left), '$' the upper
     one (B / Y); '<' the pointer hand's side (RIGHT / LEFT), '>' the modifier
     hand's, '!' the pointer hand's upper face button (B / Y).
+    No parentheses: the options font draws '(' as a plain bar with no gap
+    after it, so "SHIFT (ADD)" read like "SHIFT |ADD".
 -----------------------------------------------------------------------------*/
 typedef struct
 {
@@ -70,7 +72,7 @@ static const ctlrow pointerRows[] =
 {
     {"RAY",         "CURSOR, POINT AT SHIPS"},
     {"TRIGGER",     "CLICK, DRAG TO SELECT"},
-    {"GRIP",        "ORDERS MENU (RIGHT CLICK)"},
+    {"GRIP",        "ORDERS MENU = RIGHT CLICK"},
     {"STICK",       "ROTATE CAMERA"},
     {"STICK PRESS", "MOVE"},
     {"#",           "FOCUS ON SELECTION"},
@@ -80,9 +82,9 @@ static const ctlrow pointerRows[] =
 
 static const ctlrow modifierRows[] =
 {
-    {"TRIGGER",        "HOLD = CTRL (ATTACK)"},
-    {"GRIP",           "HOLD = SHIFT (ADD)"},
-    {"#",              "HOLD = ALT (FOCUS)"},
+    {"TRIGGER",        "HOLD = CTRL: ATTACK"},
+    {"GRIP",           "HOLD = SHIFT: ADD"},
+    {"#",              "HOLD = ALT: FOCUS"},
     {"$",              "SPECIAL ABILITY"},
     {"TRIGGER + GRIP", "FORCE ATTACK"},
     {"TRIGGER + #",    "GUARD"},
@@ -108,7 +110,7 @@ static const ctlrow radialRows[] =
     {"OPEN",  "HOLD > STICK PRESSED"},
     {"PICK",  "PUSH STICK TO AN ITEM, RELEASE"},
     {"OR",    "POINT < RAY, PULL TRIGGER"},
-    {"BACK",  "! (MAIN RING: CLOSE)"},
+    {"BACK",  "!, ON MAIN RING: CLOSE"},
     {"CLOSE", "PRESS STICK AT THE CENTRE"},
     {NULL}
 };
@@ -380,7 +382,7 @@ static void drawRadial(sdword x, sdword y, sdword w, sdword hgt)
     char title[64], text[256];
     sdword ty, r, i, lw = 0;
 
-    expand(title, sizeof(title), "RADIAL MENU (> HAND)", FALSE);
+    expand(title, sizeof(title), "RADIAL MENU - > HAND", FALSE);
     bar(x, y, x + w, y + h + 3);
     fontPrint(x + 4, y + 2, COL_HEAD, title);
     fontPrint(x + w - 4 - fontWidth("COMMANDS THE BUTTONS DON'T HAVE"), y + 2, COL_ROLE,
