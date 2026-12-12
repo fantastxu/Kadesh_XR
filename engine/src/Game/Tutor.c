@@ -709,6 +709,7 @@ tutpointer *tutPointerAllocate(char *name, sdword type)
 
     memStrncpy(tutPointer[freeIndex].name, name, TUT_PointerNameMax);
     tutPointer[freeIndex].pointerType = type;
+    tutPointer[freeIndex].xrSourceFrame = 0;
     return(&tutPointer[freeIndex]);
 }
 
@@ -1451,11 +1452,255 @@ rectangle tutTextRect = tutPointerSourceRect();
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
+static long tutPulse = TUT_PointerPulseMin;   // pointers' brightness, pulsing
+
+#ifdef HW_ENABLE_XR
+/*-----------------------------------------------------------------------------
+    Stereo (XR): pointers at 3D targets (ships, selections of ships, AI volumes, a ship's
+    health bar). Drawn flat on the UI layer, their circles sat on the HUD at the focus distance
+    while the target is drawn at its own depth, so in the headset they looked misplaced. The
+    UI layer pass only notes where each line leaves the text box (window pixels); the eye
+    passes draw the circle on a card facing the eye at the target (like the health bars,
+    rndXrOverlayObject) and the line in 3D, from that point of the HUD quad to the circle's
+    edge, so it starts at the text box and reaches into the scene. Pointers at 2D targets
+    (buttons, the taskbar, screen points) stay on the UI layer.
+-----------------------------------------------------------------------------*/
+#define TUT_XR_SOURCE_FRAMES    2       // a line start this many frames old is still used
+
+static bool32 tutXrStereoUiPass(void)
+{
+    return rndUiLayerPass;
+}
+
+static void tutXrSourceSet(tutpointer *pointer, sdword x, sdword y)
+{
+    if (rndUiLayerPass)
+    {
+        pointer->xrSourceX = (real32)x;
+        pointer->xrSourceY = (real32)y;
+        pointer->xrSourceFrame = rndFrameCount + 1;
+    }
+}
+
+// The line from world point source to the edge of the circle (centre, world radius on a card
+// facing the eye at the centre), or to the centre itself if radius is 0. Projection: the eye's.
+static void tutXrLineDraw(vector *source, vector *centre, real32 radius, color c)
+{
+    const real32 *cm = (const real32 *)&rndCameraMatrix;
+    vector eye, a, b, q, end = *centre;
+    real32 tanCircle, lo, hi, t, cosA, lenA, lenB;
+    sdword j;
+
+    if (radius > 0.0f)
+    {   // where the line, seen from the eye, enters the circle: the angle from the centre
+        // equals the circle's angular radius (bisection; it shrinks along the line)
+        for (j = 0; j < 3; j++)
+        {   // eye position: inverse of the rigid camera matrix
+            ((real32 *)&eye)[j] = -(cm[j * 4 + 0] * cm[12] + cm[j * 4 + 1] * cm[13] + cm[j * 4 + 2] * cm[14]);
+        }
+        vecSub(b, *centre, eye);
+        lenB = fsqrt(vecMagnitudeSquared(b));
+        if (lenB < 1e-3f)
+        {
+            return;
+        }
+        tanCircle = radius / lenB;
+        lo = 0.0f;
+        hi = 1.0f;
+        for (j = 0; j < 24; j++)
+        {
+            t = j == 0 ? 0.0f : (lo + hi) * 0.5f;
+            q.x = source->x + (centre->x - source->x) * t;
+            q.y = source->y + (centre->y - source->y) * t;
+            q.z = source->z + (centre->z - source->z) * t;
+            vecSub(a, q, eye);
+            lenA = fsqrt(vecMagnitudeSquared(a));
+            cosA = lenA < 1e-3f ? 1.0f : vecDotProduct(a, b) / (lenA * lenB);
+            // tan^2 of the angle >= tanCircle^2  <=>  1 - cos^2 >= tanCircle^2 * cos^2
+            if (cosA > 0.0f && 1.0f - cosA * cosA < tanCircle * tanCircle * cosA * cosA)
+            {   // inside the circle
+                if (j == 0)
+                {
+                    return;                     // the line would start inside it
+                }
+                hi = t;
+            }
+            else if (j > 0)
+            {
+                lo = t;
+            }
+        }
+        end.x = source->x + (centre->x - source->x) * lo;
+        end.y = source->y + (centre->y - source->y) * lo;
+        end.z = source->z + (centre->z - source->z) * lo;
+    }
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf((GLfloat *)&rndProjectionMatrix);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadMatrixf((GLfloat *)&rndCameraMatrix);
+    primLine3(source, &end, c);
+    glPopMatrix();
+}
+
+// A circle around world point centre (world radius) on a card facing the eye, with the line
+// to it from the pointer's start on the HUD.
+static void tutXrCircleDraw(Camera *camera, tutpointer *pointer, vector *centre, real32 worldRadius, color c)
+{
+    hmatrix modelView, projection;
+    real32 x, y, rad;
+    vector source, middle, edge;
+
+    if (!rndXrCardAtWorldMatrices(centre, &modelView, &projection))
+    {
+        return;
+    }
+    selCircleComputeGeneral(&modelView, &projection, centre, worldRadius, &x, &y, &rad);
+    if (rad <= 0.0f)
+    {
+        return;
+    }
+    rad = max(rad, TUT_ShipCircleSizeMin);
+    primGLCircleOutline2(x, y, rad, pieCircleSegmentsCompute(rad), c);
+    if (rndXrHudPixelToWorld(camera, pointer->xrSourceX, pointer->xrSourceY, &source))
+    {
+        rndXrCardNdcToWorld(x, y, &middle);
+        rndXrCardNdcToWorld(x + rad, y, &edge);
+        vecSubFrom(edge, middle);
+        tutXrLineDraw(&source, &middle, fsqrt(vecMagnitudeSquared(edge)), c);
+    }
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : tutXrPointersEyeDraw
+    Description : Stereo eye pass: draw the pointers at 3D targets (see above).
+    Inputs      : camera - the camera drawn (main view or sensors manager)
+                  sensors - TRUE for the sensors manager's map
+    Note        : Called in 2D mode after the eye's 3D scene and the objects' overlays, with
+                  MAIN_WindowWidth/Height set to the eye viewport. Leaves the projection at
+                  identity.
+----------------------------------------------------------------------------*/
+void tutXrPointersEyeDraw(Camera *camera, bool32 sensors)
+{
+    sdword index;
+    tutpointer *pointer;
+    color c = colRGB(tutPulse / 2, tutPulse, tutPulse / 2);
+    vector centre, source, end;
+    real32 radius, averageSize;
+    Ship *ship;
+    GLboolean depthTest;
+
+    if (rndEyeIndex < 0)
+    {
+        return;
+    }
+    depthTest = glIsEnabled(GL_DEPTH_TEST);
+    glDisable(GL_DEPTH_TEST);           // (on top, like the 2D pointers)
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    for (pointer = tutPointer, index = 0; index < TUT_NumberPointers; index++, pointer++)
+    {
+        if (pointer->xrSourceFrame == 0 || pointer->xrSourceFrame + TUT_XR_SOURCE_FRAMES < rndFrameCount + 1)
+        {                                               //not (lately) on screen in the UI layer
+            continue;
+        }
+        switch (pointer->pointerType)
+        {
+            case TUT_PointerTypeShip:
+                ship = pointer->ship;
+                radius = ship->staticinfo->common.staticCollInfo.collspheresize;
+                if (!sensors)
+                {                                       //N-LIPS: distant ships are drawn enlarged
+                    radius *= ship->magnitudeSquared;
+                }
+                tutXrCircleDraw(camera, pointer, &ship->impactable.collInfo.collPosition, radius, c);
+                break;
+
+            case TUT_PointerTypeShips:
+                if (pointer->selection == NULL || pointer->selection->numShips <= 0)
+                {
+                    break;
+                }
+                centre = selCentrePointComputeGeneral((MaxSelection *)pointer->selection, &averageSize);
+                {
+                    hmatrix modelView, projection;
+                    real32 x, y, rad;
+                    vector middle, edge;
+                    if (!rndXrCardAtWorldMatrices(&centre, &modelView, &projection))
+                    {
+                        break;
+                    }
+                    selSelectionDimensions(&modelView, &projection, pointer->selection, &x, &y, &rad);
+                    if (rad > 0.0f)
+                    {
+                        rad = max(rad, TUT_ShipCircleSizeMin);
+                        primGLCircleOutline2(x, y, rad, pieCircleSegmentsCompute(rad), c);
+                        if (rndXrHudPixelToWorld(camera, pointer->xrSourceX, pointer->xrSourceY, &source))
+                        {
+                            rndXrCardNdcToWorld(x, y, &middle);
+                            rndXrCardNdcToWorld(x + rad, y, &edge);
+                            vecSubFrom(edge, middle);
+                            tutXrLineDraw(&source, &middle, fsqrt(vecMagnitudeSquared(edge)), c);
+                        }
+                    }
+                }
+                break;
+
+            case TUT_PointerTypeAIVolume:
+                centre = volFindCenter(pointer->volume);
+                tutXrCircleDraw(camera, pointer, &centre, volFindRadius(pointer->volume), c);
+                break;
+
+            case TUT_PointerTypeShipHealth:
+            case TUT_PointerTypeShipGroup:
+                // the rectangle the overlays just wrote on the ship's card, in this eye
+                // viewport's pixels (rndXrOverlayObject); invalid unless written since
+                ship = pointer->ship;
+                if (sensors || ship == NULL || pointer->rect.x1 <= pointer->rect.x0)
+                {
+                    break;
+                }
+                rndXrOverlayObject((SpaceObjRotImpTarg *)ship);
+                if (ship->impactable.collInfo.selCircleRadius > 0.0f)
+                {
+                    primRectOutline2(&pointer->rect, 1, c);
+                    if (rndXrHudPixelToWorld(camera, pointer->xrSourceX, pointer->xrSourceY, &source))
+                    {
+                        rndXrCardNdcToWorld(primScreenToGLX((pointer->rect.x0 + pointer->rect.x1) / 2),
+                                            primScreenToGLY(pointer->rect.y0), &end);
+                        tutXrLineDraw(&source, &end, 0.0f, c);
+                    }
+                }
+                pointer->rect.x0 = 1;           //used: invalid until the overlays write it again
+                pointer->rect.x1 = 0;
+                break;
+
+            default:
+                break;
+        }
+    }
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    if (depthTest)
+    {
+        glEnable(GL_DEPTH_TEST);
+    }
+}
+#else
+#define tutXrStereoUiPass()             FALSE
+#define tutXrSourceSet(pointer, x, y)
+#endif
+
 void tutDrawTextPointers(rectangle *pRect)
 {
     sdword  x0, y0, x1, y1, index;
     real32  x, y, rad, angle, dx, dy, magnitude;
-    static long tutPulse = TUT_PointerPulseMin;
+    // stereo (XR): circles and lines at 3D targets are drawn by the eye passes, at the
+    // target's depth (tutXrPointersEyeDraw); this pass only notes where the lines start
+    bool32 stereo = tutXrStereoUiPass();
     //hmatrix modelview, projection;
     real32  sx, sy;
     tutpointer *pointer;
@@ -1545,7 +1790,10 @@ shipsCase:
                     //x = pointer->ship->impactable.collInfo.selCircleX;
                     //y = pointer->ship->impactable.collInfo.selCircleY;
 
-                    primGLCircleOutline2(x, y, rad, pieCircleSegmentsCompute(rad), colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    if (!stereo)
+                    {
+                        primGLCircleOutline2(x, y, rad, pieCircleSegmentsCompute(rad), colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    }
 
                     sx = primScreenToGLX((pRect->x0 + pRect->x1) / 2);
                     sy = primScreenToGLY((pRect->y0 + pRect->y1) / 2);
@@ -1565,7 +1813,11 @@ shipsCase:
                         y1 = primGLToScreenY(sy + delty * len);
 
                         tutClipSegToTextBox(&x0, &y0, &x1, &y1);
-                        primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                        tutXrSourceSet(pointer, x0, y0);
+                        if (!stereo)
+                        {
+                            primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                        }
                     }
 
                 }
@@ -1581,9 +1833,18 @@ shipsCase:
                     x1 = (pointer->rect.x0 + pointer->rect.x1) / 2;
                     y1 = pointer->rect.y0;
 
-                    tutClipSegToTextBox(&x0, &x1, &y0, &y1);
-                    primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
-                    primRectOutline2(&pointer->rect, 1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    tutClipSegToTextBox(&x0, &y0, &x1, &y1);    // (was &x0, &x1, &y0, &y1)
+                    tutXrSourceSet(pointer, x0, y0);
+                    if (!stereo)
+                    {
+                        primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                        primRectOutline2(&pointer->rect, 1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    }
+                    else
+                    {   // (in HUD pixels: invalid for the eye passes until their overlays write it)
+                        pointer->rect.x0 = 1;
+                        pointer->rect.x1 = 0;
+                    }
                 }
                 break;
 
@@ -1598,8 +1859,17 @@ shipsCase:
                     y1 = pointer->rect.y0;
 
                     tutClipSegToTextBox(&x0, &y0, &x1, &y1);
-                    primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
-                    primRectOutline2(&pointer->rect, 1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    tutXrSourceSet(pointer, x0, y0);
+                    if (!stereo)
+                    {
+                        primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                        primRectOutline2(&pointer->rect, 1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    }
+                    else
+                    {   // (in HUD pixels: invalid for the eye passes until their overlays write it)
+                        pointer->rect.x0 = 1;
+                        pointer->rect.x1 = 0;
+                    }
                 }
                 break;
 
@@ -1621,7 +1891,10 @@ shipsCase:
                     rad = max(rad, TUT_ShipCircleSizeMin);
                     x = sx;
                     y = sy;
-                    primGLCircleOutline2(x, y, rad, pieCircleSegmentsCompute(rad), colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    if (!stereo)
+                    {
+                        primGLCircleOutline2(x, y, rad, pieCircleSegmentsCompute(rad), colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    }
 
                     sx = primScreenToGLX((pRect->x0 + pRect->x1) / 2);
                     sy = primScreenToGLY((pRect->y0 + pRect->y1) / 2);
@@ -1639,7 +1912,11 @@ shipsCase:
                     y1 = primGLToScreenY(sy + delty * len);
 
                     tutClipSegToTextBox(&x0, &y0, &x1, &y1);
-                    primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    tutXrSourceSet(pointer, x0, y0);
+                    if (!stereo)
+                    {
+                        primLine2(x0, y0, x1, y1, colRGB(tutPulse/2, tutPulse, tutPulse/2));
+                    }
                 }
                 break;
         }

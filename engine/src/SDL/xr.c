@@ -2508,6 +2508,13 @@ float xrHudDistance(void)
     return screenDistance;
 }
 
+void xrHudPixelLocal(float x, float y, float p[3])
+{   // (the quad's layout in endFrame: centred at (0, screenY, -screenDistance), facing +z)
+    p[0] = (x / (float)scWidth - 0.5f) * screenWidth;
+    p[1] = screenY + (0.5f - y / (float)scHeight) * screenHeight;
+    p[2] = -screenDistance;
+}
+
 int xrIsActive(void)
 {
     return xrActive;

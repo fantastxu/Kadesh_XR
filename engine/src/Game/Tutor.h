@@ -5,6 +5,7 @@
 #ifndef ___TUTOR_H
 #define ___TUTOR_H
 
+#include "Camera.h"
 #include "FEFlow.h"
 #include "prim2d.h"
 #include "ShipDefs.h"
@@ -109,6 +110,10 @@ typedef struct
     rectangle rect;                             //if the pointer points to a rectangle of some sort
     Volume *volume;                             //if it points to an AI point
     SelectCommand *selection;                   //optional selection of ships
+    // stereo (XR): the line's start on the UI layer, from its last pass (window pixels), for
+    // the eye passes, which draw the parts at the target (tutXrPointersEyeDraw)
+    real32 xrSourceX, xrSourceY;
+    udword xrSourceFrame;                       //rndFrameCount + 1 when set; 0 = none
 }
 tutpointer;
 
@@ -151,6 +156,7 @@ void tutRemovePointerByName(char *name);
 void tutRemoveAllPointers(void);
 void tutRemoveAllPointers(void);
 void tutDrawTextPointers(rectangle *pRect);
+void tutXrPointersEyeDraw(Camera *camera, bool32 sensors);
 
 void tutSetTextDisplayBox(sdword x, sdword y, sdword width, sdword height, bool32 bScale);
 void tutSetTextDisplayBoxToSubtitleRegion(void);

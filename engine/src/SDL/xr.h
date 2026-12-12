@@ -108,6 +108,8 @@ int xrPickActive(void);
 int xrPointerHudPixel(int *x, int *y);
 // Distance (metres) of the HUD from the player.
 float xrHudDistance(void);
+// Where window pixel (x, y) of the UI layer is on the HUD quad: LOCAL space, metres.
+void xrHudPixelLocal(float x, float y, float p[3]);
 void xrPickViewMatrix(float unitsPerMetre, float m[16]);
 void xrPickNdc(float *x, float *y);
 // tan(half the pick camera's vertical field of view); same aspect as the window.

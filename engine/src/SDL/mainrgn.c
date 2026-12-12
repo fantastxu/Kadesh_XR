@@ -5778,6 +5778,7 @@ void mrRegionDraw(regionhandle reg)
 #ifdef HW_ENABLE_XR
         Uint64 perfOverlays = SDL_GetPerformanceCounter();
         rndXrDepthOverlaysDraw(mrObjectOverlaysDrawCallback, NULL);
+        tutXrPointersEyeDraw(mrCamera, FALSE);  // tutorial/mission pointers at 3D targets
 #else
         mrObjectOverlaysDraw();
 #endif

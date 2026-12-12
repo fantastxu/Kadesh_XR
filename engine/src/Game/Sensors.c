@@ -3526,6 +3526,7 @@ bool32 smViewportEyeDraw(void)
     smViewRectangle.x1 = viewport[2];
     smViewRectangle.y1 = viewport[3];
     smViewportDraw();
+    tutXrPointersEyeDraw(&smCamera, TRUE);                  //tutorial/mission pointers at map points
     if (rndXrPicking)
     {   // the pointer: laser, cursor, selection cone, move distance
         rndXrPointerDraw(&smCamera);

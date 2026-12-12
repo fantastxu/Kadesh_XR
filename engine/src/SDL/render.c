@@ -1772,6 +1772,7 @@ static vector rndXrPickPoint;           // else, sensors manager: what the point
 static bool32 rndXrPickPointValid = FALSE;
 static hmatrix rndXrLookAtMatrix;       // the game camera's look-at (UI pass of the last frame)
 static GLfloat rndXrCardView[16], rndXrCardProjection[16];  // last rndXrOverlayObject camera
+static GLfloat rndXrCardPlane[16];      // last card: its NDC (x, y, 0, 1) -> world (rndXrCardAt)
 #define RND_XR_OVERLAY_FRONT    1.05f   // overlay card depth: this times the collision sphere in front
 static bool32 rndXrLookAtValid = FALSE;
 
@@ -2100,6 +2101,7 @@ static bool32 rndXrCardAt(const GLfloat o[3], real32 front, GLfloat mv[16], GLfl
         card[12 + j] = o[j];
     }
     card[15] = 1.0f;
+    memcpy(rndXrCardPlane, card, sizeof(card));     // (rndXrCardNdcToWorld)
     if (front >= 0.0f)
     {   // the point in front of o, where the depth is taken
         for (j = 0; j < 3; j++) p[j] = o[j] - f[j] * min(front, d);
@@ -2592,6 +2594,71 @@ bool32 rndXrCardAtWorld(vector *p)
     o[1] = p->y;
     o[2] = p->z;
     return rndXrCardAt(o, -1.0f, mv, proj);
+}
+
+// Like rndXrCardAtWorld, and gives the facing camera's matrices (for selCircleComputeGeneral:
+// circles around p come out centred at NDC 0, 0 and sized in the card's NDC).
+bool32 rndXrCardAtWorldMatrices(vector *p, hmatrix *modelView, hmatrix *projection)
+{
+    GLfloat o[3];
+    if (rndEyeIndex < 0)
+    {
+        return FALSE;
+    }
+    o[0] = p->x;
+    o[1] = p->y;
+    o[2] = p->z;
+    return rndXrCardAt(o, -1.0f, (GLfloat *)modelView, (GLfloat *)projection);
+}
+
+// The world point at NDC (x, y) of the last card set up (rndXrOverlayObject, rndXrCardAtWorld...)
+void rndXrCardNdcToWorld(real32 x, real32 y, vector *out)
+{
+    const GLfloat *c = rndXrCardPlane;
+    out->x = c[0] * x + c[4] * y + c[12];
+    out->y = c[1] * x + c[5] * y + c[13];
+    out->z = c[2] * x + c[6] * y + c[14];
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : rndXrHudPixelToWorld
+    Description : Eye pass: the world point where window pixel (x, y) of the UI layer is shown
+                  (on the HUD quad, at the focus distance), so a line from there into the scene
+                  starts at that 2D point in both eyes.
+    Inputs      : camera - the camera drawn (main view or sensors manager: its own scale)
+                  x, y - window pixels (the UI layer's, not the eye viewport's)
+    Outputs     : out - world coordinates
+    Return      : FALSE outside eye passes
+----------------------------------------------------------------------------*/
+bool32 rndXrHudPixelToWorld(Camera *camera, real32 x, real32 y, vector *out)
+{
+    const GLfloat *cm = (const GLfloat *)&rndCameraMatrix;     // world -> this eye
+    GLfloat local[3], q[4], e[4], view[16];
+    real32 scale;
+    real32 *w = (real32 *)out;
+    sdword j;
+
+    if (rndEyeIndex < 0)
+    {
+        return FALSE;
+    }
+    scale = rndXrUnitsPerMetre(camera);
+    xrHudPixelLocal(x, y, local);
+    q[0] = local[0] * scale;            // LOCAL space scaled to game units
+    q[1] = local[1] * scale;
+    q[2] = local[2] * scale;
+    q[3] = 1.0f;
+    xrEyeViewMatrix(rndEyeIndex, scale, view);
+    rndXrMatVec(view, q, e);            // this eye's space; the camera matrix is that times
+    for (j = 0; j < 3; j++)             // the game camera's look-at, both rigid: invert it
+    {
+        e[j] -= cm[12 + j];
+    }
+    for (j = 0; j < 3; j++)
+    {
+        w[j] = cm[j * 4 + 0] * e[0] + cm[j * 4 + 1] * e[1] + cm[j * 4 + 2] * e[2];
+    }
+    return TRUE;
 }
 
 // The move command's distance readout, next to the destination on a card facing the eye (in the

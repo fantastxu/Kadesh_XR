@@ -112,6 +112,9 @@ void rndXrDepthOverlaysDraw(void (*draw)(void *data), void *data);
 void rndXrMoveReadoutDraw(Camera *camera);
 bool32 rndXrPointerWorldRay(Camera *camera, vector *origin, vector *dir);
 bool32 rndXrCardAtWorld(vector *p);
+bool32 rndXrCardAtWorldMatrices(vector *p, hmatrix *modelView, hmatrix *projection);
+void rndXrCardNdcToWorld(real32 x, real32 y, vector *out);
+bool32 rndXrHudPixelToWorld(Camera *camera, real32 x, real32 y, vector *out);
 void rndXrSensorsProjection(real32 fieldOfView, real32 zNear, real32 zFar);
 void rndXrSensorsViewApply(Camera *camera, bool32 rotationOnly);
 void rndXrPickMatrices(Camera *camera, hmatrix *lookAt, hmatrix *uiProjection,
