@@ -2,7 +2,8 @@
     XRMENU.C: XR settings menu, drawn on the virtual screen with the game's own
     2D primitives and font (English only: the game font has no CJK glyphs).
     Opened and driven from xr.c (long-press the menu button, aim + trigger);
-    the items come from xr.c (xrMenuItemGet).
+    the items come from xr.c (xrMenuItemGet). Content items (CONTROLS page) are
+    the options' controller page (xrctlpage.c), drawn at the height it last used.
 =============================================================================*/
 
 #ifdef HW_ENABLE_XR
@@ -17,13 +18,15 @@
 #include "mouse.h"
 #include "prim2d.h"
 #include "render.h"
+#include "xrctlpage.h"
 
 extern fonthandle ghDefaultFont;
 
 #define PANEL_WIDTH   760
 #define PANEL_PAD     20
 #define ROW_GAP       6
-#define MAX_ITEMS     16
+#define MAX_ITEMS     24
+#define CONTENT_GAP   8         // under a content item
 
 #define COL_PANEL     colRGBA(0, 0, 0, 225)
 #define COL_PANEL_SOLID colRGB(8, 10, 16)
@@ -48,6 +51,17 @@ typedef struct
     sdword lineHeight;
 } MenuLayout;
 
+static int contentPage(const XrMenuItem *item)
+{
+    return item->content == XRMENU_CONTENT_RADIAL ? XRCTL_PAGE_RADIAL : XRCTL_PAGE_CONTROLLERS;
+}
+
+static sdword rowHeight(const XrMenuItem *item, sdword itemHeight, sdword headerHeight)
+{
+    if (item->content) return xrCtlPageHeight(contentPage(item)) + CONTENT_GAP;
+    return item->header ? headerHeight : itemHeight;
+}
+
 static void layoutMenu(MenuLayout *l)
 {
     sdword lh = fontHeight(" ");
@@ -63,7 +77,7 @@ static void layoutMenu(MenuLayout *l)
     for (i = 0; i < l->count; i++)
     {
         xrMenuItemGet(i, &item);
-        height += (item.header ? headerHeight : itemHeight) + ROW_GAP;
+        height += rowHeight(&item, itemHeight, headerHeight) + ROW_GAP;
     }
     height += 8 + lh + 16 + 8 + lh + PANEL_PAD;                  // close button, hint
 
@@ -83,7 +97,7 @@ static void layoutMenu(MenuLayout *l)
         l->rows[i].x0 = x0 + PANEL_PAD;
         l->rows[i].x1 = x0 + PANEL_WIDTH - PANEL_PAD;
         l->rows[i].y0 = y;
-        y += item.header ? headerHeight : itemHeight;
+        y += rowHeight(&item, itemHeight, headerHeight);
         l->rows[i].y1 = y;
         y += ROW_GAP;
     }
@@ -130,7 +144,7 @@ int xrMenuHitTest(int x, int y)
         if (inRect(&l->rows[i], x, y))
         {
             xrMenuItemGet(i, &item);
-            return item.header || item.disabled ? XRMENU_HIT_NONE : i;
+            return item.header || item.disabled || item.content ? XRMENU_HIT_NONE : i;
         }
     }
     if (inRect(&l->closeButton, x, y)) return XRMENU_HIT_CLOSE;
@@ -165,6 +179,11 @@ void xrMenuDraw(void)
     {
         rectangle *r = &l.rows[i];
         xrMenuItemGet(i, &item);
+        if (item.content)
+        {   // (in the font the controller page uses; ours is put back after)
+            xrCtlPageDrawArea(contentPage(&item), r->x0, r->y0, r->x1 - r->x0, r->y1 - r->y0 - CONTENT_GAP);
+            continue;
+        }
         if (item.header)
         {
             fontPrint(r->x0, r->y0 + 8, COL_HEADER, (char *)item.name);

@@ -17,7 +17,8 @@
     how to open / pick / go back / close, and the sub-rings' items.
 
     Built on every platform; only reachable when xrfepatch is on (XR build, or
-    HW_XR_FEPATCH on the Mac).
+    HW_XR_FEPATCH on the Mac). The XR menu's CONTROLS page (S-4, xrmenu.c) draws
+    both pages too, one under the other, through xrCtlPageDrawArea.
 =============================================================================*/
 
 #include "FEFlow.h"
@@ -31,5 +32,11 @@ void xrCtlPageRegister(void);
 
 // show a page (redraws the region if its screen is up)
 void xrCtlPageShow(int page);
+
+// Draw a page into x, y, w, h of the current 2D frame (the front end's region, or the XR
+// menu's CONTROLS page, xrmenu.c); in the current handedness. Returns the height the page
+// used, which may differ from h; xrCtlPageHeight gives it as last drawn (an estimate before).
+sdword xrCtlPageDrawArea(int page, sdword x, sdword y, sdword w, sdword h);
+sdword xrCtlPageHeight(int page);
 
 #endif

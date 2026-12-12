@@ -4,7 +4,7 @@
 #ifdef HW_ENABLE_XR
 
 // XR settings menu (long-press the controller menu button), drawn with the game's 2D
-// primitives on the virtual screen. Items, pages (main, CHEATS) and state live in xr.c; this
+// primitives on the virtual screen. Items, pages (main, CONTROLS, CHEATS) and state live in xr.c; this
 // file does layout, drawing and hit testing.
 
 #define XRMENU_HIT_NONE  (-1)
@@ -17,7 +17,11 @@ typedef struct
     int header;                 // a section title, not clickable
     int selected;               // the current choice in its section (or a toggle that is on)
     int disabled;               // shown greyed out, not clickable
+    int content;                // XRMENU_CONTENT_*: drawn panel content (no name), not clickable
 } XrMenuItem;
+
+// Panel content items: the controller page's pages (xrctlpage.c), live in the current handedness.
+enum { XRMENU_CONTENT_NONE, XRMENU_CONTENT_CONTROLLERS, XRMENU_CONTENT_RADIAL };
 
 void xrMenuDraw(void);                  // full render pass, before the mouse cursor
 int xrMenuHitTest(int x, int y);        // item index, XRMENU_HIT_CLOSE or XRMENU_HIT_NONE

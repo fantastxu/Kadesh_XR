@@ -220,7 +220,7 @@ static sdword drawRows(const ctlrow *rows, sdword x, sdword y, sdword w, sdword 
     Page 0: one column per controller, the left controller on the left (as
     held). Each: role and side, the plain face and side views, the rows.
 -----------------------------------------------------------------------------*/
-static void drawController(sdword x, sdword y, sdword w, bool32 leftController)
+static sdword drawController(sdword x, sdword y, sdword w, bool32 leftController)
 {
     const bool32 pointer = leftController == (bool32)xrGlyphLeftHanded();
     const char *role = pointer ? "POINTER HAND" : "MODIFIER HAND";
@@ -246,8 +246,9 @@ static void drawController(sdword x, sdword y, sdword w, bool32 leftController)
     if (leftController)
     {   // the menu button, a little apart: it is neither hand's role
         y += 4;
-        drawRows(menuRows, x + 4, y, w - 4, lw, leftController);
+        y = drawRows(menuRows, x + 4, y, w - 4, lw, leftController);
     }
+    return y;
 }
 
 /*-----------------------------------------------------------------------------
@@ -374,7 +375,8 @@ static void drawRingDiagram(sdword cx, sdword cy, sdword rOuter, sdword rInner)
     if (!blend) glDisable(GL_BLEND);
 }
 
-static void drawRadial(sdword x, sdword y, sdword w, sdword hgt)
+// Returns the y under what it drew.
+static sdword drawRadial(sdword x, sdword y, sdword w, sdword hgt)
 {
     const sdword h = fontHeight(" "), rh = h + rowGap;
     const sdword dw = 196;                                  // the diagram's column
@@ -389,7 +391,8 @@ static void drawRadial(sdword x, sdword y, sdword w, sdword hgt)
               "COMMANDS THE BUTTONS DON'T HAVE");
     y += h + 5;
 
-    drawRingDiagram(x + dw / 2, y + (hgt - (h + 5)) / 2, dw / 2 - 2, 30);
+    hgt = max(hgt - (h + 5), dw);
+    drawRingDiagram(x + dw / 2, y + hgt / 2, dw / 2 - 2, 30);
 
     ty = drawRows(radialRows, tx, y + 2, tw, partWidth(radialRows, FALSE), FALSE);
     ty += 4;
@@ -422,37 +425,53 @@ static void drawRadial(sdword x, sdword y, sdword w, sdword hgt)
         fontPrint(tx, ty, COL_PART, (char *)xrRadialRingTitle(r));
         ty += rh * printWrapped(tx + lw, ty, tw - lw, FEC_ListItemStandard, text);
     }
+    return max(ty, y + hgt);
 }
 
-static void xrCtlPageDraw(featom *atom, regionhandle region)
+static sdword pageHeight[XRCTL_PAGE_COUNT] = {300, 230};   // as last drawn (before that: about)
+
+sdword xrCtlPageDrawArea(int p, sdword x, sdword y, sdword w, sdword h)
 {
     fonthandle oldFont;
-    sdword x = region->rect.x0, y = region->rect.y0;
-    sdword w = region->rect.x1 - region->rect.x0, h = region->rect.y1 - region->rect.y0;
     bool32 blend = glIsEnabled(GL_BLEND);
+    sdword bottom;
 
-    if (atom != NULL && bitTest(atom->status, FAS_OnDelete))
-    {
-        return;
-    }
+    p = p >= 0 && p < XRCTL_PAGE_COUNT ? p : XRCTL_PAGE_CONTROLLERS;
     xrGlyphsLoad();                     // (once; the tutorial may have loaded them already)
     oldFont = fontMakeCurrent(kbKeyListFont);
     glEnable(GL_BLEND);
     rndBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    rowGap = page == XRCTL_PAGE_RADIAL ? ROW_GAP_RADIAL : ROW_GAP_CONTROLLERS;
-    if (page == XRCTL_PAGE_RADIAL)
+    rowGap = p == XRCTL_PAGE_RADIAL ? ROW_GAP_RADIAL : ROW_GAP_CONTROLLERS;
+    if (p == XRCTL_PAGE_RADIAL)
     {
-        drawRadial(x, y, w, h);
+        bottom = drawRadial(x, y, w, h);
     }
     else
     {
         sdword cw = (w - COLUMN_GAP) / 2;
-        drawController(x, y, cw, TRUE);
-        drawController(x + cw + COLUMN_GAP, y, w - cw - COLUMN_GAP, FALSE);
+        bottom = drawController(x, y, cw, TRUE);
+        bottom = max(bottom, drawController(x + cw + COLUMN_GAP, y, w - cw - COLUMN_GAP, FALSE));
     }
     rndTextureEnable(FALSE);
     if (!blend) glDisable(GL_BLEND);
     fontMakeCurrent(oldFont);
+    pageHeight[p] = bottom - y;
+    return pageHeight[p];
+}
+
+sdword xrCtlPageHeight(int p)
+{
+    return pageHeight[p >= 0 && p < XRCTL_PAGE_COUNT ? p : XRCTL_PAGE_CONTROLLERS];
+}
+
+static void xrCtlPageDraw(featom *atom, regionhandle region)
+{
+    if (atom != NULL && bitTest(atom->status, FAS_OnDelete))
+    {
+        return;
+    }
+    xrCtlPageDrawArea(page, region->rect.x0, region->rect.y0, region->rect.x1 - region->rect.x0,
+                      region->rect.y1 - region->rect.y0);
 }
 
 void xrCtlPageRegister(void)

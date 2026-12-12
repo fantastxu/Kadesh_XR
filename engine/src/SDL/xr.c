@@ -172,11 +172,17 @@ static int debugTwoPasses;          // 4b-2 test: <data>/xr-debug-2pass -> two p
 /*-----------------------------------------------------------------------------
     Input state. Controls are assigned by role, not by hand: the pointer hand is
     the mouse, the modifier hand holds the keyboard modifiers
-    (Docs/controller-mapping.md). Left-handed mode swaps the roles; it is on when
-    the file "xr-left-handed" exists in the data directory.
+    (Docs/controller-mapping.md). Left-handed mode swaps the roles: the XR menu's
+    CONTROLS page switches it at any time (setLeftHanded), saved in xr-settings.cfg
+    as "lefthanded=". Back compatibility: while the cfg has no such line, the file
+    "xr-left-handed" in the data directory turns it on; once the cfg has the line
+    (written by any settings save), the cfg wins and the file is ignored.
+    Everything else asks xrLeftHanded() or uses pointerHand / modifierHand when it
+    needs them, nothing caches the handedness.
 -----------------------------------------------------------------------------*/
 enum { HAND_LEFT, HAND_RIGHT };
 static int pointerHand = HAND_RIGHT, modifierHand = HAND_LEFT;
+static int leftHandedCfg = -1;      // "lefthanded=" in xr-settings.cfg, -1: not there
 
 int xrLeftHanded(void)
 {
@@ -420,6 +426,7 @@ static void loadSettings(void)
         if (sscanf(line, "cheatru=%d", &v) == 1) xrCheatSet(XRCHEAT_INFINITE_RU, v);
         if (sscanf(line, "cheatbuild=%d", &v) == 1) xrCheatSet(XRCHEAT_FAST_BUILD, v);
         if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
+        if (sscanf(line, "lefthanded=%d", &v) == 1) leftHandedCfg = v != 0;
     }
     fclose(f);
     LOGI("settings: scale preset %d (%s), eye resolution %d%%", scalePreset, scalePresets[scalePreset].name,
@@ -430,9 +437,12 @@ static void saveSettings(void)
 {
     FILE *f = fopen(settingsPath, "w");
     if (!f) { LOGE("can't write %s", settingsPath); return; }
-    fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n",
+    // (lefthanded= always written: from then on the cfg decides, not xr-left-handed)
+    fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n"
+            "lefthanded=%d\n",
             scalePreset, eyeResolution, singlePass, newRenderer,
-            xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS));
+            xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS),
+            xrLeftHanded());
     fclose(f);
 }
 
@@ -467,8 +477,10 @@ static void setEyeResolution(int r)
 
 /*-----------------------------------------------------------------------------
     XR menu items (drawn by xrmenu.c). Main page: a header and the scale presets, a
-    header and the eye resolutions, a header and CHEATS >, which opens the CHEATS
-    page (toggles and actions from xrcheats.c; BACK or B returns).
+    header and the eye resolutions, a header, CONTROLS > and CHEATS >, which open
+    the CONTROLS page (the LEFT-HANDED switch above the controller page's mapping
+    and radial menu, xrctlpage.c) and the CHEATS page (toggles and actions from
+    xrcheats.c). BACK or B returns.
 -----------------------------------------------------------------------------*/
 #define MENU_SCALE_FIRST 1
 #define MENU_RES_HEADER  (MENU_SCALE_FIRST + SCALE_PRESET_COUNT)
@@ -476,7 +488,8 @@ static void setEyeResolution(int r)
 #define MENU_SINGLE_PASS (MENU_RES_FIRST + EYE_RES_COUNT)   // toggle: both eyes in one pass
 #define MENU_NEW_RENDERER (MENU_SINGLE_PASS + 1) // toggle: render layer (3B)
 #define MENU_GAME_HEADER (MENU_NEW_RENDERER + 1)
-#define MENU_CHEATS      (MENU_GAME_HEADER + 1)     // opens the CHEATS page
+#define MENU_CONTROLS    (MENU_GAME_HEADER + 1)     // opens the CONTROLS page
+#define MENU_CHEATS      (MENU_CONTROLS + 1)        // opens the CHEATS page
 #define MENU_ITEM_COUNT  (MENU_CHEATS + 1)
 
 // CHEATS page (xrcheats.c): the toggles, then the actions.
@@ -489,24 +502,35 @@ static void setEyeResolution(int r)
 #define CHEAT_ITEM_COUNT    (CHEAT_SKIP + 1)
 #define SKIP_CONFIRM_MS     3000
 
+// CONTROLS page: the switch, then the controller page's two pages drawn as panel content.
+#define CTL_LEFT_HANDED     0
+#define CTL_CONTROLLERS     1
+#define CTL_RADIAL          2
+#define CTL_ITEM_COUNT      3
+
 static const struct { const char *name, *description; } cheatToggles[XRCHEAT_TOGGLE_COUNT] = {
     {"INFINITE RU",  "Keeps your resource units topped up at 99999."},
     {"FAST BUILD",   "Ships build 10 times faster."},
     {"FULL SENSORS", "Sensor level 2: the sensors manager shows every enemy ship."},
 };
 
-enum { MENU_PAGE_MAIN, MENU_PAGE_CHEATS };
+enum { MENU_PAGE_MAIN, MENU_PAGE_CHEATS, MENU_PAGE_CONTROLS };
 static int menuPage;
 static Uint32 skipConfirmTicks;     // SKIP MISSION clicked once at this time (0: not armed)
 static int allTechDone;             // ALL TECHNOLOGY used since the menu opened
 
 static void setMenuOpen(int open);
 static void saveSettings(void);
+static void setLeftHanded(int left);
 
 int xrMenuIsOpen(void) { return menuOpen; }
 int xrSinglePassStereo(void) { return singlePass; }
 int xrNewRenderer(void) { return newRenderer; }
-int xrMenuItemCount(void) { return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : MENU_ITEM_COUNT; }
+int xrMenuItemCount(void)
+{
+    return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : menuPage == MENU_PAGE_CONTROLS ? CTL_ITEM_COUNT
+                                                                                           : MENU_ITEM_COUNT;
+}
 float xrFramesPerSecond(void) { return fpsLast; }
 
 static unsigned long long perfTicks[XRPERF_COUNT];
@@ -523,16 +547,20 @@ void xrPerfCount(int slot, int n)
 extern int xrPerfShipCount(void);       // render.c
 extern int xrPerfSensorsActive(void);   // render.c
 extern int xrPerfSensorsOnePass(void);  // render.c
-const char *xrMenuTitle(void) { return menuPage == MENU_PAGE_CHEATS ? "XR SETTINGS  >  CHEATS" : "XR SETTINGS"; }
-const char *xrMenuCloseLabel(void) { return menuPage == MENU_PAGE_CHEATS ? "BACK" : "CLOSE"; }
+const char *xrMenuTitle(void)
+{
+    return menuPage == MENU_PAGE_CHEATS ? "XR SETTINGS  >  CHEATS"
+         : menuPage == MENU_PAGE_CONTROLS ? "XR SETTINGS  >  CONTROLS" : "XR SETTINGS";
+}
+const char *xrMenuCloseLabel(void) { return menuPage != MENU_PAGE_MAIN ? "BACK" : "CLOSE"; }
 const char *xrMenuHint(void)
 {
     // B is the pointer hand's second face button: Y in left-handed mode
     if (xrLeftHanded())
-        return menuPage == MENU_PAGE_CHEATS ? "Trigger: choose.  Y: back.  Hold MENU: close.  Game is paused while open."
-                                            : "Trigger: choose.  Y or hold MENU: close.  Game is paused while open.";
-    return menuPage == MENU_PAGE_CHEATS ? "Trigger: choose.  B: back.  Hold MENU: close.  Game is paused while open."
-                                        : "Trigger: choose.  B or hold MENU: close.  Game is paused while open.";
+        return menuPage != MENU_PAGE_MAIN ? "Trigger: choose.  Y: back.  Hold MENU: close.  Game is paused while open."
+                                          : "Trigger: choose.  Y or hold MENU: close.  Game is paused while open.";
+    return menuPage != MENU_PAGE_MAIN ? "Trigger: choose.  B: back.  Hold MENU: close.  Game is paused while open."
+                                      : "Trigger: choose.  B or hold MENU: close.  Game is paused while open.";
 }
 
 static int skipArmed(void)
@@ -599,6 +627,21 @@ void xrMenuItemGet(int i, XrMenuItem *item)
     {
         cheatItemGet(i, item);
     }
+    else if (menuPage == MENU_PAGE_CONTROLS)
+    {
+        if (i == CTL_LEFT_HANDED)
+        {
+            item->name = "LEFT-HANDED";
+            item->description = xrLeftHanded()
+                ? "On: the left controller points and clicks, the right one holds the modifiers."
+                : "Off: the right controller points and clicks, the left one holds the modifiers.";
+            item->selected = xrLeftHanded();
+        }
+        else
+        {
+            item->content = i == CTL_CONTROLLERS ? XRMENU_CONTENT_CONTROLLERS : XRMENU_CONTENT_RADIAL;
+        }
+    }
     else if (i == 0 || i == MENU_RES_HEADER || i == MENU_GAME_HEADER)
     {
         item->header = 1;
@@ -634,6 +677,12 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         item->name = resNames[r];
         item->description = eyeResolutions[r].description;
         item->selected = r == eyeResolution;
+    }
+    else if (i == MENU_CONTROLS)
+    {
+        item->name = "CONTROLS  >";
+        item->description = xrLeftHanded() ? "Controller mapping, radial menu, left-handed switch. Now: left-handed."
+                                           : "Controller mapping, radial menu, left-handed switch. Now: right-handed.";
     }
     else
     {   // CHEATS >, with the toggles that are on
@@ -687,6 +736,11 @@ static void menuItemActivate(int i)
         }
         return;
     }
+    if (menuPage == MENU_PAGE_CONTROLS)
+    {
+        if (i == CTL_LEFT_HANDED) setLeftHanded(!xrLeftHanded());
+        return;
+    }
     if (i >= MENU_SCALE_FIRST && i < MENU_RES_HEADER) setScalePreset(i - MENU_SCALE_FIRST);
     else if (i == MENU_SINGLE_PASS)
     {
@@ -706,12 +760,16 @@ static void menuItemActivate(int i)
         menuPage = MENU_PAGE_CHEATS;
         skipConfirmTicks = 0;
     }
+    else if (i == MENU_CONTROLS)
+    {
+        menuPage = MENU_PAGE_CONTROLS;
+    }
 }
 
-// CLOSE / BACK button and B: the CHEATS page goes back to the main page.
+// CLOSE / BACK button and B: a sub-page (CHEATS, CONTROLS) goes back to the main page.
 static void menuBack(void)
 {
-    if (menuPage == MENU_PAGE_CHEATS)
+    if (menuPage != MENU_PAGE_MAIN)
     {
         menuPage = MENU_PAGE_MAIN;
         skipConfirmTicks = 0;
@@ -1037,16 +1095,20 @@ static int createActions(void)
         if (!XR_CHECK(pxrCreateActionSpace(session, &asc, &aimSpace[h]))) return 0;
     }
 
-    // Handedness (to become an in-game option): touch <data>/xr-left-handed to swap roles.
+    loadSettings();
+
+    // Handedness: the cfg's "lefthanded=" (XR menu), or while it has none the legacy file
+    // <data>/xr-left-handed (see the input state's comment).
     char flag[1024];
     const char *data = getenv("HW_Data");
     snprintf(flag, sizeof(flag), "%s/xr-left-handed", data ? data : ".");
-    if (access(flag, F_OK) == 0)
-    {
-        pointerHand = HAND_LEFT;
-        modifierHand = HAND_RIGHT;
-    }
-    LOGI("pointer hand: %s", pointerHand == HAND_RIGHT ? "right" : "left");
+    int legacyFile = access(flag, F_OK) == 0;
+    int left = leftHandedCfg >= 0 ? leftHandedCfg : legacyFile;
+    pointerHand = left ? HAND_LEFT : HAND_RIGHT;
+    modifierHand = left ? HAND_RIGHT : HAND_LEFT;
+    LOGI("pointer hand: %s (%s%s)", pointerHand == HAND_RIGHT ? "right" : "left",
+         leftHandedCfg >= 0 ? "xr-settings.cfg" : legacyFile ? "file xr-left-handed" : "default",
+         leftHandedCfg >= 0 && legacyFile ? "; file xr-left-handed ignored" : "");
 
     snprintf(flag, sizeof(flag), "%s/xr-debug-2pass", data ? data : ".");
     debugTwoPasses = access(flag, F_OK) == 0;
@@ -1062,8 +1124,6 @@ static int createActions(void)
     stereoMode = access(flag, F_OK) != 0;
     LOGI("%s", stereoMode ? "stereo mode: 3D view per eye, screen below"
                           : "debug: cinema mode (xr-cinema), flat big screen only");
-
-    loadSettings();
     return 1;
 }
 
@@ -1881,6 +1941,64 @@ static void setMenuOpen(int open)
     LOGI("XR menu %s", open ? "open" : "closed");
 }
 
+/*-----------------------------------------------------------------------------
+    Handedness switch (XR menu, CONTROLS page), at any time. Everything held for the
+    game is released first (keys, mouse buttons, the radial menu). Then every control
+    held at that moment, on both hands, is ignored until released: a press made in
+    the old role must not act in the new one (the pointer trigger that clicked
+    LEFT-HANDED becomes the modifier trigger = Ctrl; a B held on the new pointer hand
+    would go straight back). The menu button is the same on both (only the left
+    controller has one), so its long-press timing goes on.
+-----------------------------------------------------------------------------*/
+enum { HELD_TRIGGER = 1, HELD_GRIP = 2, HELD_STICK = 4, HELD_STICK_CLICK = 8, HELD_PRIMARY = 16,
+       HELD_SECONDARY = 32 };
+static unsigned heldSinceSwitch[2];
+
+static unsigned heldControls(const HandInput *in)
+{
+    return (in->trigger > 0.45f ? HELD_TRIGGER : 0) | (in->grip > 0.45f ? HELD_GRIP : 0) |
+           (fabsf(in->stick.x) >= STICK_DEADZONE || fabsf(in->stick.y) >= STICK_DEADZONE ? HELD_STICK : 0) |
+           (in->stickClick ? HELD_STICK_CLICK : 0) | (in->primary ? HELD_PRIMARY : 0) |
+           (in->secondary ? HELD_SECONDARY : 0);
+}
+
+static void maskHeldSinceSwitch(int hand, HandInput *in)
+{
+    unsigned *mask = &heldSinceSwitch[hand];
+    if (*mask == 0) return;
+    *mask &= heldControls(in);          // released ones count again
+    if (*mask & HELD_TRIGGER) in->trigger = 0.0f;
+    if (*mask & HELD_GRIP) in->grip = 0.0f;
+    if (*mask & HELD_STICK) in->stick.x = in->stick.y = 0.0f;
+    if (*mask & HELD_STICK_CLICK) in->stickClick = 0;
+    if (*mask & HELD_PRIMARY) in->primary = 0;
+    if (*mask & HELD_SECONDARY) in->secondary = 0;
+    if (*mask == 0) LOGI("handedness: %s hand's held controls released", hand == HAND_LEFT ? "left" : "right");
+}
+
+static void setLeftHanded(int left)
+{
+    HandInput in;
+    left = left != 0;
+    if (left == xrLeftHanded()) return;
+    releaseAll();
+    for (int h = 0; h < 2; h++)
+    {
+        readHand(h, &in);
+        heldSinceSwitch[h] = heldControls(&in);
+    }
+    pointerHand = left ? HAND_LEFT : HAND_RIGHT;
+    modifierHand = left ? HAND_RIGHT : HAND_LEFT;
+    flickArmed = flickHolding = 0;      // the modifier stick re-arms at the centre
+    swallowTrigger = swallowSecondary = swallowGrip = 0;    // (of the old pointer hand: masked now)
+    menuTriggerDown = menuBackDown = 1;
+    leftHandedCfg = left;
+    saveSettings();
+    LOGI("pointer hand: %s (XR menu; held left 0x%x right 0x%x ignored until released)",
+         left ? "left" : "right", heldSinceSwitch[HAND_LEFT], heldSinceSwitch[HAND_RIGHT]);
+    xrHaptic(XR_HAND_POINTER, 40, 0.5f);   // the hand that points now
+}
+
 static void updateMenuInput(const HandInput *p)
 {
     int trigger = analogPressed(p->trigger, menuTriggerDown);
@@ -2003,6 +2121,8 @@ static void updateInput(XrTime time, XrDuration period)
     HandInput p, m;
     readHand(pointerHand, &p);
     readHand(modifierHand, &m);
+    maskHeldSinceSwitch(pointerHand, &p);
+    maskHeldSinceSwitch(modifierHand, &m);
     {   // Debug: debug.hw.xrstick "x,y" replaces the modifier stick (XR Operator injects one axis
         // at a time, so diagonal sectors of the radial menu need this); re-read twice a second
         static float ox, oy;
