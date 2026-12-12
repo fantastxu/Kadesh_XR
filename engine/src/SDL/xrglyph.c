@@ -328,51 +328,153 @@ void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font)
     if (!blend) glDisable(GL_BLEND);
 }
 
-// A quad from a segment (x0,y0)-(x1,y1): half-thickness h across it, extended by e along it.
-static void sepQuad(real32 x0, real32 y0, real32 x1, real32 y1, real32 h, real32 e, color c)
+/*-----------------------------------------------------------------------------
+    Connector words between the glyphs (2026-12-11, user decision): AND, OR and
+    THEN as bold vector letters in the arrows' orange with a dark edge, so they
+    stand apart from the light glyph labels. Each letter is a few strokes
+    (polylines in a box one unit high, y down; a stroke ends at a
+    point with x < 0); a stroke is drawn as a capsule (quads plus round joins),
+    every edge first and then every fill, so outlines never cut into a
+    neighbouring stroke.
+-----------------------------------------------------------------------------*/
+#define WORD_H      20.0f      // pixels: letter height between stroke centres
+#define WORD_R      2.7f       // pixels: stroke half-thickness (fill)
+#define WORD_EDGE   2.0f       // pixels: dark edge around the fill
+#define WORD_SPACE  0.32f      // units: between neighbouring letters' stroke centres
+#define WORD_MARGIN 10         // pixels: between the word's edge and each glyph cell
+
+typedef struct { char c; real32 w; real32 pts[24]; } wordletter;
+#define END -1.0f, 0.0f
+
+// stroke lists: x, y pairs; END closes a stroke; a second END closes the letter
+static const wordletter wordLetters[] =
+{
+    { 'A', 0.64f, { 0.0f, 1.0f, 0.32f, 0.0f, 0.64f, 1.0f, END, 0.12f, 0.64f, 0.52f, 0.64f, END, END } },
+    { 'N', 0.58f, { 0.0f, 1.0f, 0.0f, 0.0f, 0.58f, 1.0f, 0.58f, 0.0f, END, END } },
+    { 'D', 0.58f, { 0.0f, 0.0f, 0.0f, 1.0f, 0.3f, 1.0f, 0.58f, 0.72f, 0.58f, 0.28f, 0.3f, 0.0f, 0.0f, 0.0f, END, END } },
+    { 'O', 0.6f,  { 0.2f, 0.0f, 0.4f, 0.0f, 0.6f, 0.22f, 0.6f, 0.78f, 0.4f, 1.0f, 0.2f, 1.0f, 0.0f, 0.78f, 0.0f, 0.22f, 0.2f, 0.0f, END, END } },
+    { 'R', 0.56f, { 0.0f, 1.0f, 0.0f, 0.0f, 0.38f, 0.0f, 0.56f, 0.14f, 0.56f, 0.36f, 0.38f, 0.5f, 0.0f, 0.5f, END, 0.26f, 0.5f, 0.56f, 1.0f, END, END } },
+    { 'T', 0.6f,  { 0.0f, 0.0f, 0.6f, 0.0f, END, 0.3f, 0.0f, 0.3f, 1.0f, END, END } },
+    { 'H', 0.56f, { 0.0f, 0.0f, 0.0f, 1.0f, END, 0.56f, 0.0f, 0.56f, 1.0f, END, 0.0f, 0.5f, 0.56f, 0.5f, END, END } },
+    { 'E', 0.5f,  { 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 1.0f, END, 0.0f, 0.5f, 0.4f, 0.5f, END, END } },
+};
+#undef END
+
+static const wordletter *wordLetter(char c)
+{
+    udword i;
+    for (i = 0; i < sizeof(wordLetters) / sizeof(wordLetters[0]); i++)
+    {
+        if (wordLetters[i].c == c) return &wordLetters[i];
+    }
+    return NULL;
+}
+
+static const char *wordFor(char kind)
+{
+    switch (kind)
+    {
+        case XRG_SEP_AND:  return "AND";
+        case XRG_SEP_OR:   return "OR";
+        case XRG_SEP_THEN: return "THEN";
+        default:           return NULL;
+    }
+}
+
+// width of the word's strokes' centre lines, in pixels
+static real32 wordWidth(const char *word)
+{
+    real32 w = 0.0f;
+    const wordletter *l;
+
+    for (; *word; word++)
+    {
+        if ((l = wordLetter(*word)) == NULL) continue;
+        w += l->w * WORD_H + (word[1] ? WORD_SPACE * WORD_H : 0.0f);
+    }
+    return w;
+}
+
+static void wordDisc(real32 x, real32 y, real32 r, color c)
+{
+    const sdword n = 10;
+    sdword i;
+    real32 a0, a1;
+
+    for (i = 0; i < n; i++)
+    {
+        a0 = (real32)i * 6.2831853f / n;
+        a1 = (real32)(i + 1) * 6.2831853f / n;
+        primTriSolid2F(x, y, x + r * (real32)cos(a0), y + r * (real32)sin(a0),
+                       x + r * (real32)cos(a1), y + r * (real32)sin(a1), c);
+    }
+}
+
+static void wordSegment(real32 x0, real32 y0, real32 x1, real32 y1, real32 r, color c)
 {
     real32 dx = x1 - x0, dy = y1 - y0, len = (real32)sqrt(dx * dx + dy * dy), nx, ny;
-    triangle t;
 
     if (len <= 0.0f) return;
-    dx /= len;
-    dy /= len;
-    nx = -dy * h;
-    ny = dx * h;
-    x0 -= dx * e; y0 -= dy * e;
-    x1 += dx * e; y1 += dy * e;
-    t.x0 = (sdword)(x0 + nx + 0.5f); t.y0 = (sdword)(y0 + ny + 0.5f);
-    t.x1 = (sdword)(x1 + nx + 0.5f); t.y1 = (sdword)(y1 + ny + 0.5f);
-    t.x2 = (sdword)(x1 - nx + 0.5f); t.y2 = (sdword)(y1 - ny + 0.5f);
-    primTriSolid2(&t, c);
-    t.x1 = t.x2; t.y1 = t.y2;
-    t.x2 = (sdword)(x0 - nx + 0.5f); t.y2 = (sdword)(y0 - ny + 0.5f);
-    primTriSolid2(&t, c);
+    nx = -dy / len * r;
+    ny = dx / len * r;
+    primTriSolid2F(x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, c);
+    primTriSolid2F(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny, c);
+}
+
+// every stroke of the word with its left centre line at x0 and its top at y0, radius r
+static void wordStrokes(const char *word, real32 x0, real32 y0, real32 r, color c)
+{
+    const wordletter *l;
+    const real32 *p;
+    real32 px = 0.0f, py = 0.0f, x, y;
+    bool32 have;
+
+    for (; *word; word++)
+    {
+        if ((l = wordLetter(*word)) == NULL) continue;
+        for (p = l->pts, have = FALSE; ; p += 2)
+        {
+            if (p[0] < 0.0f)
+            {
+                if (!have) break;       // second END: the letter is done
+                have = FALSE;
+                continue;
+            }
+            x = x0 + p[0] * WORD_H;
+            y = y0 + p[1] * WORD_H;
+            if (have) wordSegment(px, py, x, y, r, c);
+            wordDisc(x, y, r, c);
+            px = x;
+            py = y;
+            have = TRUE;
+        }
+        x0 += (l->w + WORD_SPACE) * WORD_H;
+    }
+}
+
+sdword xrGlyphSeparatorWidth(char kind)
+{
+    const char *word = wordFor(kind);
+
+    if (word == NULL) return XRG_SEPARATOR_PLAIN;
+    return (sdword)(wordWidth(word) + 2.0f * (WORD_R + WORD_EDGE) + 0.999f) + 2 * WORD_MARGIN;
 }
 
 void xrGlyphDrawSeparator(char kind, sdword x, sdword y, sdword width)
 {
-    // centred on the drawings (the label strip at the bottom left out), in the arrows'
-    // colours: orange with a dark edge, bold enough to read at a glance in the headset
-    const real32 cx = x + width * 0.5f, cy = y + XRG_SIZE * 0.42f, s = 16.0f, h = 5.0f, o = 2.5f;
+    // centred on the drawings (the label strip at the bottom left out)
+    const char *word = wordFor(kind);
     const color edge = colRGB(16, 18, 24), fill = colRGB(255, 154, 31);
     bool32 blend = glIsEnabled(GL_BLEND);
+    real32 x0, y0;
 
-    if (kind != '+' && kind != '/') return;
+    if (word == NULL) return;
+    x0 = x + (width - wordWidth(word)) * 0.5f;
+    y0 = y + XRG_SIZE * 0.42f - WORD_H * 0.5f;
     rndTextureEnable(FALSE);
     glDisable(GL_BLEND);
-    if (kind == '+')
-    {
-        sepQuad(cx - s, cy, cx + s, cy, h + o, o, edge);
-        sepQuad(cx, cy - s, cx, cy + s, h + o, o, edge);
-        sepQuad(cx - s, cy, cx + s, cy, h, 0.0f, fill);
-        sepQuad(cx, cy - s, cx, cy + s, h, 0.0f, fill);
-    }
-    else
-    {
-        sepQuad(cx - s * 0.55f, cy + s, cx + s * 0.55f, cy - s, h + o, o, edge);
-        sepQuad(cx - s * 0.55f, cy + s, cx + s * 0.55f, cy - s, h, 0.0f, fill);
-    }
+    wordStrokes(word, x0, y0, WORD_R + WORD_EDGE, edge);
+    wordStrokes(word, x0, y0, WORD_R, fill);
     if (blend) glEnable(GL_BLEND);
 }
 

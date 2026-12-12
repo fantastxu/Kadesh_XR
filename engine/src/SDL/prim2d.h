@@ -108,6 +108,7 @@ void primModeClearFunction2(void);
 
 //draw a single colored triangle
 void primTriSolid2(triangle *tri, color c);
+void primTriSolid2F(real32 x0, real32 y0, real32 x1, real32 y1, real32 x2, real32 y2, color c);
 void primTriOutline2(triangle *tri, sdword thickness, color c);
 //draw a rectangle
 void primRectSolid2(rectangle *rect, color c);

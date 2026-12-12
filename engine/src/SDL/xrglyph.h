@@ -44,9 +44,17 @@ void xrGlyphsUnload(void);
 // Draw glyph g with its top-left corner at (x, y), XRG_SIZE square, in the current handedness.
 // pulse: 0-255 opacity of the highlight layer. font: the label's font (0: the default font).
 void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font);
-// Draw a separator between two glyphs in a column of the given width at (x, y) (y: the glyphs'
-// top): '+' = both controls together, '/' = either one. Other kinds draw nothing.
-#define XRG_SEPARATOR_GAP 40   // pixels: the column a separator needs between two glyphs
+// Connectors between two glyphs (2026-12-11, user decision), drawn as bold orange words:
+// AND = both controls together, OR = either one, THEN = one after the other; a plain gap
+// (XRG_SEP_NONE) between independent controls.
+#define XRG_SEP_NONE ' '
+#define XRG_SEP_AND  '&'
+#define XRG_SEP_OR   '|'
+#define XRG_SEP_THEN '>'
+#define XRG_SEPARATOR_PLAIN 10 // pixels: the gap between two glyphs without a word
+// Width of the column a connector needs between two glyphs (its word plus margins).
+sdword xrGlyphSeparatorWidth(char kind);
+// Draw connector kind in a column of the given width at (x, y) (y: the glyphs' top).
 void xrGlyphDrawSeparator(char kind, sdword x, sdword y, sdword width);
 
 #endif

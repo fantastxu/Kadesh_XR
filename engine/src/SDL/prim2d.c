@@ -229,6 +229,27 @@ void primTriSolid2(triangle *tri, color c)
     glEnd();
 }
 
+// primTriSolid2 with sub-pixel corners (the XR tutorial's vector connector words).
+void primTriSolid2F(real32 x0, real32 y0, real32 x1, real32 y1, real32 x2, real32 y2, color c)
+{
+    if (rlPart2DBegin())
+    {
+        p2dV(0, primScreenToGLX(x0), primScreenToGLY(y0), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(1, primScreenToGLX(x1), primScreenToGLY(y1), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dV(2, primScreenToGLX(x2), primScreenToGLY(y2), colRed(c), colGreen(c), colBlue(c), P2D_A3);
+        p2dEmit(GL_TRIANGLES, 3, FALSE, 0.0f);
+        p2dEnd(2);
+        return;
+    }
+    P2D_COUNT(XRCOUNT_2D_OLD);
+    glBegin(GL_TRIANGLES);
+    primColor3ub(colRed(c), colGreen(c), colBlue(c));
+    glVertex2f(primScreenToGLX(x0), primScreenToGLY(y0));
+    glVertex2f(primScreenToGLX(x1), primScreenToGLY(y1));
+    glVertex2f(primScreenToGLX(x2), primScreenToGLY(y2));
+    glEnd();
+}
+
 /*-----------------------------------------------------------------------------
     Name        : primTriOutline2
     Description : Draw a 2D triangle outline

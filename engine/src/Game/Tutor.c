@@ -120,10 +120,12 @@ void tutDrawBackButtonFunction(regionhandle reg);
 // List of image indices for the displayed images
 static char szImageIndexList[16];
 // Controller glyphs (XR build or the HW_XR_GLYPHS preview): the separator drawn in each gap of
-// the strip, left to right ('+', '/' or ' '), from tutXrSeparators; and whether the strip sits
+// the strip, left to right (XRG_SEP_*), from tutXrSeparators; whether the glyphs keep the
+// script's order (a sequence, THEN) instead of left controller first; and whether the strip sits
 // by the text box, under it or beside it (then pointer lines start at the edge of text box +
 // strip).
 static char tutImageSeparators[16];
+static bool32 tutImageScriptOrder = FALSE;
 static bool32 tutImageByText = FALSE;
 
 
@@ -1345,6 +1347,11 @@ static void tutImageStripPlace(sdword width, sdword height, sdword *x, sdword *y
                 // the ship list and the totals; go left of the 640x480 screen instead, level
                 // with the text, if there is room in the margin
                 sdword left = feResRepositionCentredX(0) - TUT_ImageStripGap * 2 - width;
+                if (left < 0 && feResRepositionCentredX(0) - width >= 0)
+                {   // a strip with a connector word can be a few pixels wider than the
+                    // margin less the gap: take the whole margin
+                    left = 0;
+                }
                 if (left >= 0)
                 {
                     *x = left;
@@ -1999,26 +2006,30 @@ static sdword tutImageCellSize(void)
 }
 
 /*-----------------------------------------------------------------------------
-    Separators between the glyphs (2026-12-11, user request): '+' where the step needs both
-    controls at once, '/' where either one does; a single glyph, or controls listed side by
-    side to try out (rotate and zoom), get none. Per TutShowImages list, as the script writes
-    it (case ignored); one character per gap of the strip as drawn, left to right. The strip
-    puts the left controller's glyphs first, so a list that has both controllers must use
-    one kind throughout (then the order doesn't matter); mixed kinds only within one
-    controller's glyphs. Lists not here: no separators.
+    Connector words between the glyphs (2026-12-11, user decision, Docs/controller-ui-plan.md
+    4.4): AND where the step needs both controls at once, OR where either one does, THEN
+    where one follows the other; a single glyph, or controls listed side by side to try out
+    (rotate and zoom), get none. Per TutShowImages list, as the script writes it (case
+    ignored); one character per gap of the strip as drawn, left to right (XRG_SEP_*: '&'
+    AND, '|' OR, '>' THEN, ' ' none). Lists not here: no words.
+    Order: the strip normally puts the left controller's glyphs first, so a list without
+    THEN that has both controllers must use one kind throughout (then the order doesn't
+    matter), mixed kinds only within one controller's glyphs. A list with THEN is drawn in
+    script order instead (tutImageScriptOrder), so a sequence always reads in its order.
 -----------------------------------------------------------------------------*/
 static const struct { const char *images; const char *separators; } tutXrSeparators[] =
 {
-    // both together
-    { "Tut_Key_Ctrl,Tut_Mouse_Lbandbox",    "+" },  // BandboxAttack: hold modifier trigger + drag a box
-    { "Tut_Key_Alt,Tut_Mouse_ButtonL",      "+" },  // AltFocus: hold X + click a ship
-    { "Tut_Key_Alt,Tut_Mouse_Lbandbox",     "+" },  // AltFocusBandbox: hold X + drag a box
-    // either one
-    { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox", "/" },    // MoveSelectScouts: click or drag a box
-    { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox,Tut_Mouse_ButtonM,Tut_Key_F", "/ " },  // SelectFocusPractice: (click / box) then focus
-    { "Tut_Key_M,Tut_Rightclick",           "/" },  // MoveHitM, MoveHitM2, MovePractice: stick press or the menu's Move
-    { "Tut_Rightclick,Tut_Key_Tab",         "/" },  // FormationPractice: the menu's Formation or the next-formation flick
-    { "Tut_Mouse_ButtonL,Tut_XR_ButtonB",   "/" },  // BuildManagerClose: click Close or press B
+    // AND: both together
+    { "Tut_Key_Ctrl,Tut_Mouse_Lbandbox",    "&" },  // BandboxAttack: hold modifier trigger and drag a box
+    { "Tut_Key_Alt,Tut_Mouse_ButtonL",      "&" },  // AltFocus: hold X and click a ship
+    { "Tut_Key_Alt,Tut_Mouse_Lbandbox",     "&" },  // AltFocusBandbox: hold X and drag a box
+    // OR: either one
+    { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox", "|" },    // MoveSelectScouts: click or drag a box
+    { "Tut_Key_M,Tut_Rightclick",           "|" },  // MoveHitM, MoveHitM2, MovePractice: stick press or the menu's Move
+    { "Tut_Rightclick,Tut_Key_Tab",         "|" },  // FormationPractice: the menu's Formation or the next-formation flick
+    { "Tut_Mouse_ButtonL,Tut_XR_ButtonB",   "|" },  // BuildManagerClose: click Close or press B
+    // THEN: a sequence
+    { "Tut_Mouse_ButtonL,Tut_Mouse_Lbandbox,Tut_Mouse_ButtonM,Tut_Key_F", "|>" },  // SelectFocusPractice: (click or box) then focus
 };
 
 static void tutImageSeparatorsSet(char *szImages, long count)
@@ -2037,9 +2048,10 @@ static void tutImageSeparatorsSet(char *szImages, long count)
     }
     for (gap = 0; gap < count - 1 && gap < (long)sizeof(tutImageSeparators) - 1; gap++)
     {
-        tutImageSeparators[gap] = *sep ? *sep++ : ' ';
+        tutImageSeparators[gap] = *sep ? *sep++ : XRG_SEP_NONE;
     }
     tutImageSeparators[max(gap, 0)] = 0;
+    tutImageScriptOrder = strchr(tutImageSeparators, XRG_SEP_THEN) != NULL;
 }
 
 // Width of gap i of the strip (between drawn cells i and i + 1).
@@ -2049,7 +2061,7 @@ static sdword tutImageGapWidth(long gap)
     {
         return 0;
     }
-    return (tutImageSeparators[gap] == '+' || tutImageSeparators[gap] == '/') ? XRG_SEPARATOR_GAP : 10;
+    return xrGlyphSeparatorWidth(tutImageSeparators[gap]);
 }
 
 long tutParseImagesIntoIndices(char *szImages)
@@ -2180,7 +2192,8 @@ long    pass, slot = 0;
     // Glyphs of the left controller go left of the right controller's (script order within
     // each), like the controllers in the hands; the L/R tags then sit at the outer corners
     // instead of side by side in the middle ("R L"). Decided per frame: handedness can change.
-    for (pass = 0; pass < 2; pass++)
+    // A sequence (THEN) keeps the script's order in one pass, whatever the hands.
+    for (pass = 0; pass < (tutImageScriptOrder ? 1 : 2); pass++)
     {
         for (i = 0; szImageIndexList[i]; i++)
         {
@@ -2189,7 +2202,7 @@ long    pass, slot = 0;
             glyph = tutImageGlyph(Index);
             if (glyph >= 0)
             {
-                if (xrGlyphOnLeftController(glyph, xrGlyphLeftHanded()) != (pass == 0))
+                if (!tutImageScriptOrder && xrGlyphOnLeftController(glyph, xrGlyphLeftHanded()) != (pass == 0))
                 {
                     continue;
                 }
