@@ -114,5 +114,5 @@ Keep them at the bottom of each section (before the next title), by order of app
 [Markdown]: https://learnmarkdown.com/
 [glfm alerts]: https://docs.gitlab.com/user/markdown/#alerts
 
-[archive]: /zarchive/README.md
+[archive]: https://gitlab.com/gardens-of-kadesh/gardens-of-kadesh/-/tree/master/zarchive
 [open an issue]: /documentation/community/README.md#opening-an-issue

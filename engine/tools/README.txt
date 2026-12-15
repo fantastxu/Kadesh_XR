@@ -1,5 +1,5 @@
 The following tools are located in the "tools/win32" directory of the original Homeworld source code. (Relic's pre-compiled Windows versions of these tools live in "tools/bin".) A number of these tools are miscellaneous utilities that don't have any specific relevance to Homeworld, so the aim here is to work out what we need and, more importantly, what we don't... 
-You can find what is left to import in `zarchive/original-release-snapshot`.
+You can find what is left to import in `zarchive/original-release-snapshot` of the upstream Gardens of Kadesh repository (removed from Kadesh XR).
 
 -----------------------------------------------------------------------------
 [Y]es, this tool should be imported
