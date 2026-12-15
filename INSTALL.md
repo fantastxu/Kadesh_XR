@@ -123,4 +123,7 @@ Long-press the ☰ button for the XR settings menu (world scale, eye resolution,
   data and saved games stay.
 - **Uninstalling Kadesh XR deletes the game data and your saved games** from the headset
   (they live in the app's own folder). Copy `files/.homeworld/` off the headset first if you
-  want to keep your saves.
+  want to keep your saves (`adb pull /sdcard/Android/data/me.bowie.kadeshxr/files/.homeworld`).
+  To put them back after reinstalling, first start a game and save once (so the game creates its
+  `SavedGames` folders; adb cannot create them itself), then copy the saved games into the matching
+  folder, e.g. `adb push "16 - Hiigara" "/sdcard/Android/data/me.bowie.kadeshxr/files/.homeworld/SavedGames/SinglePlayer/"`.
