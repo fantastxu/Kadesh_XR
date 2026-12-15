@@ -1,0 +1,19 @@
+# Paths scripts/check-no-gamedata.sh accepts (shell globs, matched against the repo path).
+# Every entry needs a reason. The extension rule (.big .vce .wxd .lif .fib) can't be allowed.
+
+# Upstream Gardens of Kadesh: community Windows modding tools from the 2000s (installers,
+# Visual Basic runtimes, Microsoft controls). Not game data, not used by our build, not in
+# the APK. Third-party redistributables: review before deciding to keep them in a release.
+engine/tools/convertors/3D+Exploration+(v1.7).exe
+engine/tools/convertors/RadTools+v0.8i.exe
+engine/tools/editors/shipspecific/QuickEdit+(SHP+editor)/Quick_Edit.CAB
+engine/tools/editors/sound/HWSS_and_VCEPacker/setupocxs/FM20.DLL
+engine/tools/editors/sound/HWSS_and_VCEPacker/setupocxs/MSCOMCTL.OCX
+engine/tools/editors/sound/HWSS_and_VCEPacker/setupocxs/shell32.dll
+engine/tools/editors/sound/HWSS_and_VCEPacker/vcepack/vcepack_setup.exe
+engine/tools/miscellaneous/FEMAN+Front+End+Manager/FEMan.exe
+engine/tools/miscellaneous/VB+Core+files+for+HwToolz/HwToolzVBCore.CAB
+# Front-end layout source for Relic's FEMAN tool (part of the source release, not game data).
+engine/tools/miscellaneous/FEMAN+Front+End+Manager/DataSrc/FEMan/Multiplayer_Game/Multiplayer_Game.FEM
+# Relic's liflist tool test input: a 227-byte list of texture names, no texture data.
+engine/tools/liflist/test.ll
