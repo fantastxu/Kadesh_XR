@@ -148,6 +148,6 @@ Meta Quest is a trademark of Meta Platforms, Inc. The app icon is original artwo
 ## Contact
 
 - Bugs and questions: GitHub Issues of this repository.
-- Discord: TBD
+- Discord: `bowie.xu`
 - X: [@BowieXu](https://x.com/BowieXu)
 - Email: kadeshxr.project@gmail.com
