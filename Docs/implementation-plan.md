@@ -222,7 +222,7 @@ This is the most interesting part of the project for research: **how RTS interac
 
 **Optional**: hand tracking (no controllers, grab directly with the hands).
 
-**Extension (designed 2026-12-05, not started)**: head gaze + hand gestures + voice commands, aiming to finish a mission without controllers. Plan in `Docs/controller-free-input-design.md`.
+**Extension (designed 2026-12-05, not started)**: head gaze + hand gestures + voice commands, aiming to finish a mission without controllers. Plan in `Docs/controller-free-input-design.md`. **Hand gestures split out (2026-12-15)**: both hands replace both controllers, designed on their own ahead of gaze and voice (postponed), in `Docs/hand-gesture-design.md` (draft; first step H0 = recognition test in the headset).
 
 **Acceptance**: finish mission 1 with VR controllers only, no keyboard or mouse at all.
 

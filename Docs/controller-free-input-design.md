@@ -52,6 +52,8 @@ Command structure (sketch):
 
 ## 5. Hand gestures
 
+> **Superseded (2026-12-15)** by `Docs/hand-gesture-design.md`: hand gestures are now designed on their own, to replace both controllers completely, ahead of head gaze and voice (postponed). The table below is kept for history.
+
 Use the OpenXR hand tracking extension (`XR_EXT_hand_tracking`). The game is a native OpenXR program, so it can use the extension directly. Hand tracking is computed by the system and doesn't use the game thread.
 
 Candidate mapping (to be tried in the headset, then decided):

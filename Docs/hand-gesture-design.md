@@ -1,0 +1,151 @@
+# Hand gesture design: both hands replace both controllers
+
+> Version: 2026-12-15 · Status: **design draft, implementation not started** · Target platform: Meta Quest 3 (standalone)
+
+Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 5 had only a candidate table. That document keeps head gaze and voice, which are postponed; this one replaces its section 5. The mapping below was worked out with the maintainer on 2026-12-15.
+
+## 1. Goal and principles
+
+**Goal**: every function of the two controllers (`Docs/controller-mapping.md`, second edition) can be done with bare hands, so the whole tutorial and a campaign mission can be played without controllers. Controllers stay; the player switches by picking them up or putting them down.
+
+**Principles**:
+1. **Same structure as the controllers.** Pointer hand (right by default) = mouse: ray, clicks, camera. Modifier hand (left by default) = keyboard: held modifiers, menus. Code is written by role (`pointerHand` / `modifierHand` in `xr.c`), so left-handed mode swaps them as with controllers (with the exceptions of section 6).
+2. **Held modifiers stay held.** A modifier is active exactly while the left hand holds its gesture, and the right hand can click/box-select at the same time, as with the controller grip + trigger. No "pick a mode in a menu, then click" sequences for frequent actions (rejected by the maintainer: too many steps).
+3. **Few, robust gestures.** Only hand shapes Quest tracks well carry frequent actions: index pinch, fist, palm orientation, whole-hand movement. Direction of a hand movement is preferred over finger shape, since the whole-hand position is tracked well even when fingers are occluded.
+4. **No haptics, so every action gets visible or audible feedback** (section 7).
+5. **Avoid system gestures.** Palm facing the head + pinch is the system menu gesture: on the left hand the app receives it as the menu button; on the right hand it belongs to the system (Meta home) and must never be needed.
+
+## 2. Mapping
+
+| | Left hand (modifier hand) | Right hand (pointer hand) |
+|---|---|---|
+| Ray | — | System hand aim ray = cursor |
+| Index pinch | **Hold** = Shift. **Quick pinch** (released within ~250 ms, no right-hand click meanwhile) = move command `M` | Left button: click, drag box select, double click |
+| Middle pinch | Quick pinch = focus `F` (again = zoom in, as pressing A twice) | `Esc` / back |
+| Fist + drag | **Modifier disc** (section 3): Ctrl, Ctrl+Shift, Alt, Ctrl+Alt, Z, right button | **Grab the world** (section 4): orbit and zoom, one hand |
+| Palm up | **Command disc** = the existing radial menu, picked with the right hand (section 5) | — |
+| Palm facing head + pinch | Menu button ☰ (system gesture): short = pause, long = XR settings menu | System, not used |
+
+Controller-to-hand table (every row of `Docs/controller-mapping.md`):
+
+| Controller | Function | Hands |
+|---|---|---|
+| Pointer ray | Cursor | Right hand aim ray |
+| Pointer trigger | Left button | Right index pinch |
+| Pointer grip | Right button (game's right-click menu) | Modifier disc sector RIGHT + right index pinch |
+| Pointer stick | Orbit camera | Right fist grab |
+| Pointer stick press | Move `M` | Left quick index pinch |
+| A | Focus `F` | Left quick middle pinch |
+| B | `Esc` / back | Right middle pinch |
+| Modifier grip | Shift | Left index pinch held |
+| Modifier trigger | Ctrl | Modifier disc |
+| Grip + trigger | Ctrl+Shift (force attack) | Modifier disc |
+| X | Alt | Modifier disc |
+| Trigger + X | Ctrl+Alt (guard) | Modifier disc |
+| Y | Special ability `Z` (hold + target; press alone = no target) | Modifier disc (hold + target); no-target use from the command disc |
+| Modifier stick up/down | Zoom | Fist grab, pull toward / push away |
+| Stick flick left/right | Previous / next formation | Command disc (direct gesture open, section 8) |
+| X + flick | Focus back / forward | Command disc (direct gesture open) |
+| Modifier stick short press | Sensors manager `Space` | Command disc (direct gesture open) |
+| Modifier stick held | Radial menu | Left palm up |
+| ☰ short / long | Pause / XR settings menu | Left palm facing head + pinch |
+
+Move command flow with hands: select ships → left quick index pinch (move mode) → aim the plane position with the right ray → hold the left index pinch and move the right ray up/down for height → right index pinch to confirm. The left index finger does all of it, as the left grip does with controllers.
+
+Shift keeps its own direct gesture because its three held uses are all frequent: add/remove a ship from the selection (Shift+click), add a box to the selection (Shift+box), and height in the move command (Shift + vertical pointer motion), which every non-planar move needs and lesson 5 of the tutorial requires. Its other uses (Shift+number, Shift+Tab, Shift+F6/F7) are not held modifiers in the controller mapping either.
+
+## 3. Modifier disc (left fist + drag)
+
+A marking menu for the held modifiers other than Shift.
+
+- **Open**: make a fist with the left hand (candidate extra condition: wrist forward / hand away from the body, to tell it from a resting fist; to be decided in the recognition test). The disc appears at the position of the hand at that moment, fixed in space there (not following the hand, since moving the hand is the selection), facing the head.
+- **Select**: drag the fist from that point in a direction. Past a threshold (about 3 cm, to be tuned) the sector in that direction becomes the active modifier, and its key(s) go down.
+- **Lock**: once selected, the choice is locked; drifting hand movement while the right hand works does not switch it. To pick another, release the fist and start again. (Alternative to try: dragging back to the centre cancels.)
+- **Release**: opening the fist releases the modifier keys. A fist without a drag sends nothing.
+- After a selection the disc fades out; a label next to the cursor shows the active modifier (section 7).
+- Experts can flick without looking; the disc is the reminder for everyone else.
+
+Layout (sketch, related modifiers next to each other; Ctrl column on the left, Alt on top):
+
+```
+                 Alt (focus on click)
+   Ctrl+Alt (guard)            Z (special ability)
+   Ctrl (attack)               RIGHT (right button)
+                 Ctrl+Shift (force attack)
+```
+
+Sector RIGHT turns the next right index pinch into a right-button click (the game's right-click menu; −1 in the build manager). The menu's frequent commands (move, dock, harvest) have other entries, so a slower path is acceptable.
+
+Implementation: the sector logic, hysteresis and drawing of `xrradial.c` can be reused; the key output goes through `xrcmd.c` like every synthesized key.
+
+## 4. Grab the world (fist)
+
+- **One hand**: a right-hand fist grabs the world. Moving the fist left/right turns the camera azimuth, up/down the elevation, toward the body / away from it zooms in / out. Hand and world move 1:1 (the angle the hand moves around the head is the angle the world turns), which follows the plan's comfort rule that the world moves only when driven by the player's hands. Output goes into the game's `camJoy*` path or an equivalent direct camera update; CAMERA SENSITIVITY scales the gain.
+- **One hand only.** Two-hand grab (pull apart to zoom, turn to rotate) was dropped by the maintainer on 2026-12-15: the left fist belongs to the modifier disc, so the right fist alone grabs the world. Simpler, and the disc opens without waiting to see whether a second fist follows.
+- The game's camera only orbits its focus point and changes distance; there is no free panning. Moving the focus is done with focus commands, as before.
+- While the right hand is a fist its ray is frozen and the cursor does not move; the right hand cannot click while grabbing (acceptable: grabbing and clicking are rarely needed together).
+
+## 5. Command disc (left palm up)
+
+- **Open**: turn the left palm up (toward the face) and hold briefly (~200 ms). The existing radial menu (`xrradial.c`, groups, tactics, rarer commands, two levels) appears above the left palm.
+- **Select**: with the right hand: ray + index pinch, or poke the sector with the right index fingertip. Same rules as the controller radial menu: sub-rings, centre = back/close, right middle pinch (Esc/B) = back.
+- The left hand only carries the disc. A left pinch while the palm faces the head is the system menu gesture (☰), so selection is never done with the left hand.
+- Additions to the main ring for functions that have no direct gesture yet: sensors manager, next/previous formation, focus back/forward, special ability without target.
+- Same opening conditions as now (`ri.canOpen`): stereo HUD showing, game in progress, no NIS, etc.
+
+## 6. Left-handed mode
+
+Roles swap as with controllers, but the system gestures don't:
+- The menu gesture (palm facing head + pinch) stays on the left hand.
+- With the roles swapped, the command disc sits on the right palm. A right pinch while the right palm faces the head goes to the system (Meta home), so in left-handed mode the command disc must be picked by ray or poke from the left hand only, never by pinching the right hand while its palm is up. Palm-up detection on the right hand should require "palm up" rather than "palm facing the head" to stay clear of the system gesture.
+
+## 7. Feedback (no haptics)
+
+| Event | Feedback |
+|---|---|
+| Shift held | `SHIFT` label next to the cursor |
+| Modifier disc selection | Disc sector highlight, short sound, label next to the cursor (`ATTACK`, `GUARD`, `FOCUS ON`, `SPECIAL`, `RIGHT`) until released |
+| Move mode | The game's move plane + short sound |
+| Focus | The camera motion itself |
+| Esc | Short sound |
+| Grab start / end | Small grab indicator at the fist, soft sound |
+| Command disc sector hover / run | Same as the controller radial menu, sounds instead of pulses |
+| Hand lost by tracking | Everything that hand held is released, a hint on the HUD |
+
+## 8. Microgestures (optional, after the recognition test)
+
+Meta's `XR_META_hand_tracking_microgestures` (Quest 2/Pro/3, runtime v74+) adds five boolean paths per hand to the `XR_EXT_hand_interaction` profile: thumb tap on the middle segment of the index finger, and thumb swipes left / right / forward / backward along it. They fire once at the end of the motion, like a D-pad. The hand pose they need (thumb raised above the index finger, other fingers slightly curled, not a fist) is close to the loose fist, so they may conflict with the fist detection of sections 3 and 4.
+
+Candidate use, only if the test shows they coexist with fist and pinch: left hand swipe left/right = previous/next formation, swipe forward/backward = focus forward/back, tap = sensors manager. Until then those functions live in the command disc.
+
+## 9. Recognition test first (step H0)
+
+Before implementation, a small test mode in the game, worn by the maintainer:
+
+1. **Runtime support**: list the extensions (`XR_EXT_hand_tracking`, `XR_EXT_hand_interaction`, `XR_FB_hand_tracking_aim`, `XR_META_hand_tracking_microgestures`) via XR Operator `get_instance_info` or the game's own log.
+2. **Live readout**: per hand, the recognized gesture (index/middle pinch strength, grasp value, palm orientation, fist) drawn in front of the head and logged.
+3. **Guided test**: the maintainer holds each candidate gesture for ~10 s with the hands at a resting height, prompted on screen; the test logs jitter and misreads. Must include a **relaxed hand**, which must not read as any gesture; and fist vs pinch separation (a closing fist often brushes thumb and index).
+4. **Tuning numbers**: quick-pinch threshold (~250 ms), disc drag threshold (~3 cm), palm-up hold (~200 ms).
+5. **Decisions from the data**: middle pinch reliable enough for focus and Esc? Wrist-forward condition for the disc? Microgestures usable?
+
+XR Operator can inject hand poses (`openxr_set_hand_pose`, `openxr_hand_gesture`) for automated checks of the logic, but injected poses are ideal data: recognition rates need a person wearing the headset.
+
+## 10. Implementation steps (draft)
+
+| Step | Content | Acceptance |
+|---|---|---|
+| H0 | Recognition test (section 9) | Data in hand; open decisions settled |
+| H1 | Hand interaction profile: right aim ray + index pinch as left button, automatic switch between controllers and hands, release on tracking loss | Menus and tutorial clicks work with hands |
+| H2 | Left index pinch Shift / quick pinch move, middle pinches focus / Esc | Tutorial lessons on selection, focus and movement with hands |
+| H3 | Modifier disc | Attack, guard, force attack, special ability with hands |
+| H4 | Grab the world | Camera lessons with hands |
+| H5 | Command disc on the palm, feedback sounds and labels, left-handed mode | Whole tutorial without controllers |
+| H6 | Optional microgestures | Per H0 data |
+
+## 11. Open questions
+
+- Middle pinch reliability (focus and Esc depend on it).
+- Wrist-forward condition for the modifier disc.
+- Whether a long press of the system menu gesture reaches the app as a held button (needed for ☰ long = XR settings menu; otherwise put the XR menu in the command disc).
+- Fatigue in long sessions: can all frequent gestures be done with the hands low?
+- Hand ray jitter on small ships: target snapping (shared with the head gaze design).
