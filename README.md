@@ -6,6 +6,8 @@ Kadesh XR runs the original 1999 real-time strategy game as a standalone OpenXR 
 the battlefield is drawn in stereo 3D in front of you at table-top scale, and the whole
 game is played with the Quest Touch controllers.
 
+![Fleet battle in the headset: frigates and ion cannons exchanging fire](Docs/media/battle.gif)
+
 It is an **unofficial, non-commercial fan project**, forked from
 [Gardens of Kadesh](https://gitlab.com/gardens-of-kadesh/gardens-of-kadesh) (GoK), the
 community continuation of the Homeworld source code that Relic Entertainment released in 2003.
@@ -16,6 +18,20 @@ The full GoK history is kept under [`engine/`](engine/).
 
 > Developer notes and daily dev logs under [`Docs/`](Docs/) are written in Chinese.
 > This README, [INSTALL.md](INSTALL.md) and the code comments are in English.
+
+## In the headset
+
+The Sensors Manager, the game's strategic map, is in stereo too. Here a move order is given
+with the controller's pointer ray: the move disc, then the height line to the destination.
+
+![Sensors Manager: issuing a move order with the controller](Docs/media/sensors-manager.gif)
+
+Both eyes as the headset renders them (left eye on the left, for parallel viewing): every
+ship, effect and the backdrop are drawn in true stereo, not as a flat screen.
+
+![Left and right eye views side by side](Docs/media/stereo.gif)
+
+All clips are captured on a Quest 3 from mission 16 of the campaign, without sound.
 
 ## How it is made: AI-assisted development
 

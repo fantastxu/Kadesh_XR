@@ -1,3 +1,9 @@
 # Paths scripts/check-no-gamedata.sh accepts (shell globs, matched against the repo path).
 # Every entry needs a reason. The extension rule (.big .vce .wxd .lif .fib) can't be allowed.
 
+
+# README demo GIFs: our own Quest capture / screenrecord of Kadesh XR gameplay (mission 16),
+# cut and converted with ffmpeg; no audio, no extracted game files.
+Docs/media/battle.gif
+Docs/media/sensors-manager.gif
+Docs/media/stereo.gif
