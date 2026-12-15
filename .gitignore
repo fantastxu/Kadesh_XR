@@ -49,3 +49,6 @@ recordings/
 
 # Local list of subagent labels hidden in the public dev log
 /scripts/session-stats.private
+
+# Hand recognition test assets generated from macOS system fonts and voices (never commit)
+/scripts/handtest/out/

@@ -2143,6 +2143,59 @@ static void updatePointerOwner(int onDisc)
     pointerBlocked = blocked;
 }
 
+/*-----------------------------------------------------------------------------
+    Guided hand test (debug.hw.handtest 2/3, xrhand.c): while a round runs the
+    controllers only steer the test. Trigger or A/X of either controller = next,
+    B/Y = back. On taking over, everything the game held is released and controls
+    already held must be released before they count; on handing back, controls
+    still held are masked until released (as after a handedness switch), so no
+    press carries over in either direction. The normal mapping is untouched
+    while the test is off.
+-----------------------------------------------------------------------------*/
+static int handTestControllers(void)
+{
+    static int taking, nextDown, backDown;
+    HandInput in[2];
+    int h, next = 0, back = 0;
+
+    if (!xrHandTestTakesControllers())
+    {
+        if (taking)
+        {
+            taking = 0;
+            for (h = 0; h < 2; h++)
+            {
+                readHand(h, &in[h]);
+                heldSinceSwitch[h] = heldControls(&in[h]);
+            }
+            menuButtonDown = in[0].menu || in[1].menu;     // a held menu button does nothing on release
+            menuLongPressDone = 1;
+            LOGI("hand test: controllers back to the game");
+        }
+        return 0;
+    }
+    for (h = 0; h < 2; h++) readHand(h, &in[h]);
+    if (!taking)
+    {
+        taking = 1;
+        releaseAll();
+        if (menuOpen) setMenuOpen(0);
+        nextDown = backDown = 1;            // held now: counts after a release
+        LOGI("hand test: the controllers steer the test (trigger/A/X next, B/Y back)");
+    }
+    for (h = 0; h < 2; h++)
+    {
+        next |= in[h].trigger > (nextDown ? 0.45f : 0.55f) || in[h].primary;
+        back |= in[h].secondary;
+    }
+    if (next && !nextDown) xrHandTestControl(1, 0);
+    if (back && !backDown) xrHandTestControl(0, 1);
+    if ((next && !nextDown) || (back && !backDown)) xrHaptic(XR_HAND_POINTER, 30, 0.4f);
+    nextDown = next;
+    backDown = back;
+    return 1;
+}
+
 static void updateInput(XrTime time, XrDuration period)
 {
     radialRayHitM = 0.0f;               // (set again below while the radial menu is open)
@@ -2159,6 +2212,10 @@ static void updateInput(XrTime time, XrDuration period)
     si.activeActionSets = active;
     if (!XR_SUCCEEDED(pxrSyncActions(session, &si))) return;
     if (xrHandTestMode()) xrHandUpdate(time);   // measures and shows only, never drives the game
+    if (handTestControllers())
+    {   // a guided hand test round has the controllers (xrhand.c): nothing goes to the game
+        return;
+    }
 
     HandInput p, m;
     readHand(pointerHand, &p);

@@ -1,0 +1,65 @@
+# Kadesh XR hand recognition test (H0): the step list.
+# Read by the game from <data>/handtest/steps.txt (push with scripts/handtest/push-assets.sh) and by
+# scripts/handtest/gen-assets.py (cards and voice lines). The game has a built-in copy
+# (builtinSteps in engine/src/SDL/xrhand.c) for when this file is missing: keep the two in step.
+#
+# Fields, separated by "|":
+#   id       unique; names the card (cards/<id>.png) and voice line (audio/<id>.m4a)
+#   round    1 = debug.hw.handtest 2, 2 = debug.hw.handtest 3
+#   hand     L, R or B (both)
+#   kind     hold | count:<event> | drag:<up|down|left|right|forward|back> | micro:<tap|swipe_left|swipe_right|swipe_forward|swipe_back>
+#            events: pinch_i_flag pinch_i_ext pinch_i_strength pinch_i_joint pinch_m_flag pinch_m_strength pinch_m_joint fist
+#   expect   the shape the step should show (fist three_curl index_curl pointing thumbs_up thumb_side
+#            pinch_index pinch_middle palm_up palm_down palm_head) or -
+#   diagram  hand drawing for the card (gen-assets.py)
+#   prompt   card text and voice line (also shown in the game if there is no card); it starts
+#            with the hand ("Left hand: ..."), which the card replaces with a coloured tag
+#
+# id | round | hand | kind | expect | diagram | prompt
+relaxed|1|B|hold|-|relaxed|Both hands: relax them in front of you, no gesture.
+index_pinch_L|1|L|hold|pinch_index|index_pinch|Left hand: index pinch. Thumb tip on the index fingertip, hold it.
+index_pinch_R|1|R|hold|pinch_index|index_pinch|Right hand: index pinch. Thumb tip on the index fingertip, hold it.
+middle_pinch_L|1|L|hold|pinch_middle|middle_pinch|Left hand: middle pinch. Thumb tip on the middle fingertip, hold it.
+middle_pinch_R|1|R|hold|pinch_middle|middle_pinch|Right hand: middle pinch. Thumb tip on the middle fingertip, hold it.
+fist_L|1|L|hold|fist|fist|Left hand: make a fist and hold it.
+fist_R|1|R|hold|fist|fist|Right hand: make a fist and hold it.
+fist_forward_L|1|L|hold|fist|fist_forward|Left hand: make a fist and reach forward, away from your body.
+fist_forward_R|1|R|hold|fist|fist_forward|Right hand: make a fist and reach forward, away from your body.
+palm_up_L|1|L|hold|palm_up|palm_up|Left hand: open hand, palm up.
+palm_up_R|1|R|hold|palm_up|palm_up|Right hand: open hand, palm up.
+palm_down_L|1|L|hold|palm_down|palm_down|Left hand: open hand, palm down.
+palm_down_R|1|R|hold|palm_down|palm_down|Right hand: open hand, palm down.
+palm_head_L|1|L|hold|palm_head|palm_head|Left hand: open hand, palm facing your face. Don't pinch.
+palm_head_R|1|R|hold|palm_head|palm_head|Right hand: open hand, palm facing your face. Don't pinch.
+three_curl_L|1|L|hold|three_curl|three_curl|Left hand: curl the middle, ring and little fingers, keep the index straight.
+three_curl_R|1|R|hold|three_curl|three_curl|Right hand: curl the middle, ring and little fingers, keep the index straight.
+index_curl_L|1|L|hold|index_curl|index_curl|Left hand: curl only the index finger, keep the others straight.
+index_curl_R|1|R|hold|index_curl|index_curl|Right hand: curl only the index finger, keep the others straight.
+pointing_L|1|L|hold|pointing|pointing|Left hand: point forward with the index finger, other fingers curled, thumb on the middle finger.
+pointing_R|1|R|hold|pointing|pointing|Right hand: point forward with the index finger, other fingers curled, thumb on the middle finger.
+thumbs_up_L|1|L|hold|thumbs_up|thumbs_up|Left hand: make a fist with the thumb up.
+thumbs_up_R|1|R|hold|thumbs_up|thumbs_up|Right hand: make a fist with the thumb up.
+thumb_side_L|1|L|hold|thumb_side|thumb_side|Left hand: fingers slightly bent, thumb pressed on the side of the index finger.
+thumb_side_R|1|R|hold|thumb_side|thumb_side|Right hand: fingers slightly bent, thumb pressed on the side of the index finger.
+quick_index_L|2|L|count:pinch_i_flag|-|quick_index|Left hand: quick index pinch and release, 10 times.
+quick_index_R|2|R|count:pinch_i_flag|-|quick_index|Right hand: quick index pinch and release, 10 times.
+quick_middle_L|2|L|count:pinch_m_flag|-|quick_middle|Left hand: quick middle pinch and release, 10 times.
+quick_middle_R|2|R|count:pinch_m_flag|-|quick_middle|Right hand: quick middle pinch and release, 10 times.
+fist_open_L|2|L|count:fist|-|fist_open|Left hand: make a fist and open it, 10 times.
+fist_open_R|2|R|count:fist|-|fist_open|Right hand: make a fist and open it, 10 times.
+drag_up|2|L|drag:up|fist|drag_up|Left hand: make a fist. When recording starts, move it 5 cm up and stop.
+drag_down|2|L|drag:down|fist|drag_down|Left hand: make a fist. When recording starts, move it 5 cm down and stop.
+drag_left|2|L|drag:left|fist|drag_left|Left hand: make a fist. When recording starts, move it 5 cm left and stop.
+drag_right|2|L|drag:right|fist|drag_right|Left hand: make a fist. When recording starts, move it 5 cm right and stop.
+drag_forward|2|L|drag:forward|fist|drag_forward|Left hand: make a fist. When recording starts, push it 5 cm forward and stop.
+drag_back|2|L|drag:back|fist|drag_back|Left hand: make a fist. When recording starts, pull it 5 cm back toward you and stop.
+micro_tap_L|2|L|micro:tap|-|micro_tap|Left hand microgesture: fingers slightly bent, lift the thumb and tap the middle of the index finger, 5 times.
+micro_tap_R|2|R|micro:tap|-|micro_tap|Right hand microgesture: fingers slightly bent, lift the thumb and tap the middle of the index finger, 5 times.
+micro_swipe_left_L|2|L|micro:swipe_left|-|micro_swipe_left|Left hand microgesture: slide the thumb left along the index finger, toward its base, 5 times.
+micro_swipe_left_R|2|R|micro:swipe_left|-|micro_swipe_left|Right hand microgesture: slide the thumb left along the index finger, toward its tip, 5 times.
+micro_swipe_right_L|2|L|micro:swipe_right|-|micro_swipe_right|Left hand microgesture: slide the thumb right along the index finger, toward its tip, 5 times.
+micro_swipe_right_R|2|R|micro:swipe_right|-|micro_swipe_right|Right hand microgesture: slide the thumb right along the index finger, toward its base, 5 times.
+micro_swipe_forward_L|2|L|micro:swipe_forward|-|micro_swipe_forward|Left hand microgesture: push the thumb forward over the index finger, away from you, 5 times.
+micro_swipe_forward_R|2|R|micro:swipe_forward|-|micro_swipe_forward|Right hand microgesture: push the thumb forward over the index finger, away from you, 5 times.
+micro_swipe_back_L|2|L|micro:swipe_back|-|micro_swipe_back|Left hand microgesture: pull the thumb back over the index finger, toward you, 5 times.
+micro_swipe_back_R|2|R|micro:swipe_back|-|micro_swipe_back|Right hand microgesture: pull the thumb back over the index finger, toward you, 5 times.

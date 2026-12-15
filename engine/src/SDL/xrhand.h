@@ -5,16 +5,28 @@
 
 /*-----------------------------------------------------------------------------
     Hand tracking recognition test (step H0 of Docs/hand-gesture-design.md).
-    Switch debug.hw.handtest: 0 off, 1 live readout, 2 guided test. Hand input
+    Switch debug.hw.handtest: 0 off, 1 live readout, 2 guided round 1 (basic
+    shapes), 3 guided round 2 (quick gestures, drags, microgestures). Hand input
     never drives the game here; it is only measured, shown and logged.
+    xrhand.c: switches, step runner, features, statistics, output, display (neutral);
+    xrhand_openxr.c: the OpenXR data source (xrhandsrc.h).
 -----------------------------------------------------------------------------*/
 
-// Game side (render.c, xrmenu.c): no OpenXR types.
+// Game side (render.c, xrmenu.c, xr.c): no OpenXR types.
 int xrHandTestMode(void);                       // debug.hw.handtest (0 when hand tracking is unavailable)
-enum { XRHAND_LINE_TEXT, XRHAND_LINE_TITLE, XRHAND_LINE_PROMPT, XRHAND_LINE_DIM, XRHAND_LINE_WARN };
+enum { XRHAND_LINE_TEXT, XRHAND_LINE_TITLE, XRHAND_LINE_PROMPT, XRHAND_LINE_DIM, XRHAND_LINE_WARN,
+       XRHAND_LINE_BIG };
 int xrHandTestLineCount(void);
 const char *xrHandTestLine(int i, int *kind);   // kind: XRHAND_LINE_*
-void xrHandTestDraw(void);                      // xrmenu.c: the readout on the HUD, in the full pass
+const char *xrHandTestCardPath(void);           // the current step's card image (PNG) or NULL
+enum { XRHAND_BAR_NONE, XRHAND_BAR_PREP, XRHAND_BAR_REC, XRHAND_BAR_RESULT };
+int xrHandTestBar(float *remaining);            // XRHAND_BAR_*: a countdown bar, remaining 1..0
+void xrHandTestDraw(void);                      // xrmenu.c: card and readout on the HUD, in the full pass
+
+// The guided test steers with the controllers (xr.c): while this returns 1 the game gets no
+// controller input and xr.c reports presses here instead.
+int xrHandTestTakesControllers(void);
+void xrHandTestControl(int next, int back);     // a new press: trigger/A/X = next, B/Y = back
 
 // OpenXR side (xr.c), only where openxr.h is included.
 #ifdef XR_CURRENT_API_VERSION

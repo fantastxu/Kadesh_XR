@@ -1,29 +1,34 @@
 /*=============================================================================
     XRHAND.C: hand tracking recognition test (step H0, Docs/hand-gesture-design.md
-    section 10).
+    section 10). Platform-neutral part: switches, derived features, the guided
+    step runner, statistics, CSV and summary output, prompt cards and voice
+    lines, the HUD readout text. The hand data comes from a data source
+    (xrhandsrc.h; on Quest xrhand_openxr.c) as one HtFrame per frame.
 
-    Reads both hands each frame while debug.hw.handtest is on: joints
-    (XR_EXT_hand_tracking), the system aim state with pinch strengths and flags
-    (XR_FB_hand_tracking_aim), and the hand interaction profile's values and
-    microgestures (XR_EXT_hand_interaction, XR_META_hand_tracking_microgestures)
-    through an action set of its own, attached with the controller set. Derived
-    features (finger curls, palm direction, hand position, shapes) are computed
-    with simple thresholds; every raw value is logged as well, so the thresholds
-    can be re-derived offline.
-
-      debug.hw.handtest 0   off: the hand set isn't synced, no trackers, no cost
+      debug.hw.handtest 0   off: no trackers located, no cost
       debug.hw.handtest 1   live readout on the HUD + a compact HWHAND logcat line at 2 Hz
-      debug.hw.handtest 2   guided test: prompted steps (3 s get ready, 10 s hold),
-                            per-frame CSV and per-step summaries in <data>/handtest/
-      debug.hw.handtest_next <any new value>: next step ("prev": back, "restart": first)
+      debug.hw.handtest 2   guided round 1 (basic shapes held)
+      debug.hw.handtest 3   guided round 2 (quick pinches, fist open/close, drags, microgestures)
+      debug.hw.handtest_next next | prev | restart, optionally with a "#n" suffix
+                            (every setprop counts, even with the same value: the
+                            property's serial is watched)
 
-    Nothing here drives the game: the controller actions are bound only to the
-    Touch profile, so with hands the game gets no input.
+    Guided step: the prompt card (image + Chinese voice line, from
+    <data>/handtest/, made by scripts/handtest/gen-assets.py) waits until the
+    maintainer presses the trigger (or A/X) of either controller, then 10 s to
+    put the controller down and form the gesture, then 10 s recording, then the
+    step's result for 3 s and the next card. B/Y goes back (on a card: to the
+    previous step's card; later in a step: to that step's card, to redo it).
+    While a guided round runs, the controllers steer only the test (xr.c).
+
+    The step list is data: <data>/handtest/steps.txt (scripts/handtest/steps.txt),
+    with a built-in copy (English only) as fallback.
 =============================================================================*/
 
 #ifdef HW_ENABLE_XR
 
 #include <android/log.h>
+#include <jni.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
 #include <math.h>
@@ -33,12 +38,10 @@
 #include <string.h>
 #include <time.h>
 
-#define XR_NO_PROTOTYPES
-#include <openxr/openxr.h>
-
 #include <SDL2/SDL.h>
 
 #include "xrhand.h"
+#include "xrhandsrc.h"
 
 #define TAG "HWHAND"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -48,260 +51,51 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-/*-----------------------------------------------------------------------------
-    Entry points and handles
------------------------------------------------------------------------------*/
-#define HAND_FUNCS(X) \
-    X(xrResultToString) X(xrGetSystemProperties) X(xrStringToPath) X(xrPathToString) \
-    X(xrCreateActionSet) X(xrCreateAction) X(xrSuggestInteractionProfileBindings) \
-    X(xrGetActionStateFloat) X(xrGetActionStateBoolean) X(xrGetCurrentInteractionProfile) \
-    X(xrCreateReferenceSpace) X(xrLocateSpace)
-#define HAND_DECLARE(name) static PFN_##name p##name;
-HAND_FUNCS(HAND_DECLARE)
-static PFN_xrCreateHandTrackerEXT pxrCreateHandTrackerEXT;
-static PFN_xrLocateHandJointsEXT pxrLocateHandJointsEXT;
-
-static XrInstance instance;
-static XrSession session;
-static XrSpace localSpace, viewSpace;
-static XrPath handPath[2];
-
-// Extensions enabled at instance creation.
-static int haveHandTracking, haveHandInteraction, haveAim, haveMicro;
-static int systemSupportsHands;
-
-static XrActionSet handSet;
-static XrAction pinchAction, graspAction, aimActivateAction;
-static XrAction pinchReadyAction, graspReadyAction, aimReadyAction;
-enum { MICRO_TAP, MICRO_SWIPE_LEFT, MICRO_SWIPE_RIGHT, MICRO_SWIPE_FORWARD, MICRO_SWIPE_BACK, MICRO_COUNT };
-static const char *microName[MICRO_COUNT] = {"tap", "swipe_left", "swipe_right", "swipe_forward", "swipe_back"};
-static const char *microPath[MICRO_COUNT] = {"tap_thumb_meta", "swipe_left_meta", "swipe_right_meta",
-                                             "swipe_forward_meta", "swipe_backward_meta"};
-static XrAction microAction[MICRO_COUNT];
-static int microBound;              // the microgesture paths were accepted in the suggested bindings
-
-static XrHandTrackerEXT tracker[2];
-static int trackersTried, trackersOk;
-static char profileName[2][128] = {"none", "none"};
-
-static int xrOk(XrResult r, const char *what)
-{
-    if (XR_SUCCEEDED(r)) return 1;
-    char msg[XR_MAX_RESULT_STRING_SIZE] = "";
-    if (pxrResultToString && instance) pxrResultToString(instance, r, msg);
-    LOGE("%s failed: %d %s", what, r, msg);
-    return 0;
-}
-#define XR_OK(call) xrOk((call), #call)
-
-static XrPath path(const char *s)
-{
-    XrPath p = XR_NULL_PATH;
-    XR_OK(pxrStringToPath(instance, s, &p));
-    return p;
-}
+static const char *microName[HT_MICRO_COUNT] = {"tap", "swipe_left", "swipe_right", "swipe_forward", "swipe_back"};
 
 /*-----------------------------------------------------------------------------
-    Instance extensions
+    Vector helpers
 -----------------------------------------------------------------------------*/
-int xrHandPickExtensions(const XrExtensionProperties *props, uint32_t n, const char **names, int count, int max)
+static HtVec3 v3(float x, float y, float z) { HtVec3 v = {x, y, z}; return v; }
+static HtVec3 v3sub(HtVec3 a, HtVec3 b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
+static float v3dot(HtVec3 a, HtVec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static float v3len(HtVec3 a) { return sqrtf(v3dot(a, a)); }
+static HtVec3 v3norm(HtVec3 a)
 {
-    static const char *wanted[] = {
-        XR_EXT_HAND_TRACKING_EXTENSION_NAME,
-        XR_EXT_HAND_INTERACTION_EXTENSION_NAME,
-        XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME,
-        XR_META_HAND_TRACKING_MICROGESTURES_EXTENSION_NAME,
-    };
-    int *flags[] = {&haveHandTracking, &haveHandInteraction, &haveAim, &haveMicro};
-    char line[900];
-    size_t len = 0;
-    uint32_t i;
-    int w;
-
-    // The full list, a few hundred characters per line.
-    LOGI("runtime offers %u OpenXR extensions:", n);
-    line[0] = 0;
-    for (i = 0; i < n; i++)
-    {
-        size_t l = strlen(props[i].extensionName) + 12;     // with " vN"
-        if (len + l + 2 >= sizeof(line))
-        {
-            LOGI("  %s", line);
-            len = 0;
-            line[0] = 0;
-        }
-        len += (size_t)snprintf(line + len, sizeof(line) - len, "%s%s v%u", len ? " " : "",
-                                props[i].extensionName, props[i].extensionVersion);
-        if (len >= sizeof(line)) len = sizeof(line) - 1;
-    }
-    if (len) LOGI("  %s", line);
-
-    for (w = 0; w < (int)(sizeof(wanted) / sizeof(wanted[0])); w++)
-    {
-        for (i = 0; i < n; i++)
-        {
-            if (!strcmp(props[i].extensionName, wanted[w])) break;
-        }
-        if (i < n && count < max)
-        {
-            names[count++] = wanted[w];
-            *flags[w] = 1;
-        }
-        LOGI("hand extension %s: %s", wanted[w], *flags[w] ? "enabled" : "not offered");
-    }
-    return count;
+    float l = v3len(a);
+    return l > 1e-6f ? v3(a.x / l, a.y / l, a.z / l) : v3(0.0f, 0.0f, 0.0f);
 }
-
-/*-----------------------------------------------------------------------------
-    Action set (hand interaction profile)
------------------------------------------------------------------------------*/
-static XrAction makeAction(XrActionType type, const char *name, const char *label)
-{
-    XrActionCreateInfo aci = {XR_TYPE_ACTION_CREATE_INFO};
-    aci.actionType = type;
-    strncpy(aci.actionName, name, XR_MAX_ACTION_NAME_SIZE - 1);
-    strncpy(aci.localizedActionName, label, XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
-    aci.countSubactionPaths = 2;
-    aci.subactionPaths = handPath;
-    XrAction action = XR_NULL_HANDLE;
-    XR_OK(pxrCreateAction(handSet, &aci, &action));
-    return action;
+static HtVec3 rotate(HtQuat q, HtVec3 v)
+{   // v + 2w (u x v) + 2 u x (u x v)
+    HtVec3 u = v3(q.x, q.y, q.z);
+    HtVec3 t = v3(2.0f * (u.y * v.z - u.z * v.y), 2.0f * (u.z * v.x - u.x * v.z), 2.0f * (u.x * v.y - u.y * v.x));
+    return v3(v.x + q.w * t.x + (u.y * t.z - u.z * t.y),
+              v.y + q.w * t.y + (u.z * t.x - u.x * t.z),
+              v.z + q.w * t.z + (u.x * t.y - u.y * t.x));
 }
-
-static int suggestBindings(int withMicro)
+static float angleBetween(HtVec3 a, HtVec3 b)
 {
-    static const char *side[2] = {"left", "right"};
-    XrActionSuggestedBinding b[2 * (6 + MICRO_COUNT)];
-    char p[128];
-    int n = 0, h, m;
-    for (h = 0; h < 2; h++)
-    {
-#define BIND(act, input) \
-        snprintf(p, sizeof(p), "/user/hand/%s/input/%s", side[h], input); \
-        b[n].action = act; b[n].binding = path(p); n++;
-        BIND(pinchAction, "pinch_ext/value")
-        BIND(graspAction, "grasp_ext/value")
-        BIND(aimActivateAction, "aim_activate_ext/value")
-        BIND(pinchReadyAction, "pinch_ext/ready_ext")
-        BIND(graspReadyAction, "grasp_ext/ready_ext")
-        BIND(aimReadyAction, "aim_activate_ext/ready_ext")
-        if (withMicro)
-        {
-            for (m = 0; m < MICRO_COUNT; m++)
-            {
-                char in[64];
-                snprintf(in, sizeof(in), "%s/click", microPath[m]);
-                BIND(microAction[m], in)
-            }
-        }
-#undef BIND
-    }
-    XrInteractionProfileSuggestedBinding ipsb = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-    ipsb.interactionProfile = path("/interaction_profiles/ext/hand_interaction_ext");
-    ipsb.countSuggestedBindings = (uint32_t)n;
-    ipsb.suggestedBindings = b;
-    return XR_OK(pxrSuggestInteractionProfileBindings(instance, &ipsb));
+    float la = v3len(a), lb = v3len(b), c;
+    if (la < 1e-6f || lb < 1e-6f) return 0.0f;
+    c = v3dot(a, b) / (la * lb);
+    if (c > 1.0f) c = 1.0f;
+    if (c < -1.0f) c = -1.0f;
+    return acosf(c);
 }
-
-XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystemId systemId,
-                        XrSession sess, XrSpace local, const XrPath handPaths[2])
+// Point to segment distance.
+static float segmentDistance(HtVec3 p, HtVec3 a, HtVec3 b)
 {
-    int m;
-    instance = inst;
-    session = sess;
-    localSpace = local;
-    handPath[0] = handPaths[0];
-    handPath[1] = handPaths[1];
-
-#define HAND_LOAD(name) \
-    if (!XR_OK(gpa(instance, #name, (PFN_xrVoidFunction *)&p##name))) return XR_NULL_HANDLE;
-    HAND_FUNCS(HAND_LOAD)
-#undef HAND_LOAD
-
-    if (haveHandTracking)
-    {
-        XrSystemHandTrackingPropertiesEXT ht = {XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
-        XrSystemProperties sp = {XR_TYPE_SYSTEM_PROPERTIES};
-        sp.next = &ht;
-        if (XR_OK(pxrGetSystemProperties(instance, systemId, &sp)))
-            systemSupportsHands = ht.supportsHandTracking != XR_FALSE;
-        LOGI("system %s, hand tracking %s", sp.systemName, systemSupportsHands ? "supported" : "not supported");
-        if (systemSupportsHands &&
-            (!XR_OK(gpa(instance, "xrCreateHandTrackerEXT", (PFN_xrVoidFunction *)&pxrCreateHandTrackerEXT)) ||
-             !XR_OK(gpa(instance, "xrLocateHandJointsEXT", (PFN_xrVoidFunction *)&pxrLocateHandJointsEXT))))
-        {
-            systemSupportsHands = 0;
-        }
-    }
-
-    {   // the head, for the hand's position and palm direction relative to it
-        XrReferenceSpaceCreateInfo rs = {XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
-        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
-        rs.poseInReferenceSpace.orientation.w = 1.0f;
-        if (!XR_OK(pxrCreateReferenceSpace(session, &rs, &viewSpace))) viewSpace = XR_NULL_HANDLE;
-    }
-
-    if (!haveHandInteraction) return XR_NULL_HANDLE;
-
-    XrActionSetCreateInfo asci = {XR_TYPE_ACTION_SET_CREATE_INFO};
-    strcpy(asci.actionSetName, "handtest");
-    strcpy(asci.localizedActionSetName, "Hand test");
-    if (!XR_OK(pxrCreateActionSet(instance, &asci, &handSet))) return XR_NULL_HANDLE;
-
-    pinchAction       = makeAction(XR_ACTION_TYPE_FLOAT_INPUT,   "hand_pinch",        "Pinch");
-    graspAction       = makeAction(XR_ACTION_TYPE_FLOAT_INPUT,   "hand_grasp",        "Grasp");
-    aimActivateAction = makeAction(XR_ACTION_TYPE_FLOAT_INPUT,   "hand_aim_activate", "Aim activate");
-    pinchReadyAction  = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, "hand_pinch_ready",  "Pinch ready");
-    graspReadyAction  = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, "hand_grasp_ready",  "Grasp ready");
-    aimReadyAction    = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, "hand_aim_ready",    "Aim activate ready");
-    for (m = 0; m < MICRO_COUNT; m++)
-    {
-        char name[64], label[64];
-        snprintf(name, sizeof(name), "hand_micro_%s", microName[m]);
-        snprintf(label, sizeof(label), "Microgesture %s", microName[m]);
-        microAction[m] = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, name, label);
-    }
-
-    if (haveMicro && suggestBindings(1))
-    {
-        microBound = 1;
-    }
-    else if (!suggestBindings(0))
-    {
-        LOGE("hand interaction bindings refused; hand test without the profile's values");
-        return XR_NULL_HANDLE;
-    }
-    LOGI("hand action set ready: hand_interaction_ext bindings%s", microBound ? " with microgestures" : "");
-    return handSet;
-}
-
-void xrHandProfileChanged(void)
-{
-    int h;
-    for (h = 0; h < 2; h++)
-    {
-        XrInteractionProfileState st = {XR_TYPE_INTERACTION_PROFILE_STATE};
-        char name[XR_MAX_PATH_LENGTH] = "none";
-        uint32_t len = 0;
-        if (!pxrGetCurrentInteractionProfile || !XR_OK(pxrGetCurrentInteractionProfile(session, handPath[h], &st)))
-            continue;
-        if (st.interactionProfile != XR_NULL_PATH)
-            pxrPathToString(instance, st.interactionProfile, sizeof(name), &len, name);
-        {
-            const char *shortName = strncmp(name, "/interaction_profiles/", 22) ? name : name + 22;
-            if (strcmp(profileName[h], shortName))
-            {
-                LOGI("interaction profile %s hand: %s (was %s)", h ? "right" : "left", shortName, profileName[h]);
-                strncpy(profileName[h], shortName, sizeof(profileName[h]) - 1);
-            }
-        }
-    }
+    HtVec3 ab = v3sub(b, a), ap = v3sub(p, a);
+    float t = v3dot(ab, ab) > 1e-9f ? v3dot(ap, ab) / v3dot(ab, ab) : 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return v3len(v3sub(p, v3(a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t)));
 }
 
 /*-----------------------------------------------------------------------------
     Per-hand state and derived features
 -----------------------------------------------------------------------------*/
-// Thresholds (first guesses; the H0 data re-derives them).
+// Thresholds (first guesses; scripts/handtest/analyze.py re-derives them from the data).
 #define CURL_BENT          0.55f    // a finger counts as curled above this
 #define CURL_STRAIGHT      0.30f    // ... as straight below this
 #define FIST_OFF           0.40f    // fist ends when a finger opens below this
@@ -347,7 +141,7 @@ static const char *rawName[RV_COUNT] = {
 enum {
     EV_PINCH_I_FLAG, EV_PINCH_I_EXT, EV_PINCH_I_STRENGTH, EV_PINCH_I_JOINT,
     EV_PINCH_M_FLAG, EV_PINCH_M_STRENGTH, EV_PINCH_M_JOINT, EV_FIST,
-    EV_MICRO, EV_COUNT = EV_MICRO + MICRO_COUNT
+    EV_MICRO, EV_COUNT = EV_MICRO + HT_MICRO_COUNT
 };
 static const char *eventName[EV_COUNT] = {
     "pinch_i_flag", "pinch_i_ext", "pinch_i_strength", "pinch_i_joint",
@@ -357,65 +151,21 @@ static const char *eventName[EV_COUNT] = {
 
 typedef struct
 {
-    int tracked;                        // joints active, palm pose valid
-    int jointsActive;                   // XrHandJointLocationsEXT.isActive
-    unsigned palmFlags;                 // the palm joint's locationFlags
-    XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT];
-    XrHandTrackingAimFlagsFB aimFlags;
-    XrPosef aimPose;
-    int extActive;                      // the hand interaction profile's values are active
-    int ready[3];                       // pinch / grasp / aim activate ready_ext
+    HtHand src;                         // this frame, from the data source
     float raw[RV_COUNT];
     int palmDir;
     unsigned shapes;                    // bit per SH_*
     int edgeState[EV_MICRO];            // hysteresis state per counted edge
     unsigned events[EV_COUNT];          // cumulative counts
-    int microThisFrame;                 // MICRO_* fired this frame, -1 none
     int lastMicro;
     Uint32 lastMicroTicks;
 } Hand;
 static Hand hands[2];
-static XrPosef headPose;
+static HtPose headPose;
 static int headValid;
-static XrVector3f headRight, headFwd;   // horizontal head frame (yaw only), LOCAL space
+static HtVec3 headRight, headFwd;       // horizontal head frame (yaw only)
 
-static XrVector3f v3(float x, float y, float z) { XrVector3f v = {x, y, z}; return v; }
-static XrVector3f v3sub(XrVector3f a, XrVector3f b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
-static float v3dot(XrVector3f a, XrVector3f b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-static float v3len(XrVector3f a) { return sqrtf(v3dot(a, a)); }
-static XrVector3f v3norm(XrVector3f a)
-{
-    float l = v3len(a);
-    return l > 1e-6f ? v3(a.x / l, a.y / l, a.z / l) : v3(0.0f, 0.0f, 0.0f);
-}
-static XrVector3f rotate(XrQuaternionf q, XrVector3f v)
-{   // v + 2w (u x v) + 2 u x (u x v)
-    XrVector3f u = v3(q.x, q.y, q.z);
-    XrVector3f t = v3(2.0f * (u.y * v.z - u.z * v.y), 2.0f * (u.z * v.x - u.x * v.z), 2.0f * (u.x * v.y - u.y * v.x));
-    return v3(v.x + q.w * t.x + (u.y * t.z - u.z * t.y),
-              v.y + q.w * t.y + (u.z * t.x - u.x * t.z),
-              v.z + q.w * t.z + (u.x * t.y - u.y * t.x));
-}
-static float angleBetween(XrVector3f a, XrVector3f b)
-{
-    float la = v3len(a), lb = v3len(b), c;
-    if (la < 1e-6f || lb < 1e-6f) return 0.0f;
-    c = v3dot(a, b) / (la * lb);
-    if (c > 1.0f) c = 1.0f;
-    if (c < -1.0f) c = -1.0f;
-    return acosf(c);
-}
-static XrVector3f jointPos(const Hand *h, int j) { return h->joints[j].pose.position; }
-
-// Point to segment distance.
-static float segmentDistance(XrVector3f p, XrVector3f a, XrVector3f b)
-{
-    XrVector3f ab = v3sub(b, a), ap = v3sub(p, a);
-    float t = v3dot(ab, ab) > 1e-9f ? v3dot(ap, ab) / v3dot(ab, ab) : 0.0f;
-    if (t < 0.0f) t = 0.0f;
-    if (t > 1.0f) t = 1.0f;
-    return v3len(v3sub(p, v3(a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t)));
-}
+static HtVec3 jointPos(const Hand *h, int j) { return h->src.joint[j].p; }
 
 // Curl 0 (straight) .. 1 (fully curled): sum of the bends between consecutive bones, over the
 // bend of a fully curled finger (~250 degrees for a finger, ~140 for the thumb).
@@ -425,8 +175,8 @@ static float fingerCurl(const Hand *h, int firstJoint, int bones, float fullDegr
     int i;
     for (i = 0; i + 1 < bones; i++)
     {
-        XrVector3f a = v3sub(jointPos(h, firstJoint + i + 1), jointPos(h, firstJoint + i));
-        XrVector3f b = v3sub(jointPos(h, firstJoint + i + 2), jointPos(h, firstJoint + i + 1));
+        HtVec3 a = v3sub(jointPos(h, firstJoint + i + 1), jointPos(h, firstJoint + i));
+        HtVec3 b = v3sub(jointPos(h, firstJoint + i + 2), jointPos(h, firstJoint + i + 1));
         sum += angleBetween(a, b);
     }
     c = sum / (fullDegrees * (float)M_PI / 180.0f);
@@ -450,30 +200,28 @@ static void edge(Hand *h, int ev, int on, int off)
 static void computeFeatures(Hand *h)
 {
     float *r = h->raw;
-    XrVector3f palm, n, toHead, rel, thumbTip, thumbDir;
+    HtVec3 palm, n, toHead, rel, thumbTip, thumbDir;
     unsigned s = 0;
     int fist, threeCurl;
 
-    r[RV_CURL_T] = fingerCurl(h, XR_HAND_JOINT_THUMB_METACARPAL_EXT, 3, 140.0f);
-    r[RV_CURL_I] = fingerCurl(h, XR_HAND_JOINT_INDEX_METACARPAL_EXT, 4, 250.0f);
-    r[RV_CURL_M] = fingerCurl(h, XR_HAND_JOINT_MIDDLE_METACARPAL_EXT, 4, 250.0f);
-    r[RV_CURL_R] = fingerCurl(h, XR_HAND_JOINT_RING_METACARPAL_EXT, 4, 250.0f);
-    r[RV_CURL_L] = fingerCurl(h, XR_HAND_JOINT_LITTLE_METACARPAL_EXT, 4, 250.0f);
+    r[RV_CURL_T] = fingerCurl(h, HT_J_THUMB_METACARPAL, 3, 140.0f);
+    r[RV_CURL_I] = fingerCurl(h, HT_J_INDEX_METACARPAL, 4, 250.0f);
+    r[RV_CURL_M] = fingerCurl(h, HT_J_MIDDLE_METACARPAL, 4, 250.0f);
+    r[RV_CURL_R] = fingerCurl(h, HT_J_RING_METACARPAL, 4, 250.0f);
+    r[RV_CURL_L] = fingerCurl(h, HT_J_LITTLE_METACARPAL, 4, 250.0f);
 
-    thumbTip = jointPos(h, XR_HAND_JOINT_THUMB_TIP_EXT);
-    r[RV_TIP_TI] = v3len(v3sub(thumbTip, jointPos(h, XR_HAND_JOINT_INDEX_TIP_EXT)));
-    r[RV_TIP_TM] = v3len(v3sub(thumbTip, jointPos(h, XR_HAND_JOINT_MIDDLE_TIP_EXT)));
+    thumbTip = jointPos(h, HT_J_THUMB_TIP);
+    r[RV_TIP_TI] = v3len(v3sub(thumbTip, jointPos(h, HT_J_INDEX_TIP)));
+    r[RV_TIP_TM] = v3len(v3sub(thumbTip, jointPos(h, HT_J_MIDDLE_TIP)));
     // the index's middle phalanx: intermediate joint to distal joint
-    r[RV_THUMB_SIDE] = segmentDistance(thumbTip, jointPos(h, XR_HAND_JOINT_INDEX_INTERMEDIATE_EXT),
-                                       jointPos(h, XR_HAND_JOINT_INDEX_DISTAL_EXT));
-    r[RV_THUMB_TUCK] = segmentDistance(thumbTip, jointPos(h, XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT),
-                                       jointPos(h, XR_HAND_JOINT_MIDDLE_DISTAL_EXT));
+    r[RV_THUMB_SIDE] = segmentDistance(thumbTip, jointPos(h, HT_J_INDEX_INTERMEDIATE), jointPos(h, HT_J_INDEX_DISTAL));
+    r[RV_THUMB_TUCK] = segmentDistance(thumbTip, jointPos(h, HT_J_MIDDLE_PROXIMAL), jointPos(h, HT_J_MIDDLE_DISTAL));
 
     // Palm: the joint's +Y points out of the back of the hand, so the palm faces -Y.
-    palm = jointPos(h, XR_HAND_JOINT_PALM_EXT);
-    n = rotate(h->joints[XR_HAND_JOINT_PALM_EXT].pose.orientation, v3(0.0f, -1.0f, 0.0f));
-    toHead = headValid ? v3norm(v3sub(headPose.position, palm)) : v3(0.0f, 0.0f, 0.0f);
-    rel = headValid ? v3sub(palm, headPose.position) : v3(0.0f, 0.0f, 0.0f);
+    palm = jointPos(h, HT_J_PALM);
+    n = rotate(h->src.joint[HT_J_PALM].q, v3(0.0f, -1.0f, 0.0f));
+    toHead = headValid ? v3norm(v3sub(headPose.p, palm)) : v3(0.0f, 0.0f, 0.0f);
+    rel = headValid ? v3sub(palm, headPose.p) : v3(0.0f, 0.0f, 0.0f);
     r[RV_PALM_NX] = v3dot(n, headRight);
     r[RV_PALM_NY] = n.y;
     r[RV_PALM_NZ] = v3dot(n, headFwd);
@@ -491,7 +239,7 @@ static void computeFeatures(Hand *h)
     fist = r[RV_CURL_I] > CURL_BENT && r[RV_CURL_M] > CURL_BENT && r[RV_CURL_R] > CURL_BENT && r[RV_CURL_L] > CURL_BENT;
     threeCurl = r[RV_CURL_M] > CURL_BENT && r[RV_CURL_R] > CURL_BENT && r[RV_CURL_L] > CURL_BENT &&
                 r[RV_CURL_I] < CURL_STRAIGHT;
-    thumbDir = v3norm(v3sub(thumbTip, jointPos(h, XR_HAND_JOINT_THUMB_PROXIMAL_EXT)));
+    thumbDir = v3norm(v3sub(thumbTip, jointPos(h, HT_J_THUMB_PROXIMAL)));
     if (fist) s |= 1u << SH_FIST;
     if (threeCurl) s |= 1u << SH_THREE_CURL;
     if (r[RV_CURL_I] > 0.45f && r[RV_CURL_M] < CURL_STRAIGHT && r[RV_CURL_R] < CURL_STRAIGHT && r[RV_CURL_L] < CURL_STRAIGHT)
@@ -499,230 +247,347 @@ static void computeFeatures(Hand *h)
     if (threeCurl && r[RV_THUMB_TUCK] < THUMB_TUCK_M) s |= 1u << SH_POINTING;
     if (fist && r[RV_CURL_T] < THUMB_STRAIGHT && thumbDir.y > THUMB_UP_DOT) s |= 1u << SH_THUMBS_UP;
     if (r[RV_THUMB_SIDE] < THUMB_SIDE_M && r[RV_TIP_TI] > PINCH_JOINT_OFF_M) s |= 1u << SH_THUMB_SIDE;
-    if (h->aimFlags & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB) s |= 1u << SH_PINCH_INDEX;
-    if (h->aimFlags & XR_HAND_TRACKING_AIM_MIDDLE_PINCHING_BIT_FB) s |= 1u << SH_PINCH_MIDDLE;
+    if (h->src.sys & HT_SYS_INDEX_PINCH) s |= 1u << SH_PINCH_INDEX;
+    if (h->src.sys & HT_SYS_MIDDLE_PINCH) s |= 1u << SH_PINCH_MIDDLE;
     if (h->palmDir == PALM_UP) s |= 1u << SH_PALM_UP;
     if (h->palmDir == PALM_DOWN) s |= 1u << SH_PALM_DOWN;
     if (h->palmDir == PALM_HEAD) s |= 1u << SH_PALM_HEAD;
     h->shapes = s;
 
-    edge(h, EV_PINCH_I_FLAG, (h->aimFlags & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB) != 0,
-         !(h->aimFlags & XR_HAND_TRACKING_AIM_INDEX_PINCHING_BIT_FB));
+    edge(h, EV_PINCH_I_FLAG, (h->src.sys & HT_SYS_INDEX_PINCH) != 0, !(h->src.sys & HT_SYS_INDEX_PINCH));
     edge(h, EV_PINCH_I_EXT, r[RV_EXT_PINCH] > PINCH_STRENGTH_ON, r[RV_EXT_PINCH] < PINCH_STRENGTH_OFF);
     edge(h, EV_PINCH_I_STRENGTH, r[RV_PINCH_I] > PINCH_STRENGTH_ON, r[RV_PINCH_I] < PINCH_STRENGTH_OFF);
     edge(h, EV_PINCH_I_JOINT, r[RV_TIP_TI] < PINCH_JOINT_ON_M, r[RV_TIP_TI] > PINCH_JOINT_OFF_M);
-    edge(h, EV_PINCH_M_FLAG, (h->aimFlags & XR_HAND_TRACKING_AIM_MIDDLE_PINCHING_BIT_FB) != 0,
-         !(h->aimFlags & XR_HAND_TRACKING_AIM_MIDDLE_PINCHING_BIT_FB));
+    edge(h, EV_PINCH_M_FLAG, (h->src.sys & HT_SYS_MIDDLE_PINCH) != 0, !(h->src.sys & HT_SYS_MIDDLE_PINCH));
     edge(h, EV_PINCH_M_STRENGTH, r[RV_PINCH_M] > PINCH_STRENGTH_ON, r[RV_PINCH_M] < PINCH_STRENGTH_OFF);
     edge(h, EV_PINCH_M_JOINT, r[RV_TIP_TM] < PINCH_JOINT_ON_M, r[RV_TIP_TM] > PINCH_JOINT_OFF_M);
     edge(h, EV_FIST, fist, r[RV_CURL_I] < FIST_OFF || r[RV_CURL_M] < FIST_OFF || r[RV_CURL_R] < FIST_OFF ||
                            r[RV_CURL_L] < FIST_OFF);
 }
 
-static float actionFloat(XrAction a, int hand, int *active)
+/*-----------------------------------------------------------------------------
+    Steps (data: <data>/handtest/steps.txt, else the built-in copy below)
+-----------------------------------------------------------------------------*/
+enum { HAND_L, HAND_R, HAND_BOTH };
+enum { K_HOLD, K_COUNT, K_DRAG, K_MICRO };
+enum { DRAG_UP, DRAG_DOWN, DRAG_LEFT, DRAG_RIGHT, DRAG_FORWARD, DRAG_BACK, DRAG_COUNT };
+static const char *dragName[DRAG_COUNT] = {"up", "down", "left", "right", "forward", "back"};
+
+typedef struct
 {
-    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
-    XrActionStateFloat st = {XR_TYPE_ACTION_STATE_FLOAT};
-    gi.action = a;
-    gi.subactionPath = handPath[hand];
-    if (!XR_SUCCEEDED(pxrGetActionStateFloat(session, &gi, &st)) || !st.isActive) return 0.0f;
-    if (active) *active = 1;
-    return st.currentState;
+    char id[40];
+    int round;
+    int hand;               // HAND_*
+    int kind;               // K_*
+    int arg;                // K_COUNT: EV_*; K_DRAG: DRAG_*; K_MICRO: HT_MICRO_*
+    int expect;             // SH_* the step should show, -1 none
+    char prompt[200];       // English
+} Step;
+
+#define MAX_STEPS 96
+static Step allSteps[MAX_STEPS];
+static int allStepCount;
+static char stepsSource[64] = "built-in";
+
+// The built-in copy: scripts/handtest/steps.txt without the Chinese column. Same format.
+static const char *builtinSteps[] = {
+    "relaxed|1|B|hold|-|relaxed|BOTH hands relaxed and loose in front of you, no gesture|",
+    "index_pinch_L|1|L|hold|pinch_index|index_pinch|LEFT hand: INDEX PINCH, thumb on the index tip, hold it|",
+    "index_pinch_R|1|R|hold|pinch_index|index_pinch|RIGHT hand: INDEX PINCH, thumb on the index tip, hold it|",
+    "middle_pinch_L|1|L|hold|pinch_middle|middle_pinch|LEFT hand: MIDDLE PINCH, thumb on the middle fingertip, hold it|",
+    "middle_pinch_R|1|R|hold|pinch_middle|middle_pinch|RIGHT hand: MIDDLE PINCH, thumb on the middle fingertip, hold it|",
+    "fist_L|1|L|hold|fist|fist|LEFT hand: FIST, hold it|",
+    "fist_R|1|R|hold|fist|fist|RIGHT hand: FIST, hold it|",
+    "fist_forward_L|1|L|hold|fist|fist_forward|LEFT hand: FIST with the wrist forward, hand away from the body|",
+    "fist_forward_R|1|R|hold|fist|fist_forward|RIGHT hand: FIST with the wrist forward, hand away from the body|",
+    "palm_up_L|1|L|hold|palm_up|palm_up|LEFT hand: open hand, PALM UP|",
+    "palm_up_R|1|R|hold|palm_up|palm_up|RIGHT hand: open hand, PALM UP|",
+    "palm_down_L|1|L|hold|palm_down|palm_down|LEFT hand: open hand, PALM DOWN|",
+    "palm_down_R|1|R|hold|palm_down|palm_down|RIGHT hand: open hand, PALM DOWN|",
+    "palm_head_L|1|L|hold|palm_head|palm_head|LEFT hand: open hand, PALM FACING YOUR FACE, do not pinch|",
+    "palm_head_R|1|R|hold|palm_head|palm_head|RIGHT hand: open hand, PALM FACING YOUR FACE, do not pinch|",
+    "three_curl_L|1|L|hold|three_curl|three_curl|LEFT hand: curl MIDDLE, RING, LITTLE fingers, index straight|",
+    "three_curl_R|1|R|hold|three_curl|three_curl|RIGHT hand: curl MIDDLE, RING, LITTLE fingers, index straight|",
+    "index_curl_L|1|L|hold|index_curl|index_curl|LEFT hand: curl only the INDEX finger, others straight|",
+    "index_curl_R|1|R|hold|index_curl|index_curl|RIGHT hand: curl only the INDEX finger, others straight|",
+    "pointing_L|1|L|hold|pointing|pointing|LEFT hand: POINTING with the index finger, thumb tucked|",
+    "pointing_R|1|R|hold|pointing|pointing|RIGHT hand: POINTING with the index finger, thumb tucked|",
+    "thumbs_up_L|1|L|hold|thumbs_up|thumbs_up|LEFT hand: THUMBS UP|",
+    "thumbs_up_R|1|R|hold|thumbs_up|thumbs_up|RIGHT hand: THUMBS UP|",
+    "thumb_side_L|1|L|hold|thumb_side|thumb_side|LEFT hand: THUMB pressed on the SIDE of the index finger|",
+    "thumb_side_R|1|R|hold|thumb_side|thumb_side|RIGHT hand: THUMB pressed on the SIDE of the index finger|",
+    "quick_index_L|2|L|count:pinch_i_flag|-|quick_index|LEFT hand: 10 QUICK INDEX PINCHES|",
+    "quick_index_R|2|R|count:pinch_i_flag|-|quick_index|RIGHT hand: 10 QUICK INDEX PINCHES|",
+    "quick_middle_L|2|L|count:pinch_m_flag|-|quick_middle|LEFT hand: 10 QUICK MIDDLE PINCHES|",
+    "quick_middle_R|2|R|count:pinch_m_flag|-|quick_middle|RIGHT hand: 10 QUICK MIDDLE PINCHES|",
+    "fist_open_L|2|L|count:fist|-|fist_open|LEFT hand: make a FIST and OPEN it, 10 times|",
+    "fist_open_R|2|R|count:fist|-|fist_open|RIGHT hand: make a FIST and OPEN it, 10 times|",
+    "drag_up|2|L|drag:up|fist|drag_up|LEFT hand: FIST; when recording starts drag it 5 cm UP and keep it there|",
+    "drag_down|2|L|drag:down|fist|drag_down|LEFT hand: FIST; when recording starts drag it 5 cm DOWN and keep it there|",
+    "drag_left|2|L|drag:left|fist|drag_left|LEFT hand: FIST; when recording starts drag it 5 cm LEFT and keep it there|",
+    "drag_right|2|L|drag:right|fist|drag_right|LEFT hand: FIST; when recording starts drag it 5 cm RIGHT and keep it there|",
+    "drag_forward|2|L|drag:forward|fist|drag_forward|LEFT hand: FIST; when recording starts drag it 5 cm FORWARD and keep it there|",
+    "drag_back|2|L|drag:back|fist|drag_back|LEFT hand: FIST; when recording starts drag it 5 cm BACK toward you and keep it there|",
+    "micro_tap_L|2|L|micro:tap|-|micro_tap|LEFT hand microgesture: thumb TAP on the middle segment of the index finger, 5 times|",
+    "micro_tap_R|2|R|micro:tap|-|micro_tap|RIGHT hand microgesture: thumb TAP on the middle segment of the index finger, 5 times|",
+    "micro_swipe_left_L|2|L|micro:swipe_left|-|micro_swipe_left|LEFT hand microgesture: thumb slides LEFT along the index finger, 5 times|",
+    "micro_swipe_left_R|2|R|micro:swipe_left|-|micro_swipe_left|RIGHT hand microgesture: thumb slides LEFT along the index finger, 5 times|",
+    "micro_swipe_right_L|2|L|micro:swipe_right|-|micro_swipe_right|LEFT hand microgesture: thumb slides RIGHT along the index finger, 5 times|",
+    "micro_swipe_right_R|2|R|micro:swipe_right|-|micro_swipe_right|RIGHT hand microgesture: thumb slides RIGHT along the index finger, 5 times|",
+    "micro_swipe_forward_L|2|L|micro:swipe_forward|-|micro_swipe_forward|LEFT hand microgesture: thumb slides FORWARD over the index finger, away from you, 5 times|",
+    "micro_swipe_forward_R|2|R|micro:swipe_forward|-|micro_swipe_forward|RIGHT hand microgesture: thumb slides FORWARD over the index finger, away from you, 5 times|",
+    "micro_swipe_back_L|2|L|micro:swipe_back|-|micro_swipe_back|LEFT hand microgesture: thumb slides BACK over the index finger, toward you, 5 times|",
+    "micro_swipe_back_R|2|R|micro:swipe_back|-|micro_swipe_back|RIGHT hand microgesture: thumb slides BACK over the index finger, toward you, 5 times|",
+};
+
+static int nameIndex(const char *name, const char *const *names, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+    {
+        if (!strcmp(name, names[i])) return i;
+    }
+    return -1;
 }
 
-// Returns 1 if held; *pressed = a press since the last sync.
-static int actionBool(XrAction a, int hand, int *pressed)
+static char *trim(char *s)
 {
-    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
-    XrActionStateBoolean st = {XR_TYPE_ACTION_STATE_BOOLEAN};
-    gi.action = a;
-    gi.subactionPath = handPath[hand];
-    if (pressed) *pressed = 0;
-    if (!XR_SUCCEEDED(pxrGetActionStateBoolean(session, &gi, &st)) || !st.isActive) return 0;
-    if (pressed) *pressed = st.changedSinceLastSync && st.currentState;
-    return st.currentState != XR_FALSE;
+    char *e;
+    while (*s == ' ' || *s == '\t') s++;
+    e = s + strlen(s);
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = 0;
+    return s;
 }
 
-static void readHand(int i, XrTime time)
+// One line: id | round | hand (L/R/B) | kind | expect | diagram | English | Chinese.
+// kind: hold, count:<event>, drag:<direction>, micro:<microgesture>. Returns 1 if valid.
+static int parseStep(const char *text, Step *st, int lineNo)
 {
-    Hand *h = &hands[i];
-    XrHandTrackingAimStateFB aim = {XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
-    XrHandJointLocationsEXT loc = {XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
-    XrHandJointsLocateInfoEXT li = {XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT};
-    int m;
+    char buf[1024], *f[8], *p, *colon;
+    int n = 0;
+    strncpy(buf, text, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = 0;
+    p = trim(buf);
+    if (!*p || *p == '#') return 0;
+    while (n < 8)
+    {
+        char *bar = strchr(p, '|');
+        if (bar) *bar = 0;
+        f[n++] = trim(p);
+        if (!bar) break;
+        p = bar + 1;
+    }
+    if (n < 7)
+    {
+        LOGE("steps line %d: %d fields, need at least 7: %s", lineNo, n, text);
+        return 0;
+    }
+    memset(st, 0, sizeof(*st));
+    strncpy(st->id, f[0], sizeof(st->id) - 1);
+    st->round = atoi(f[1]);
+    st->hand = f[2][0] == 'L' ? HAND_L : f[2][0] == 'R' ? HAND_R : HAND_BOTH;
+    colon = strchr(f[3], ':');
+    if (colon) *colon++ = 0;
+    st->kind = !strcmp(f[3], "hold") ? K_HOLD : !strcmp(f[3], "count") ? K_COUNT :
+               !strcmp(f[3], "drag") ? K_DRAG : !strcmp(f[3], "micro") ? K_MICRO : -1;
+    st->arg = 0;
+    if (st->kind == K_COUNT) st->arg = colon ? nameIndex(colon, eventName, EV_COUNT) : -1;
+    else if (st->kind == K_DRAG) st->arg = colon ? nameIndex(colon, dragName, DRAG_COUNT) : -1;
+    else if (st->kind == K_MICRO) st->arg = colon ? nameIndex(colon, microName, HT_MICRO_COUNT) : -1;
+    st->expect = strcmp(f[4], "-") ? nameIndex(f[4], shapeName, SH_COUNT) : -1;
+    strncpy(st->prompt, f[6], sizeof(st->prompt) - 1);
+    if (!st->id[0] || st->round <= 0 || st->kind < 0 || st->arg < 0 || (strcmp(f[4], "-") && st->expect < 0))
+    {
+        LOGE("steps line %d: invalid (id, round, kind or expected shape): %s", lineNo, text);
+        return 0;
+    }
+    return 1;
+}
 
-    h->tracked = 0;
-    h->aimFlags = 0;
-    h->microThisFrame = -1;
-    if (trackersOk)
+static const char *dataDir(void)
+{
+    const char *d = getenv("HW_Data");
+    return d ? d : ".";
+}
+
+static void loadSteps(void)
+{
+    char file[512], line[1024];
+    FILE *fp;
+    int lineNo = 0;
+    allStepCount = 0;
+    snprintf(file, sizeof(file), "%s/handtest/steps.txt", dataDir());
+    fp = fopen(file, "r");
+    if (fp)
     {
-        li.baseSpace = localSpace;
-        li.time = time;
-        loc.jointCount = XR_HAND_JOINT_COUNT_EXT;
-        loc.jointLocations = h->joints;
-        if (haveAim) loc.next = &aim;
-        h->jointsActive = 0;
-        h->palmFlags = 0;
-        if (XR_SUCCEEDED(pxrLocateHandJointsEXT(tracker[i], &li, &loc)) && loc.isActive)
+        while (fgets(line, sizeof(line), fp) && allStepCount < MAX_STEPS)
         {
-            XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-            h->jointsActive = 1;
-            h->palmFlags = (unsigned)h->joints[XR_HAND_JOINT_PALM_EXT].locationFlags;
-            h->tracked = (h->joints[XR_HAND_JOINT_PALM_EXT].locationFlags & need) == need;
+            if (parseStep(line, &allSteps[allStepCount], ++lineNo)) allStepCount++;
         }
-        if (haveAim)
-        {
-            h->aimFlags = aim.status;
-            h->aimPose = aim.aimPose;
-            h->raw[RV_PINCH_I] = aim.pinchStrengthIndex;
-            h->raw[RV_PINCH_M] = aim.pinchStrengthMiddle;
-            h->raw[RV_PINCH_R] = aim.pinchStrengthRing;
-            h->raw[RV_PINCH_L] = aim.pinchStrengthLittle;
-        }
+        fclose(fp);
+        snprintf(stepsSource, sizeof(stepsSource), "handtest/steps.txt");
     }
-    h->extActive = 0;
-    if (handSet)
+    if (!allStepCount)
     {
-        h->raw[RV_EXT_PINCH] = actionFloat(pinchAction, i, &h->extActive);
-        h->raw[RV_EXT_GRASP] = actionFloat(graspAction, i, &h->extActive);
-        h->raw[RV_EXT_AIM] = actionFloat(aimActivateAction, i, &h->extActive);
-        h->ready[0] = actionBool(pinchReadyAction, i, NULL);
-        h->ready[1] = actionBool(graspReadyAction, i, NULL);
-        h->ready[2] = actionBool(aimReadyAction, i, NULL);
-        for (m = 0; microBound && m < MICRO_COUNT; m++)
+        int i;
+        if (fp) LOGE("%s has no valid steps, using the built-in list", file);
+        for (i = 0; i < (int)(sizeof(builtinSteps) / sizeof(builtinSteps[0])) && allStepCount < MAX_STEPS; i++)
         {
-            int pressed;
-            actionBool(microAction[m], i, &pressed);
-            if (pressed)
-            {
-                h->events[EV_MICRO + m]++;
-                h->microThisFrame = m;
-                h->lastMicro = m;
-                h->lastMicroTicks = SDL_GetTicks();
-                LOGI("microgesture %s hand: %s", i ? "right" : "left", microName[m]);
-            }
+            if (parseStep(builtinSteps[i], &allSteps[allStepCount], i + 1)) allStepCount++;
         }
+        snprintf(stepsSource, sizeof(stepsSource), "built-in");
     }
-    if (h->tracked) computeFeatures(h);
+    LOGI("steps: %d from %s", allStepCount, stepsSource);
+}
+
+/*-----------------------------------------------------------------------------
+    Voice lines: <data>/handtest/audio/<name>.m4a, played by the activity's
+    MediaPlayer (HomeworldActivity.playHandtestAudio), beside the game's audio.
+-----------------------------------------------------------------------------*/
+static void playVoice(const char *name)
+{
+    char file[512];
+    struct stat sb;
+    JNIEnv *env;
+    jobject activity;
+    jclass cls;
+    jmethodID mid;
+    jstring js;
+
+    snprintf(file, sizeof(file), "%s/handtest/audio/%s.m4a", dataDir(), name);
+    if (stat(file, &sb) != 0)
+    {
+        LOGI("voice %s: no file (scripts/handtest/push-assets.sh)", name);
+        return;
+    }
+    env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    activity = (jobject)SDL_AndroidGetActivity();
+    if (!env || !activity) return;
+    cls = (*env)->GetObjectClass(env, activity);
+    mid = cls ? (*env)->GetStaticMethodID(env, cls, "playHandtestAudio", "(Ljava/lang/String;)V") : NULL;
+    if (mid)
+    {
+        js = (*env)->NewStringUTF(env, file);
+        (*env)->CallStaticVoidMethod(env, cls, mid, js);
+        (*env)->DeleteLocalRef(env, js);
+        LOGI("voice %s", name);
+    }
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        LOGE("voice %s: playback failed", name);
+    }
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
 }
 
 /*-----------------------------------------------------------------------------
     Switches
 -----------------------------------------------------------------------------*/
 static int mode;                        // debug.hw.handtest
-static char nextValue[PROP_VALUE_MAX];  // last debug.hw.handtest_next seen
-static int nextPending;                 // 1 next, -1 previous, 2 restart
+static unsigned nextSerial;             // debug.hw.handtest_next: last serial seen
+static char nextValue[PROP_VALUE_MAX];  // ... and value (where there's no serial)
+static int nextSeen;
+
+enum { ACT_NONE, ACT_NEXT, ACT_BACK, ACT_RESTART };
+static int pendingAction, pendingFromController;
 
 static void startRun(void);
 static void endRun(const char *why);
 
 int xrHandTestMode(void) { return mode; }
 
+typedef struct { char value[PROP_VALUE_MAX]; unsigned serial; } PropRead;
+static void propCallback(void *cookie, const char *name, const char *value, uint32_t serial)
+{
+    PropRead *r = (PropRead *)cookie;
+    (void)name;
+    strncpy(r->value, value, sizeof(r->value) - 1);
+    r->serial = serial;
+}
+
+// Returns 1 if the property exists. The serial changes with every setprop, even to the same value.
+static int readProp(const char *name, PropRead *r)
+{
+    const prop_info *pi = __system_property_find(name);
+    memset(r, 0, sizeof(*r));
+    if (!pi) return 0;
+    __system_property_read_callback(pi, propCallback, r);
+    return 1;
+}
+
+static void steer(int action, int fromController)
+{
+    pendingAction = action;
+    pendingFromController = fromController;
+}
+
 int xrHandFrameStart(void)
 {
     static unsigned frames;
     if (frames++ % 36 == 0)
     {   // re-read twice a second
-        char value[PROP_VALUE_MAX] = "";
-        int m = __system_property_get("debug.hw.handtest", value) > 0 ? atoi(value) : 0;
-        if (m < 0 || m > 2) m = 0;
-        value[0] = 0;
-        __system_property_get("debug.hw.handtest_next", value);
-        if (strcmp(value, nextValue))
+        PropRead r;
+        int m = readProp("debug.hw.handtest", &r) ? atoi(r.value) : 0;
+        if (m < 0 || m > 3) m = 0;
+        if (readProp("debug.hw.handtest_next", &r))
         {
-            if (mode == 2 && m == 2)
-                nextPending = !strcmp(value, "prev") ? -1 : !strcmp(value, "restart") ? 2 : 1;
-            strcpy(nextValue, value);
+            if (nextSeen && (r.serial != nextSerial || strcmp(r.value, nextValue)) && mode >= 2 && m == mode)
+            {
+                char *hash = strchr(r.value, '#');      // "prev#3": the suffix only makes it new
+                char v[PROP_VALUE_MAX];
+                strcpy(v, r.value);
+                if (hash) v[hash - r.value] = 0;
+                LOGI("debug.hw.handtest_next = %s", r.value);
+                steer(!strcmp(v, "prev") || !strcmp(v, "back") ? ACT_BACK :
+                      !strcmp(v, "restart") ? ACT_RESTART : ACT_NEXT, 0);
+            }
+            nextSeen = 1;
+            nextSerial = r.serial;
+            strcpy(nextValue, r.value);
         }
         if (m != mode)
         {
-            if (m && !systemSupportsHands)
+            if (m && !htSourceAvailable())
             {
                 LOGE("debug.hw.handtest %d: no hand tracking (extension or system support missing)", m);
                 m = 0;
             }
-            if (m && !trackersTried)
+            if (m && !htSourceStart())
             {
-                int i;
-                trackersTried = 1;
-                trackersOk = 1;
-                for (i = 0; i < 2; i++)
-                {
-                    XrHandTrackerCreateInfoEXT ci = {XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
-                    ci.hand = i ? XR_HAND_RIGHT_EXT : XR_HAND_LEFT_EXT;
-                    ci.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
-                    if (!XR_OK(pxrCreateHandTrackerEXT(session, &ci, &tracker[i]))) trackersOk = 0;
-                }
-                LOGI("hand trackers %s", trackersOk ? "created" : "FAILED");
+                LOGE("debug.hw.handtest %d: hand trackers failed", m);
+                m = 0;
             }
-            if (mode == 2) endRun("switched off");
+            if (mode >= 2) endRun("switched off");
             LOGI("hand test mode %d -> %d", mode, m);
             mode = m;
-            if (mode == 2) startRun();
+            if (mode >= 2) startRun();
         }
     }
     return mode != 0;
 }
 
 /*-----------------------------------------------------------------------------
-    Guided test (mode 2)
+    Guided rounds (modes 2 and 3)
 -----------------------------------------------------------------------------*/
-#define READY_MS 3000
-#define HOLD_MS  10000
+#define PREP_MS   10000
+#define REC_MS    10000
+#define RESULT_MS 3000
 
-enum { HAND_L, HAND_R, HAND_BOTH };
-enum { K_HOLD, K_COUNT, K_DRAG, K_MICRO };
-typedef struct
-{
-    const char *id;
-    int hand;
-    int kind;
-    int arg;                // K_COUNT: event index; K_DRAG: direction; K_MICRO: MICRO_*
-    const char *prompt;
-} Step;
-
-enum { DRAG_UP, DRAG_DOWN, DRAG_LEFT, DRAG_RIGHT, DRAG_FORWARD, DRAG_BACK };
-static const char *dragName[] = {"UP", "DOWN", "LEFT", "RIGHT", "FORWARD, away from you", "BACK, toward you"};
-
-#define LR(id, kind, arg, prompt) \
-    {id "_L", HAND_L, kind, arg, "LEFT hand: " prompt}, {id "_R", HAND_R, kind, arg, "RIGHT hand: " prompt}
-static const Step steps[] = {
-    {"relaxed", HAND_BOTH, K_HOLD, 0, "BOTH hands relaxed and loose in front of you, no gesture"},
-    LR("index_pinch", K_HOLD, 0, "INDEX PINCH, thumb on index tip, hold it"),
-    LR("middle_pinch", K_HOLD, 0, "MIDDLE PINCH, thumb on middle fingertip, hold it"),
-    LR("fist", K_HOLD, 0, "FIST, hold it"),
-    LR("fist_forward", K_HOLD, 0, "FIST with the wrist forward, hand away from the body"),
-    LR("palm_up", K_HOLD, 0, "PALM UP, toward your face"),
-    LR("palm_down", K_HOLD, 0, "PALM DOWN"),
-    LR("three_curl", K_HOLD, 0, "curl MIDDLE, RING, LITTLE fingers, index straight"),
-    LR("index_curl", K_HOLD, 0, "curl only the INDEX finger, others straight"),
-    LR("thumb_side", K_HOLD, 0, "THUMB pressed on the SIDE of the index finger"),
-    LR("pointing", K_HOLD, 0, "POINTING with the index finger"),
-    LR("thumbs_up", K_HOLD, 0, "THUMBS UP"),
-    LR("quick_index", K_COUNT, EV_PINCH_I_FLAG, "10 QUICK INDEX PINCHES"),
-    LR("quick_middle", K_COUNT, EV_PINCH_M_FLAG, "10 QUICK MIDDLE PINCHES"),
-    LR("fist_open", K_COUNT, EV_FIST, "make a FIST and OPEN it, 10 times"),
-    {"drag_up", HAND_L, K_DRAG, DRAG_UP, "LEFT hand: make a FIST now; on HOLD drag it 5 cm UP and keep it there"},
-    {"drag_down", HAND_L, K_DRAG, DRAG_DOWN, "LEFT hand: make a FIST now; on HOLD drag it 5 cm DOWN and keep it there"},
-    {"drag_left", HAND_L, K_DRAG, DRAG_LEFT, "LEFT hand: make a FIST now; on HOLD drag it 5 cm LEFT and keep it there"},
-    {"drag_right", HAND_L, K_DRAG, DRAG_RIGHT, "LEFT hand: make a FIST now; on HOLD drag it 5 cm RIGHT and keep it there"},
-    {"drag_forward", HAND_L, K_DRAG, DRAG_FORWARD, "LEFT hand: make a FIST now; on HOLD drag it 5 cm FORWARD and keep it there"},
-    {"drag_back", HAND_L, K_DRAG, DRAG_BACK, "LEFT hand: make a FIST now; on HOLD drag it 5 cm BACK toward you and keep it there"},
-    LR("micro_tap", K_MICRO, MICRO_TAP, "microgesture: thumb TAP on the index side, 5 times"),
-    LR("micro_swipe_left", K_MICRO, MICRO_SWIPE_LEFT, "microgesture: thumb SWIPE LEFT along the index, 5 times"),
-    LR("micro_swipe_right", K_MICRO, MICRO_SWIPE_RIGHT, "microgesture: thumb SWIPE RIGHT along the index, 5 times"),
-    LR("micro_swipe_forward", K_MICRO, MICRO_SWIPE_FORWARD, "microgesture: thumb SWIPE FORWARD along the index, 5 times"),
-    LR("micro_swipe_back", K_MICRO, MICRO_SWIPE_BACK, "microgesture: thumb SWIPE BACK along the index, 5 times"),
-};
-#define STEP_COUNT ((int)(sizeof(steps) / sizeof(steps[0])))
-
-enum { PH_READY, PH_HOLD, PH_DONE };
-static int stepIndex, phase;
+enum { PH_CARD, PH_PREP, PH_REC, PH_RESULT, PH_DONE, PH_CLOSED };
+static const char *phaseName[] = {"card", "prep", "rec", "result", "done", "closed"};
+static const Step *runSteps[MAX_STEPS];
+static int runStepCount, runRound;
+static int attempts[MAX_STEPS];
+static int stepIndex, phase = PH_CLOSED;
 static Uint32 phaseStart, runStart;
 static FILE *csv, *summary;
 static char runName[64], runDir[512];
+static char resultLine[3][160];
+static int resultCount;
 
-// Statistics over the hold phase of a step, per hand.
+// Statistics over the recording phase of a step, per hand.
 typedef struct
 {
     unsigned frames, tracked;
@@ -735,6 +600,9 @@ typedef struct
     float dragMaxLen;
 } Stats;
 static Stats stats[2];
+
+static const Step *curStep(void) { return stepIndex < runStepCount ? runSteps[stepIndex] : NULL; }
+static int prompted(const Step *st, int hand) { return st && (st->hand == HAND_BOTH || st->hand == hand); }
 
 static void statsReset(void)
 {
@@ -759,7 +627,7 @@ static void statsAdd(void)
         Stats *s = &stats[i];
         const Hand *h = &hands[i];
         s->frames++;
-        if (!h->tracked) continue;
+        if (!h->src.tracked) continue;
         s->tracked++;
         for (v = 0; v < RV_COUNT; v++)
         {
@@ -773,7 +641,7 @@ static void statsAdd(void)
         {
             if (h->shapes & (1u << v)) s->shapeFrames[v]++;
         }
-        {   // drag: the palm's offset from where it was when the hold began (head frame, metres)
+        {   // drag: the palm's offset from where it was when recording began (head frame, metres)
             float p[3] = {h->raw[RV_POS_RIGHT], h->raw[RV_POS_UP], h->raw[RV_POS_FWD]};
             float len;
             if (!s->dragStartValid)
@@ -793,6 +661,12 @@ static void statsAdd(void)
     }
 }
 
+static unsigned stepCount(const Step *st, int hand)
+{   // the step's counted events so far in this recording
+    int ev = st->kind == K_COUNT ? st->arg : st->kind == K_MICRO ? EV_MICRO + st->arg : -1;
+    return ev < 0 ? 0 : hands[hand].events[ev] - stats[hand].eventsAtStart[ev];
+}
+
 static void out(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void out(const char *fmt, ...)
 {   // a summary line: logcat and the summary file
@@ -807,18 +681,22 @@ static void out(const char *fmt, ...)
 
 static void stepSummary(const char *how)
 {
-    const Step *st = &steps[stepIndex];
+    const Step *st = curStep();
     int i, v;
-    out("=== step %d/%d %s (%s): %s", stepIndex + 1, STEP_COUNT, st->id, how, st->prompt);
+    if (!st) return;
+    out("=== step %d/%d %s attempt %d (%s): %s", stepIndex + 1, runStepCount, st->id, attempts[stepIndex], how,
+        st->prompt);
+    resultCount = 0;
     for (i = 0; i < 2; i++)
     {
         const Stats *s = &stats[i];
         const Hand *h = &hands[i];
         char buf[2800];
         size_t len = 0;
-        int target = st->hand == HAND_BOTH || st->hand == i;
+        int target = prompted(st, i);
+        double trackedFrac = s->frames ? (double)s->tracked / s->frames : 0.0;
         out("%s hand%s: frames %u, tracking lost %.3f", i ? "right" : "left", target ? " (prompted)" : "",
-            s->frames, s->frames ? 1.0 - (double)s->tracked / s->frames : 1.0);
+            s->frames, 1.0 - trackedFrac);
         buf[0] = 0;
         for (v = 0; v < SH_COUNT && len < sizeof(buf); v++)
             len += (size_t)snprintf(buf + len, sizeof(buf) - len, " %s %.3f", shapeName[v],
@@ -847,6 +725,20 @@ static void stepSummary(const char *how)
                 dragName[st->arg], s->dragLast[0], s->dragLast[1], s->dragLast[2], s->dragMaxLen,
                 s->dragMax[0], s->dragMax[1], s->dragMax[2]);
         }
+        if (target && resultCount < 3)
+        {   // the short result shown on the HUD
+            char *r = resultLine[resultCount++];
+            int n = snprintf(r, sizeof(resultLine[0]), "%s: tracked %.0f%%", i ? "RIGHT" : "LEFT", trackedFrac * 100.0);
+            if (n < 0 || n >= (int)sizeof(resultLine[0])) continue;
+            if (st->expect >= 0)
+                snprintf(r + n, sizeof(resultLine[0]) - n, ", %s in %.0f%% of tracked frames", shapeName[st->expect],
+                         s->tracked ? 100.0 * s->shapeFrames[st->expect] / s->tracked : 0.0);
+            else if (st->kind == K_COUNT || st->kind == K_MICRO)
+                snprintf(r + n, sizeof(resultLine[0]) - n, ", counted %u", stepCount(st, i));
+            if (st->kind == K_DRAG)
+                snprintf(r + strlen(r), sizeof(resultLine[0]) - strlen(r), ", moved right %.0f up %.0f fwd %.0f cm",
+                         s->dragLast[0] * 100.0f, s->dragLast[1] * 100.0f, s->dragLast[2] * 100.0f);
+        }
     }
     if (summary) fflush(summary);
     if (csv) fflush(csv);
@@ -854,100 +746,158 @@ static void stepSummary(const char *how)
 
 static void setPhase(int p)
 {
+    const Step *st = curStep();
     phase = p;
     phaseStart = SDL_GetTicks();
-    if (p == PH_HOLD) statsReset();
-    if (p == PH_READY && stepIndex < STEP_COUNT)
-        LOGI("step %d/%d %s: %s", stepIndex + 1, STEP_COUNT, steps[stepIndex].id, steps[stepIndex].prompt);
+    switch (p)
+    {
+    case PH_CARD:
+        LOGI("step %d/%d %s: card, waiting for the trigger: %s", stepIndex + 1, runStepCount, st->id, st->prompt);
+        playVoice(st->id);
+        break;
+    case PH_PREP:
+        attempts[stepIndex]++;
+        LOGI("step %d/%d %s attempt %d: prepare %d s", stepIndex + 1, runStepCount, st->id, attempts[stepIndex],
+             PREP_MS / 1000);
+        playVoice("_prep");
+        break;
+    case PH_REC:
+        statsReset();
+        LOGI("step %d/%d %s: recording %d s", stepIndex + 1, runStepCount, st->id, REC_MS / 1000);
+        playVoice("_rec");
+        break;
+    case PH_RESULT:
+        playVoice("_stop");
+        break;
+    case PH_DONE:
+        out("round %d complete (%d steps)", runRound, runStepCount);
+        if (summary) fflush(summary);
+        if (csv) fflush(csv);
+        playVoice("_done");
+        break;
+    default:
+        break;
+    }
+}
+
+static void goCard(int index)
+{
+    if (index < 0) index = 0;
+    if (index >= runStepCount) index = runStepCount - 1;
+    stepIndex = index;
+    resultCount = 0;
+    setPhase(PH_CARD);
 }
 
 static void startRun(void)
 {
-    const char *data = getenv("HW_Data");
     time_t now = time(NULL);
     struct tm tmv;
     char file[640];
     int i, j;
 
+    loadSteps();
+    runRound = mode - 1;
+    runStepCount = 0;
+    for (i = 0; i < allStepCount; i++)
+    {
+        if (allSteps[i].round == runRound) runSteps[runStepCount++] = &allSteps[i];
+    }
+    memset(attempts, 0, sizeof(attempts));
+    if (!runStepCount)
+    {
+        LOGE("round %d: no steps (%s)", runRound, stepsSource);
+        phase = PH_CLOSED;
+        return;
+    }
+
     localtime_r(&now, &tmv);
     strftime(runName, sizeof(runName), "%Y%m%d-%H%M%S", &tmv);
-    snprintf(runDir, sizeof(runDir), "%s/handtest", data ? data : ".");
-    mkdir(runDir, 0775);
+    snprintf(runName + strlen(runName), sizeof(runName) - strlen(runName), "-r%d", runRound);
+    // Readable and deletable over adb: the directories may have been made by adb's shell user
+    // (push-assets.sh), so give everything explicit modes instead of the umask's.
+    snprintf(runDir, sizeof(runDir), "%s/handtest", dataDir());
+    mkdir(runDir, 0777);
+    snprintf(runDir, sizeof(runDir), "%s/handtest/runs", dataDir());
+    mkdir(runDir, 0777);
+    chmod(runDir, 0777);
     snprintf(file, sizeof(file), "%s/%s.csv", runDir, runName);
     csv = fopen(file, "w");
     if (!csv) LOGE("can't write %s", file);
+    else chmod(file, 0666);
     snprintf(file, sizeof(file), "%s/%s-summary.txt", runDir, runName);
     summary = fopen(file, "w");
     if (!summary) LOGE("can't write %s", file);
-    LOGI("guided hand test %s: %d steps, results in %s/%s*", runName, STEP_COUNT, runDir, runName);
+    else chmod(file, 0666);
+    LOGI("guided hand test %s: round %d, %d steps from %s, results in %s/%s*", runName, runRound, runStepCount,
+         stepsSource, runDir, runName);
     if (summary)
     {
-        fprintf(summary, "Kadesh XR hand recognition test (H0) %s\n", runName);
-        fprintf(summary, "extensions: hand_tracking %d hand_interaction %d fb_aim %d microgestures %d (bound %d)\n",
-                haveHandTracking, haveHandInteraction, haveAim, haveMicro, microBound);
-        fprintf(summary, "profiles at start: left %s, right %s\n", profileName[0], profileName[1]);
-        fprintf(summary, "Per step, over the %d ms hold phase: tracking lost = fraction of frames without a\n"
+        fprintf(summary, "Kadesh XR hand recognition test (H0) %s, round %d, %d steps from %s\n", runName, runRound,
+                runStepCount, stepsSource);
+        fprintf(summary, "%s\n", htSourceInfo());
+        fprintf(summary, "profiles at start: left %s, right %s\n", htSourceProfile(0), htSourceProfile(1));
+        fprintf(summary, "Per step attempt, over the %d ms recording: tracking lost = fraction of frames without a\n"
                          "tracked palm; shapes fired = fraction of tracked frames; events = edges counted\n"
-                         "during the hold; raw = mean/sd/min/max over tracked frames (metres, curls 0..1).\n",
-                HOLD_MS);
+                         "during the recording; raw = mean/sd/min/max over tracked frames (metres, curls 0..1).\n",
+                REC_MS);
         fflush(summary);
     }
     if (csv)
-    {   // one row per hand per frame
+    {   // one row per hand per frame, in the prepare, recording and result phases
         fprintf(csv, "# shapes bits:");
         for (i = 0; i < SH_COUNT; i++) fprintf(csv, " %d=%s", i, shapeName[i]);
-        fprintf(csv, "; positions in LOCAL space (metres, -Z forward at app start, +Y up);"
-                     " joints in XR_EXT_hand_tracking order\n");
-        fprintf(csv, "t_ms,step,step_id,phase,hand,tracked,joints_active,palm_flags,aim_flags,ext_active,pinch_ready,grasp_ready,aim_ready");
+        fprintf(csv, "; sys bits: 1=index_pinch 2=middle_pinch 4=menu 8=system_gesture 16=aim_valid;"
+                     " source %s; positions in its world space (metres, +Y up);"
+                     " joints in XR_EXT_hand_tracking order\n", htSourceName());
+        fprintf(csv, "t_ms,round,step,step_id,attempt,phase,hand,prompted,tracked,active,native_joint_flags,"
+                     "native_status,sys,ext_active,pinch_ready,grasp_ready,aim_ready");
         for (i = 0; i < RV_COUNT; i++) fprintf(csv, ",%s", rawName[i]);
         fprintf(csv, ",palm_dir,shapes,micro,head_px,head_py,head_pz,head_qx,head_qy,head_qz,head_qw,"
                      "aim_px,aim_py,aim_pz,aim_qx,aim_qy,aim_qz,aim_qw,palm_qx,palm_qy,palm_qz,palm_qw");
-        for (j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++) fprintf(csv, ",j%d_x,j%d_y,j%d_z,j%d_r", j, j, j, j);
+        for (j = 0; j < HT_JOINT_COUNT; j++) fprintf(csv, ",j%d_x,j%d_y,j%d_z,j%d_r", j, j, j, j);
         fprintf(csv, "\n");
     }
     runStart = SDL_GetTicks();
-    stepIndex = 0;
-    nextPending = 0;
-    setPhase(PH_READY);
+    pendingAction = ACT_NONE;
+    goCard(0);
 }
 
 static void endRun(const char *why)
 {
-    if (phase == PH_HOLD && stepIndex < STEP_COUNT) stepSummary(why);
-    LOGI("guided hand test %s ended: %s", runName, why);
+    if (phase == PH_REC) stepSummary(why);
+    if (phase != PH_CLOSED) LOGI("guided hand test %s ended: %s", runName, why);
     if (summary) { fprintf(summary, "run ended: %s\n", why); fclose(summary); }
     if (csv) fclose(csv);
     summary = csv = NULL;
-    phase = PH_DONE;
+    phase = PH_CLOSED;
 }
 
 static void csvRows(void)
 {
-    static const char *phaseName[] = {"ready", "hold", "done"};
+    const Step *st = curStep();
     int i, v, j;
-    if (!csv) return;
+    if (!csv || !st) return;
     for (i = 0; i < 2; i++)
     {
         const Hand *h = &hands[i];
-        const XrPosef *hp = &headPose, *ap = &h->aimPose;
-        const XrQuaternionf *pq = &h->joints[XR_HAND_JOINT_PALM_EXT].pose.orientation;
-        fprintf(csv, "%u,%d,%s,%s,%s,%d,%d,%u,%u,%d,%d,%d,%d", SDL_GetTicks() - runStart, stepIndex + 1,
-                stepIndex < STEP_COUNT ? steps[stepIndex].id : "done", phaseName[phase], i ? "R" : "L",
-                h->tracked, h->jointsActive, h->palmFlags, (unsigned)h->aimFlags, h->extActive, h->ready[0], h->ready[1], h->ready[2]);
-        for (v = 0; v < RV_COUNT; v++) fprintf(csv, ",%.4f", h->tracked || v < RV_CURL_T ? h->raw[v] : 0.0f);
-        fprintf(csv, ",%s,%u,%s", h->tracked ? palmName[h->palmDir] : "-", h->tracked ? h->shapes : 0,
-                h->microThisFrame >= 0 ? microName[h->microThisFrame] : "");
-        fprintf(csv, ",%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f", hp->position.x, hp->position.y, hp->position.z,
-                hp->orientation.x, hp->orientation.y, hp->orientation.z, hp->orientation.w);
-        fprintf(csv, ",%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f", ap->position.x, ap->position.y, ap->position.z,
-                ap->orientation.x, ap->orientation.y, ap->orientation.z, ap->orientation.w);
+        const HtHand *s = &h->src;
+        const HtPose *hp = &headPose, *ap = &s->aimPose;
+        const HtQuat *pq = &s->joint[HT_J_PALM].q;
+        fprintf(csv, "%u,%d,%d,%s,%d,%s,%s,%d,%d,%d,%u,%u,%u,%d,%d,%d,%d", SDL_GetTicks() - runStart, runRound,
+                stepIndex + 1, st->id, attempts[stepIndex], phaseName[phase], i ? "R" : "L", prompted(st, i),
+                s->tracked, s->active, s->nativeJointFlags, s->nativeStatus, s->sys, s->haveProfile, s->ready[0],
+                s->ready[1], s->ready[2]);
+        for (v = 0; v < RV_COUNT; v++) fprintf(csv, ",%.4f", s->tracked || v < RV_CURL_T ? h->raw[v] : 0.0f);
+        fprintf(csv, ",%s,%u,%s", s->tracked ? palmName[h->palmDir] : "-", s->tracked ? h->shapes : 0,
+                s->micro >= 0 ? microName[s->micro] : "");
+        fprintf(csv, ",%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f", hp->p.x, hp->p.y, hp->p.z, hp->q.x, hp->q.y, hp->q.z, hp->q.w);
+        fprintf(csv, ",%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f", ap->p.x, ap->p.y, ap->p.z, ap->q.x, ap->q.y, ap->q.z, ap->q.w);
         fprintf(csv, ",%.4f,%.4f,%.4f,%.4f", pq->x, pq->y, pq->z, pq->w);
-        for (j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++)
+        for (j = 0; j < HT_JOINT_COUNT; j++)
         {
-            const XrHandJointLocationEXT *jl = &h->joints[j];
-            if (h->tracked)
-                fprintf(csv, ",%.4f,%.4f,%.4f,%.4f", jl->pose.position.x, jl->pose.position.y, jl->pose.position.z,
-                        jl->radius);
+            if (s->tracked)
+                fprintf(csv, ",%.4f,%.4f,%.4f,%.4f", s->joint[j].p.x, s->joint[j].p.y, s->joint[j].p.z, s->radius[j]);
             else
                 fprintf(csv, ",,,,");
         }
@@ -955,62 +905,127 @@ static void csvRows(void)
     }
 }
 
+// Steering. From the controllers only on a card, the result and the end screen (a trigger
+// brushed while putting the controller down must not cut a step short); B/Y always.
+static void applyAction(int action, int fromController)
+{
+    const char *by = fromController ? "controller" : "setprop";
+    if (phase == PH_CLOSED) return;
+    if (action == ACT_RESTART)
+    {
+        LOGI("steer (%s): restart", by);
+        if (phase == PH_REC) stepSummary("restarted");
+        goCard(0);
+        return;
+    }
+    if (action == ACT_BACK)
+    {
+        LOGI("steer (%s): back in %s of step %d", by, phaseName[phase], stepIndex + 1);
+        if (phase == PH_CARD) goCard(stepIndex - 1);
+        else if (phase == PH_DONE) goCard(runStepCount - 1);
+        else
+        {
+            if (phase == PH_REC) stepSummary("aborted for a redo");
+            goCard(stepIndex);      // redo this step
+        }
+        return;
+    }
+    if (action != ACT_NEXT) return;
+    if (fromController && (phase == PH_PREP || phase == PH_REC))
+    {
+        LOGI("steer (controller): next ignored while %s", phaseName[phase]);
+        return;
+    }
+    LOGI("steer (%s): next in %s of step %d", by, phaseName[phase], stepIndex + 1);
+    switch (phase)
+    {
+    case PH_CARD:   setPhase(PH_PREP); break;
+    case PH_PREP:   setPhase(PH_REC); break;
+    case PH_REC:    stepSummary("ended early"); setPhase(PH_RESULT); break;
+    case PH_RESULT:
+        if (stepIndex + 1 >= runStepCount) setPhase(PH_DONE);
+        else goCard(stepIndex + 1);
+        break;
+    case PH_DONE:   endRun("closed at the end"); break;
+    }
+}
+
+int xrHandTestTakesControllers(void)
+{
+    return mode >= 2 && phase != PH_CLOSED;
+}
+
+void xrHandTestControl(int next, int back)
+{
+    if (back) steer(ACT_BACK, 1);
+    else if (next) steer(ACT_NEXT, 1);
+}
+
 static void guidedFrame(void)
 {
-    Uint32 now = SDL_GetTicks();
-    if (phase == PH_DONE) return;
-    if (nextPending)
-    {   // steered: debug.hw.handtest_next
-        int to = nextPending == 2 ? 0 : stepIndex + nextPending;
-        nextPending = 0;
-        if (phase == PH_HOLD) stepSummary("advanced early");
-        else LOGI("step %d/%d %s skipped", stepIndex + 1, STEP_COUNT, steps[stepIndex].id);
-        if (to < 0) to = 0;
-        stepIndex = to;
-        if (stepIndex >= STEP_COUNT)
-        {
-            endRun("all steps done");
-            return;
-        }
-        setPhase(PH_READY);
+    Uint32 now;
+    if (pendingAction)
+    {
+        int a = pendingAction;
+        pendingAction = ACT_NONE;
+        applyAction(a, pendingFromController);
     }
-    if (phase == PH_HOLD) statsAdd();
-    csvRows();
-    if (phase == PH_READY && now - phaseStart >= READY_MS) setPhase(PH_HOLD);
-    else if (phase == PH_HOLD && now - phaseStart >= HOLD_MS)
+    now = SDL_GetTicks();       // (after a phase change: phaseStart must not be in the future)
+    if (phase == PH_CLOSED) return;
+    if (phase == PH_REC) statsAdd();
+    if (phase == PH_PREP || phase == PH_REC || phase == PH_RESULT) csvRows();
+    if (phase == PH_PREP && now - phaseStart >= PREP_MS) setPhase(PH_REC);
+    else if (phase == PH_REC && now - phaseStart >= REC_MS)
     {
         stepSummary("done");
-        if (++stepIndex >= STEP_COUNT) endRun("all steps done");
-        else setPhase(PH_READY);
+        setPhase(PH_RESULT);
+    }
+    else if (phase == PH_RESULT && now - phaseStart >= RESULT_MS)
+    {
+        if (stepIndex + 1 >= runStepCount) setPhase(PH_DONE);
+        else goCard(stepIndex + 1);
     }
 }
 
 /*-----------------------------------------------------------------------------
-    Per frame
+    Per frame (called by the data source)
 -----------------------------------------------------------------------------*/
 static void logLine(void);
 
-void xrHandUpdate(XrTime time)
+void htFrame(const HtFrame *f)
 {
     int i;
-    headValid = 0;
-    if (viewSpace)
+    headValid = f->headValid;
+    if (headValid)
     {
-        XrSpaceLocation sl = {XR_TYPE_SPACE_LOCATION};
-        XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-        if (XR_SUCCEEDED(pxrLocateSpace(viewSpace, localSpace, time, &sl)) && (sl.locationFlags & need) == need)
-        {
-            XrVector3f f;
-            headPose = sl.pose;
-            headValid = 1;
-            f = rotate(headPose.orientation, v3(0.0f, 0.0f, -1.0f));
-            f.y = 0.0f;
-            headFwd = v3len(f) > 1e-3f ? v3norm(f) : v3(0.0f, 0.0f, -1.0f);
-            headRight = v3(-headFwd.z, 0.0f, headFwd.x);     // forward x up
-        }
+        HtVec3 fw;
+        headPose = f->head;
+        fw = rotate(headPose.q, v3(0.0f, 0.0f, -1.0f));
+        fw.y = 0.0f;
+        headFwd = v3len(fw) > 1e-3f ? v3norm(fw) : v3(0.0f, 0.0f, -1.0f);
+        headRight = v3(-headFwd.z, 0.0f, headFwd.x);     // forward x up
     }
-    for (i = 0; i < 2; i++) readHand(i, time);
-    if (mode == 2) guidedFrame();
+    for (i = 0; i < 2; i++)
+    {
+        Hand *h = &hands[i];
+        const HtHand *s = &f->hand[i];
+        h->src = *s;
+        h->raw[RV_PINCH_I] = s->pinch[0];
+        h->raw[RV_PINCH_M] = s->pinch[1];
+        h->raw[RV_PINCH_R] = s->pinch[2];
+        h->raw[RV_PINCH_L] = s->pinch[3];
+        h->raw[RV_EXT_PINCH] = s->profPinch;
+        h->raw[RV_EXT_GRASP] = s->profGrasp;
+        h->raw[RV_EXT_AIM] = s->profAim;
+        if (s->micro >= 0)
+        {
+            h->events[EV_MICRO + s->micro]++;
+            h->lastMicro = s->micro;
+            h->lastMicroTicks = SDL_GetTicks();
+        }
+        if (s->tracked) computeFeatures(h);
+    }
+    if (mode >= 2) guidedFrame();
 
     {   // compact log line at ~2 Hz
         static Uint32 lastLog;
@@ -1048,17 +1063,18 @@ static void logLine(void)
         const Hand *h = &hands[i];
         const float *r = h->raw;
         char shapes[160];
-        if (!h->tracked)
+        if (!h->src.tracked)
         {
-            snprintf(line[i], sizeof(line[i]), "%s untracked (joints active %d palm 0x%x) flags 0x%x ext %d %.2f/%.2f/%.2f",
-                     i ? "R" : "L", h->jointsActive, h->palmFlags, (unsigned)h->aimFlags, h->extActive, r[RV_EXT_PINCH], r[RV_EXT_GRASP], r[RV_EXT_AIM]);
+            snprintf(line[i], sizeof(line[i]), "%s untracked (active %d palm 0x%x) status 0x%x ext %d %.2f/%.2f/%.2f",
+                     i ? "R" : "L", h->src.active, h->src.nativeJointFlags, h->src.nativeStatus, h->src.haveProfile,
+                     r[RV_EXT_PINCH], r[RV_EXT_GRASP], r[RV_EXT_AIM]);
             continue;
         }
         shapeList(h, shapes, sizeof(shapes));
         snprintf(line[i], sizeof(line[i]),
-                 "%s flags 0x%x pinch %.2f/%.2f/%.2f/%.2f ext %.2f/%.2f/%.2f curl %.2f/%.2f/%.2f/%.2f/%.2f "
+                 "%s status 0x%x pinch %.2f/%.2f/%.2f/%.2f ext %.2f/%.2f/%.2f curl %.2f/%.2f/%.2f/%.2f/%.2f "
                  "tips %.3f/%.3f side %.3f palm %s up %.2f head %.2f pos r%.2f u%.2f f%.2f shapes %s",
-                 i ? "R" : "L", (unsigned)h->aimFlags, r[RV_PINCH_I], r[RV_PINCH_M], r[RV_PINCH_R], r[RV_PINCH_L],
+                 i ? "R" : "L", h->src.nativeStatus, r[RV_PINCH_I], r[RV_PINCH_M], r[RV_PINCH_R], r[RV_PINCH_L],
                  r[RV_EXT_PINCH], r[RV_EXT_GRASP], r[RV_EXT_AIM], r[RV_CURL_T], r[RV_CURL_I], r[RV_CURL_M],
                  r[RV_CURL_R], r[RV_CURL_L], r[RV_TIP_TI], r[RV_TIP_TM], r[RV_THUMB_SIDE], palmName[h->palmDir],
                  r[RV_PALM_UP], r[RV_PALM_HEAD], r[RV_POS_RIGHT], r[RV_POS_UP], r[RV_POS_FWD], shapes);
@@ -1067,10 +1083,10 @@ static void logLine(void)
 }
 
 /*-----------------------------------------------------------------------------
-    Readout text (drawn by xrHandTestDraw in xrmenu.c)
+    Readout (drawn by xrHandTestDraw in xrmenu.c)
 -----------------------------------------------------------------------------*/
 #define MAX_LINES 24
-static char lines[MAX_LINES][160];
+static char lines[MAX_LINES][200];
 static int lineKind[MAX_LINES];
 static int lineCount;
 
@@ -1085,64 +1101,107 @@ static void addLine(int kind, const char *fmt, ...)
     lineKind[lineCount++] = kind;
 }
 
-static void buildLines(void)
+static int secondsLeft(int total)
+{
+    int left = (int)((total - (int)(SDL_GetTicks() - phaseStart) + 999) / 1000);
+    return left < 0 ? 0 : left;
+}
+
+// One compact line per hand: what is recognized right now.
+static void liveLines(void)
 {
     int i;
-    lineCount = 0;
-    if (!mode) return;
-    addLine(XRHAND_LINE_TITLE, "HAND TEST  mode %d  -  profiles: left %s, right %s", mode, profileName[0],
-            profileName[1]);
-    if (mode == 2)
+    for (i = 0; i < 2; i++)
     {
-        if (phase == PH_DONE)
+        const Hand *h = &hands[i];
+        char shapes[160];
+        if (!h->src.tracked)
         {
-            addLine(XRHAND_LINE_PROMPT, "TEST COMPLETE - thank you");
-            addLine(XRHAND_LINE_DIM, "results: handtest/%s.csv and %s-summary.txt", runName, runName);
+            addLine(XRHAND_LINE_WARN, "%s  not tracked", i ? "RIGHT" : "LEFT");
+            continue;
         }
-        else
-        {
-            const Step *st = &steps[stepIndex];
-            Uint32 el = SDL_GetTicks() - phaseStart;
-            int left = (int)(((phase == PH_READY ? READY_MS : HOLD_MS) - (int)el + 999) / 1000);
-            addLine(XRHAND_LINE_DIM, "step %d of %d: %s", stepIndex + 1, STEP_COUNT, st->id);
-            addLine(XRHAND_LINE_PROMPT, "%s", st->prompt);
-            addLine(phase == PH_READY ? XRHAND_LINE_WARN : XRHAND_LINE_PROMPT, "%s  %d",
-                    phase == PH_READY ? "GET READY" : "HOLD", left < 0 ? 0 : left);
-            if (phase == PH_HOLD && st->kind != K_HOLD && st->hand != HAND_BOTH)
-            {
-                const Hand *h = &hands[st->hand];
-                const Stats *s = &stats[st->hand];
-                if (st->kind == K_COUNT)
-                    addLine(XRHAND_LINE_TEXT, "counted: %u", h->events[st->arg] - s->eventsAtStart[st->arg]);
-                else if (st->kind == K_MICRO)
-                    addLine(XRHAND_LINE_TEXT, "counted: %u", h->events[EV_MICRO + st->arg] - s->eventsAtStart[EV_MICRO + st->arg]);
-                else
-                    addLine(XRHAND_LINE_TEXT, "moved: right %.0f up %.0f forward %.0f cm", s->dragLast[0] * 100.0f,
-                            s->dragLast[1] * 100.0f, s->dragLast[2] * 100.0f);
-            }
-        }
-        addLine(XRHAND_LINE_DIM, " ");
+        shapeList(h, shapes, sizeof(shapes));
+        addLine(XRHAND_LINE_TEXT, "%s  tracked   %s   palm %s   pinch index %.2f  middle %.2f", i ? "RIGHT" : "LEFT",
+                shapes, palmName[h->palmDir], h->raw[RV_PINCH_I], h->raw[RV_PINCH_M]);
     }
+}
+
+static void guidedLines(void)
+{
+    const Step *st = curStep();
+    if (phase == PH_CLOSED || !st)
+    {
+        addLine(XRHAND_LINE_WARN, "HAND TEST round %d: %s", runRound,
+                runStepCount ? "closed (debug.hw.handtest 0, then 2 or 3 for a new run)" : "no steps for this round");
+        return;
+    }
+    addLine(XRHAND_LINE_DIM, "HAND TEST round %d   step %d of %d: %s%s", runRound, stepIndex + 1, runStepCount, st->id,
+            attempts[stepIndex] > (phase == PH_CARD ? 0 : 1) ? "   (redo)" : "");
+    if (!xrHandTestCardPath() || phase == PH_DONE) addLine(XRHAND_LINE_PROMPT, "%s", st->prompt);
+    switch (phase)
+    {
+    case PH_CARD:
+        addLine(XRHAND_LINE_BIG, "Press the TRIGGER (or A / X) to start");
+        addLine(XRHAND_LINE_DIM, "B / Y: back one step");
+        break;
+    case PH_PREP:
+        addLine(XRHAND_LINE_BIG, "Put the controller down, get ready   %d", secondsLeft(PREP_MS));
+        break;
+    case PH_REC:
+        addLine(XRHAND_LINE_BIG, "RECORDING   %d", secondsLeft(REC_MS));
+        if (st->kind == K_COUNT || st->kind == K_MICRO)
+        {
+            if (st->hand != HAND_BOTH) addLine(XRHAND_LINE_PROMPT, "counted: %u", stepCount(st, st->hand));
+        }
+        else if (st->kind == K_DRAG && st->hand != HAND_BOTH)
+        {
+            const Stats *s = &stats[st->hand];
+            addLine(XRHAND_LINE_PROMPT, "moved: right %.0f  up %.0f  forward %.0f cm", s->dragLast[0] * 100.0f,
+                    s->dragLast[1] * 100.0f, s->dragLast[2] * 100.0f);
+        }
+        break;
+    case PH_RESULT:
+    {
+        int i;
+        addLine(XRHAND_LINE_BIG, "Step done   next card in %d", secondsLeft(RESULT_MS));
+        for (i = 0; i < resultCount; i++) addLine(XRHAND_LINE_PROMPT, "%s", resultLine[i]);
+        addLine(XRHAND_LINE_DIM, "B / Y: redo this step    trigger: next now");
+        break;
+    }
+    case PH_DONE:
+        addLine(XRHAND_LINE_BIG, "ROUND %d COMPLETE - thank you", runRound);
+        addLine(XRHAND_LINE_DIM, "results: handtest/runs/%s.csv and -summary.txt", runName);
+        addLine(XRHAND_LINE_DIM, "trigger: close the test    B / Y: redo the last step");
+        break;
+    }
+    if (phase != PH_DONE) liveLines();
+}
+
+static void readoutLines(void)
+{
+    int i;
+    addLine(XRHAND_LINE_TITLE, "HAND TEST  mode %d  -  profiles: left %s, right %s", mode, htSourceProfile(0),
+            htSourceProfile(1));
     for (i = 0; i < 2; i++)
     {
         const Hand *h = &hands[i];
         const float *r = h->raw;
         char shapes[160];
         const char *side = i ? "RIGHT" : "LEFT";
-        if (!h->tracked)
+        if (!h->src.tracked)
         {
             addLine(XRHAND_LINE_WARN, "%s  not tracked", side);
             continue;
         }
         shapeList(h, shapes, sizeof(shapes));
         addLine(XRHAND_LINE_TITLE, "%s  %s%s%s%s", side, shapes,
-                h->aimFlags & XR_HAND_TRACKING_AIM_MENU_PRESSED_BIT_FB ? "  MENU" : "",
-                h->aimFlags & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB ? "  SYSTEM GESTURE" : "",
-                h->aimFlags & XR_HAND_TRACKING_AIM_VALID_BIT_FB ? "" : "  aim invalid");
+                h->src.sys & HT_SYS_MENU_PRESSED ? "  MENU" : "",
+                h->src.sys & HT_SYS_SYSTEM_GESTURE ? "  SYSTEM GESTURE" : "",
+                h->src.sys & HT_SYS_AIM_VALID ? "" : "  aim invalid");
         addLine(XRHAND_LINE_TEXT, "  pinch strength  index %.2f  middle %.2f  ring %.2f  little %.2f",
                 r[RV_PINCH_I], r[RV_PINCH_M], r[RV_PINCH_R], r[RV_PINCH_L]);
         addLine(XRHAND_LINE_TEXT, "  profile values  pinch %.2f  grasp %.2f  aim %.2f%s", r[RV_EXT_PINCH],
-                r[RV_EXT_GRASP], r[RV_EXT_AIM], h->extActive ? "" : "  - inactive");
+                r[RV_EXT_GRASP], r[RV_EXT_AIM], h->src.haveProfile ? "" : "  - inactive");
         addLine(XRHAND_LINE_TEXT, "  curl  thumb %.2f  index %.2f  middle %.2f  ring %.2f  little %.2f",
                 r[RV_CURL_T], r[RV_CURL_I], r[RV_CURL_M], r[RV_CURL_R], r[RV_CURL_L]);
         addLine(XRHAND_LINE_TEXT, "  thumb to index tip %.1f cm  middle tip %.1f cm  index side %.1f cm",
@@ -1150,7 +1209,7 @@ static void buildLines(void)
         addLine(XRHAND_LINE_TEXT, "  palm %s  up %.2f  to head %.2f   hand fwd %.0f cm  up %.0f cm  right %.0f cm",
                 palmName[h->palmDir], r[RV_PALM_UP], r[RV_PALM_HEAD], r[RV_POS_FWD] * 100.0f, r[RV_POS_UP] * 100.0f,
                 r[RV_POS_RIGHT] * 100.0f);
-        if (microBound)
+        if (htSourceHasMicro())
         {
             if (h->lastMicroTicks)
                 addLine(XRHAND_LINE_TEXT, "  last microgesture %s, %.1f s ago", microName[h->lastMicro],
@@ -1163,7 +1222,9 @@ static void buildLines(void)
 
 int xrHandTestLineCount(void)
 {
-    buildLines();
+    lineCount = 0;
+    if (mode == 1) readoutLines();
+    else if (mode >= 2) guidedLines();
     return lineCount;
 }
 
@@ -1172,6 +1233,34 @@ const char *xrHandTestLine(int i, int *kind)
     if (i < 0 || i >= lineCount) return "";
     if (kind) *kind = lineKind[i];
     return lines[i];
+}
+
+int xrHandTestBar(float *remaining)
+{
+    int total = phase == PH_PREP ? PREP_MS : phase == PH_REC ? REC_MS : phase == PH_RESULT ? RESULT_MS : 0;
+    float r;
+    if (mode < 2 || !total) return XRHAND_BAR_NONE;
+    r = 1.0f - (float)(SDL_GetTicks() - phaseStart) / (float)total;
+    *remaining = r < 0.0f ? 0.0f : r > 1.0f ? 1.0f : r;
+    return phase == PH_PREP ? XRHAND_BAR_PREP : phase == PH_REC ? XRHAND_BAR_REC : XRHAND_BAR_RESULT;
+}
+
+const char *xrHandTestCardPath(void)
+{   // <data>/handtest/cards/<step id>.png (scripts/handtest/gen-assets.py), checked once per step
+    static char path[512];
+    static const Step *checked;
+    static int exists;
+    const Step *st = curStep();
+    if (mode < 2 || phase == PH_CLOSED || phase == PH_DONE || !st) return NULL;
+    if (st != checked)
+    {
+        struct stat sb;
+        checked = st;
+        snprintf(path, sizeof(path), "%s/handtest/cards/%s.png", dataDir(), st->id);
+        exists = stat(path, &sb) == 0;
+        if (!exists) LOGI("card %s: no file (scripts/handtest/push-assets.sh)", path);
+    }
+    return exists ? path : NULL;
 }
 
 #endif

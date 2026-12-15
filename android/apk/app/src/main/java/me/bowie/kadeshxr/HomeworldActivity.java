@@ -6,6 +6,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.content.Intent;
 import android.os.Bundle;
 
@@ -107,5 +109,36 @@ public class HomeworldActivity extends SDLActivity {
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
         logMotion("generic", e);
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    // Hand recognition test (xrhand.c, debug.hw.handtest 2/3): plays a voice line (an .m4a made by
+    // scripts/handtest/gen-assets.py) beside the game's own audio. A new line stops the previous
+    // one. Called from the SDL thread through JNI.
+    private static MediaPlayer handtestPlayer;
+
+    public static synchronized void playHandtestAudio(String path) {
+        if (handtestPlayer != null) {
+            try {
+                handtestPlayer.stop();
+            } catch (IllegalStateException e) {
+                // already finished
+            }
+            handtestPlayer.release();
+            handtestPlayer = null;
+        }
+        if (path == null || path.isEmpty()) return;
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            mp.setDataSource(path);
+            mp.prepare();
+            mp.start();
+            handtestPlayer = mp;
+        } catch (Exception e) {
+            Log.e("HWHAND", "voice " + path + ": " + e);
+        }
     }
 }

@@ -9,6 +9,7 @@
 #ifdef HW_ENABLE_XR
 
 #include <stdio.h>
+#include <string.h>
 
 #include "xrmenu.h"
 #include "xrhand.h"
@@ -20,6 +21,10 @@
 #include "prim2d.h"
 #include "render.h"
 #include "xrctlpage.h"
+#include "FontReg.h"
+#include "texreg.h"
+#include "Debug.h"
+#include "stb_image.h"
 
 extern fonthandle ghDefaultFont;
 
@@ -209,42 +214,136 @@ void xrMenuDraw(void)
 }
 
 /*-----------------------------------------------------------------------------
-    Hand tracking test readout (debug.hw.handtest, xrhand.c): text lines on a dark
-    box in the upper middle of the window (on the HUD in stereo, like the FPS counter).
+    Hand tracking test (debug.hw.handtest, xrhand.c): in a guided round the
+    step's prompt card (a PNG made by scripts/handtest/gen-assets.py: Chinese
+    text and a hand diagram, which the game font couldn't draw) with the status
+    and live lines under it; in mode 1 the text readout alone. Centred in the
+    window (on the HUD in stereo, like the FPS counter), on a dark box.
 -----------------------------------------------------------------------------*/
+#define CARD_W 960                  // drawn size of the 1024x512 card
+#define CARD_H 480
+#define BAR_H  22                   // countdown bar
+
+static char cardLoaded[512];
+static udword cardTex = TR_InvalidInternalHandle;
+
+static int handCardTexture(const char *path)
+{
+    if (!path)
+    {
+        return 0;
+    }
+    if (strcmp(path, cardLoaded))
+    {
+        int w = 0, h = 0, n = 0;
+        unsigned char *pixels;
+        if (cardTex != TR_InvalidInternalHandle) trRGBTextureDelete(cardTex);
+        cardTex = TR_InvalidInternalHandle;
+        strncpy(cardLoaded, path, sizeof(cardLoaded) - 1);
+        pixels = stbi_load(path, &w, &h, &n, 4);
+        if (pixels)
+        {
+            cardTex = trRGBTextureCreate((color *)pixels, w, h, TRUE);
+            stbi_image_free(pixels);
+        }
+        dbgMessagef("xrhand: card %s %dx%d %s", path, w, h, cardTex != TR_InvalidInternalHandle ? "loaded" : "FAILED");
+    }
+    return cardTex != TR_InvalidInternalHandle;
+}
+
 void xrHandTestDraw(void)
 {
-    sdword n = xrHandTestLineCount(), i, w = 0, lh, x0, y0;
+    sdword n = xrHandTestLineCount(), i, w = 0, lh, bh, x0, y0, ty, height;
+    int card = handCardTexture(xrHandTestCardPath());
     rectangle r;
     fonthandle old = fontMakeCurrent(ghDefaultFont);
+    static fonthandle bigFont;
 
     if (n <= 0)
     {
         fontMakeCurrent(old);
         return;
     }
+    if (!bigFont) bigFont = frFontRegister("Arial_b17.hff");
     lh = fontHeight(" ") + 3;
+    fontMakeCurrent(bigFont ? bigFont : ghDefaultFont);
+    bh = fontHeight(" ") + 8;
+    fontMakeCurrent(ghDefaultFont);
+    float remaining = 0.0f;
+    int bar = xrHandTestBar(&remaining);
+    height = (card ? CARD_H + 10 : 0) + (bar ? BAR_H + 8 : 0);
     for (i = 0; i < n; i++)
     {
-        sdword fw = fontWidth((char *)xrHandTestLine(i, NULL));
+        int kind = XRHAND_LINE_TEXT;
+        const char *text = xrHandTestLine(i, &kind);
+        sdword fw;
+        if (kind == XRHAND_LINE_BIG && bigFont) fontMakeCurrent(bigFont);
+        fw = fontWidth((char *)text);
+        fontMakeCurrent(ghDefaultFont);
         if (fw > w) w = fw;
+        height += kind == XRHAND_LINE_BIG ? bh : lh;
     }
+    if (card && w < CARD_W) w = CARD_W;
     x0 = (MAIN_WindowWidth - w) / 2;
-    y0 = MAIN_WindowHeight / 10;
+    y0 = card ? (MAIN_WindowHeight - height) / 2 : MAIN_WindowHeight / 10;
+    if (y0 < 8) y0 = 8;
     r.x0 = x0 - 12;
     r.y0 = y0 - 8;
     r.x1 = x0 + w + 12;
-    r.y1 = y0 + n * lh + 8;
+    r.y1 = y0 + height + 8;
     rndTextureEnable(FALSE);
-    primRectTranslucent2(&r, colRGBA(0, 0, 0, 200));
+    primRectTranslucent2(&r, colRGBA(0, 0, 0, 245));
     primRectOutline2(&r, 1, COL_BORDER);
+    ty = y0;
+    if (card)
+    {
+        bool32 blend = glIsEnabled(GL_BLEND);
+        rectangle cr;
+        cr.x0 = (MAIN_WindowWidth - CARD_W) / 2;
+        cr.y0 = y0;
+        cr.x1 = cr.x0 + CARD_W;
+        cr.y1 = cr.y0 + CARD_H;
+        glEnable(GL_BLEND);
+        rndBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        rndTextureEnvironment(RTE_Modulate);
+        rndTextureEnable(TRUE);
+        trRGBTextureMakeCurrent(cardTex);
+        primRectSolidTexturedFullRectC2(&cr, colRGBA(255, 255, 255, 255));
+        rndTextureEnable(FALSE);
+        if (!blend) glDisable(GL_BLEND);
+        ty += CARD_H + 10;
+    }
+    if (bar)
+    {   // countdown: yellow while preparing, red while recording, green on the result
+        rectangle br;
+        color c = bar == XRHAND_BAR_PREP ? colRGB(255, 200, 40) : bar == XRHAND_BAR_REC ? colRGB(255, 60, 50) :
+                  colRGB(80, 220, 100);
+        br.x0 = x0;
+        br.y0 = ty;
+        br.x1 = x0 + (sdword)(w * remaining);
+        br.y1 = ty + BAR_H;
+        if (br.x1 > br.x0) primRectSolid2(&br, c);
+        br.x1 = x0 + w;
+        primRectOutline2(&br, 1, c);
+        ty += BAR_H + 8;
+    }
     for (i = 0; i < n; i++)
     {
         int kind = XRHAND_LINE_TEXT;
         const char *text = xrHandTestLine(i, &kind);
         color c = kind == XRHAND_LINE_TITLE ? COL_TITLE : kind == XRHAND_LINE_PROMPT ? colRGB(120, 255, 120) :
-                  kind == XRHAND_LINE_DIM ? COL_DESC : kind == XRHAND_LINE_WARN ? colRGB(255, 120, 80) : COL_NAME;
-        fontPrint(x0, y0 + i * lh, c, (char *)text);
+                  kind == XRHAND_LINE_DIM ? COL_DESC : kind == XRHAND_LINE_WARN ? colRGB(255, 120, 80) :
+                  kind == XRHAND_LINE_BIG ? colRGB(255, 220, 80) : COL_NAME;
+        if (kind == XRHAND_LINE_BIG && bigFont)
+        {
+            fontMakeCurrent(bigFont);
+            fontPrint((MAIN_WindowWidth - fontWidth((char *)text)) / 2, ty + 3, c, (char *)text);
+            fontMakeCurrent(ghDefaultFont);
+            ty += bh;
+            continue;
+        }
+        fontPrint(x0, ty, c, (char *)text);
+        ty += kind == XRHAND_LINE_BIG ? bh : lh;
     }
     fontMakeCurrent(old);
 }
