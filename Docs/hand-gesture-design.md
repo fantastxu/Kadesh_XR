@@ -112,13 +112,69 @@ Roles swap as with controllers, but the system gestures don't:
 | Command disc sector hover / run | Same as the controller radial menu, sounds instead of pulses |
 | Hand lost by tracking | Everything that hand held is released, a hint on the HUD |
 
-## 8. Microgestures (optional, after the recognition test)
+## 8. Configurable bindings (required from the first step)
+
+Requirement from the maintainer (2026-12-15): any gesture can later be moved to another function without code changes, and once the features exist there will be a binding menu. So the mapping of section 2 is **data, not code**: recognizers and actions are separate layers from H1 on.
+
+```
+ hand joints / aim / pinch values ──► gesture recognizers ──► gesture inputs ──► binding table ──► actions
+                                          (fixed code)          (named)          (config)        (xrcmd / keys / camera / discs)
+```
+
+**Gesture inputs** (named by role, `pointer.` / `modifier.`, so left-handed mode needs no second table), in three kinds:
+
+| Kind | Inputs | Meaning |
+|---|---|---|
+| Hold | `index.hold`, `middle.hold`, `palm_up` | Active while the gesture is held |
+| Tap | `index.tap`, `middle.tap`, microgesture `tap`, `swipe_left/right/forward/back` | Fires once (quick pinch: released within the threshold, no click on the other hand meanwhile) |
+| Drag | `fist.drag` | A start point and a 3D offset while held |
+
+**Actions**:
+
+| Kind | Examples | Source |
+|---|---|---|
+| Held key | `key:shift`, `key:ctrl`, `key:ctrl+alt`, `key:z`, `button:left`, `button:right` | Down while the input is held |
+| Command | `cmd:move`, `cmd:focus`, `cmd:esc`, `cmd:sensors`, `cmd:formation_next`, any `xrcmd` command | Runs once; the same command names as `xrcmd.c` and the radial menu |
+| Disc | `disc:modifiers`, `disc:commands` | Opens a disc; the modifier disc's sectors are themselves bindings (`held key` actions) |
+| Continuous | `camera:grab` | Uses a drag input's offset |
+
+**Compatibility rules** (checked when loading, invalid lines logged and ignored): a hold input takes a held key, a command (fires on press) or a disc; a tap input takes only a command; a drag input takes `camera:grab` or a disc that is picked by direction. Fixed, not bindable: the pointer aim ray, the system menu gesture (palm facing head + pinch on the left hand) and anything on the system's right-hand gesture. Two bindings on one input, or a tap and a hold on the same finger that the recognizer can't tell apart, are reported as conflicts.
+
+**Config file** `<data>/xr-hands.cfg` (plain text, the defaults of section 2 written out on first run, re-read when changed, like `xrcmd`). Sketch:
+
+```
+# input                  = action
+modifier.index.hold      = key:shift
+modifier.index.tap       = cmd:move
+modifier.middle.tap      = cmd:focus
+pointer.index.hold       = button:left
+pointer.middle.tap       = cmd:esc
+modifier.fist.drag       = disc:modifiers
+pointer.fist.drag        = camera:grab
+modifier.palm_up         = disc:commands
+disc.modifiers.up        = key:alt
+disc.modifiers.up_right  = key:z
+disc.modifiers.down_right = button:right
+disc.modifiers.down      = key:ctrl+shift
+disc.modifiers.down_left = key:ctrl
+disc.modifiers.up_left   = key:ctrl+alt
+# tuning
+param.quick_pinch_ms     = 250
+param.disc_drag_cm       = 3
+param.palm_up_ms         = 200
+```
+
+**Binding menu (later)**: a HANDS page in the XR settings menu (`xrmenu.c`), next to CONTROLS: lists each input with its action; pick an action from a list filtered by the compatibility rules; "test" mode that shows the live recognized gesture (the H0 readout reused); reset to defaults. The options' CONTROLLER page (`xrctlpage.c`) shows the current hand bindings from the same table, so the help text never goes stale.
+
+Option for later: give the controllers the same input/action table, so controller buttons become rebindable through the same menu. Not planned now; the action vocabulary is shared from the start so this stays possible.
+
+## 9. Microgestures (optional, after the recognition test)
 
 Meta's `XR_META_hand_tracking_microgestures` (Quest 2/Pro/3, runtime v74+) adds five boolean paths per hand to the `XR_EXT_hand_interaction` profile: thumb tap on the middle segment of the index finger, and thumb swipes left / right / forward / backward along it. They fire once at the end of the motion, like a D-pad. The hand pose they need (thumb raised above the index finger, other fingers slightly curled, not a fist) is close to the loose fist, so they may conflict with the fist detection of sections 3 and 4.
 
 Candidate use, only if the test shows they coexist with fist and pinch: left hand swipe left/right = previous/next formation, swipe forward/backward = focus forward/back, tap = sensors manager. Until then those functions live in the command disc.
 
-## 9. Recognition test first (step H0)
+## 10. Recognition test first (step H0)
 
 Before implementation, a small test mode in the game, worn by the maintainer:
 
@@ -130,19 +186,20 @@ Before implementation, a small test mode in the game, worn by the maintainer:
 
 XR Operator can inject hand poses (`openxr_set_hand_pose`, `openxr_hand_gesture`) for automated checks of the logic, but injected poses are ideal data: recognition rates need a person wearing the headset.
 
-## 10. Implementation steps (draft)
+## 11. Implementation steps (draft)
 
 | Step | Content | Acceptance |
 |---|---|---|
-| H0 | Recognition test (section 9) | Data in hand; open decisions settled |
-| H1 | Hand interaction profile: right aim ray + index pinch as left button, automatic switch between controllers and hands, release on tracking loss | Menus and tutorial clicks work with hands |
+| H0 | Recognition test (section 10) | Data in hand; open decisions settled |
+| H1 | Binding layer (section 8: recognizers → named inputs → `xr-hands.cfg` → actions) with the defaults; hand interaction profile: right aim ray + index pinch as left button, automatic switch between controllers and hands, release on tracking loss | Menus and tutorial clicks work with hands |
 | H2 | Left index pinch Shift / quick pinch move, middle pinches focus / Esc | Tutorial lessons on selection, focus and movement with hands |
 | H3 | Modifier disc | Attack, guard, force attack, special ability with hands |
 | H4 | Grab the world | Camera lessons with hands |
 | H5 | Command disc on the palm, feedback sounds and labels, left-handed mode | Whole tutorial without controllers |
 | H6 | Optional microgestures | Per H0 data |
+| H7 | HANDS binding page in the XR settings menu (section 8); CONTROLLER help page reads the table | Rebinding a gesture in the headset works without a rebuild |
 
-## 11. Open questions
+## 12. Open questions
 
 - Middle pinch reliability (focus and Esc depend on it).
 - Wrist-forward condition for the modifier disc.
