@@ -18,8 +18,7 @@ the since-removed `engine/zarchive/`); they are not in the current source tree o
 **No game data is included.** You need your own legal copy of the game
 (Homeworld Remastered Collection on Steam), from which you copy three files to the headset.
 
-> Developer notes and daily dev logs under [`Docs/`](Docs/) are written in Chinese.
-> This README, [INSTALL.md](INSTALL.md) and the code comments are in English.
+> Developer notes (plans, design docs) and the daily dev logs are under [`Docs/`](Docs/).
 
 ## In the headset
 

@@ -134,7 +134,8 @@ def report(session_id, date):
         return None
     wall, active = durations(stamps)
     lines = [f"**Session `{session_id[:8]}`**: {stamps[0]:%H:%M} – {stamps[-1]:%H:%M}, "
-             f"wall clock {fmt_td(wall)}, active {fmt_td(active)} (gaps over {int(IDLE_GAP.total_seconds() // 60)} minutes not counted)",
+             f"wall clock {fmt_td(wall)}, active {fmt_td(active)} "
+             f"(gaps over {int(IDLE_GAP.total_seconds() // 60)} minutes not counted)",
              "",
              "| Scope | Requests | Total input | Uncached input | Cache write | Cache read | Output |",
              "|---|---|---|---|---|---|---|"]
@@ -164,7 +165,8 @@ def report(session_id, date):
     lines.append(row("**Total**", grand))
     lines.append("")
     if agents:
-        lines.append(f"Subagents ({len(agents)}): " + "; ".join(
+        noun = "subagent" if len(agents) == 1 else "subagents"
+        lines.append(f"{len(agents)} {noun}: " + "; ".join(
             f"{name} from {start:%H:%M}, took {fmt_td(wall)}" for name, start, wall in agents))
     else:
         lines.append("Subagents: none")
