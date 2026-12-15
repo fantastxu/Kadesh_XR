@@ -374,6 +374,9 @@ static int singlePass = 1;
 // 3B: the render layer's own shaders and vertex buffers for the hot paths (rlayer.c), else the
 // old gl4es path. In the XR menu for comparing; saved.
 static int newRenderer = 1;
+// Frame rate counter on the HUD (render.c): off by default (it was always on for 4b-11
+// performance testing); XR menu SHOW FPS, saved.
+static int showFps = 0;
 
 // Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
 static Uint64 fpsWindowStart;
@@ -427,14 +430,15 @@ static void loadSettings(void)
         }
         if (sscanf(line, "singlepass=%d", &v) == 1) singlePass = v != 0;
         if (sscanf(line, "newrenderer=%d", &v) == 1) newRenderer = v != 0;
+        if (sscanf(line, "showfps=%d", &v) == 1) showFps = v != 0;
         if (sscanf(line, "cheatru=%d", &v) == 1) xrCheatSet(XRCHEAT_INFINITE_RU, v);
         if (sscanf(line, "cheatbuild=%d", &v) == 1) xrCheatSet(XRCHEAT_FAST_BUILD, v);
         if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
         if (sscanf(line, "lefthanded=%d", &v) == 1) leftHandedCfg = v != 0;
     }
     fclose(f);
-    LOGI("settings: scale preset %d (%s), eye resolution %d%%", scalePreset, scalePresets[scalePreset].name,
-         (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f));
+    LOGI("settings: scale preset %d (%s), eye resolution %d%%, show fps %d", scalePreset,
+         scalePresets[scalePreset].name, (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f), showFps);
 }
 
 static void saveSettings(void)
@@ -443,10 +447,10 @@ static void saveSettings(void)
     if (!f) { LOGE("can't write %s", settingsPath); return; }
     // (lefthanded= always written: from then on the cfg decides, not xr-left-handed)
     fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n"
-            "lefthanded=%d\n",
+            "lefthanded=%d\nshowfps=%d\n",
             scalePreset, eyeResolution, singlePass, newRenderer,
             xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS),
-            xrLeftHanded());
+            xrLeftHanded(), showFps);
     fclose(f);
 }
 
@@ -481,7 +485,8 @@ static void setEyeResolution(int r)
 
 /*-----------------------------------------------------------------------------
     XR menu items (drawn by xrmenu.c). Main page: a header and the scale presets, a
-    header and the eye resolutions, a header, CONTROLS > and CHEATS >, which open
+    header and the eye resolutions with the BOTH EYES IN ONE PASS, NEW RENDERER and
+    SHOW FPS toggles, a header, CONTROLS > and CHEATS >, which open
     the CONTROLS page (the LEFT-HANDED switch above the controller page's mapping
     and radial menu, xrctlpage.c) and the CHEATS page (toggles and actions from
     xrcheats.c). BACK or B returns.
@@ -491,7 +496,8 @@ static void setEyeResolution(int r)
 #define MENU_RES_FIRST   (MENU_RES_HEADER + 1)
 #define MENU_SINGLE_PASS (MENU_RES_FIRST + EYE_RES_COUNT)   // toggle: both eyes in one pass
 #define MENU_NEW_RENDERER (MENU_SINGLE_PASS + 1) // toggle: render layer (3B)
-#define MENU_GAME_HEADER (MENU_NEW_RENDERER + 1)
+#define MENU_SHOW_FPS    (MENU_NEW_RENDERER + 1) // toggle: frame rate counter on the HUD
+#define MENU_GAME_HEADER (MENU_SHOW_FPS + 1)
 #define MENU_CONTROLS    (MENU_GAME_HEADER + 1)     // opens the CONTROLS page
 #define MENU_CHEATS      (MENU_CONTROLS + 1)        // opens the CHEATS page
 #define MENU_ITEM_COUNT  (MENU_CHEATS + 1)
@@ -530,6 +536,7 @@ static void setLeftHanded(int left);
 int xrMenuIsOpen(void) { return menuOpen; }
 int xrSinglePassStereo(void) { return singlePass; }
 int xrNewRenderer(void) { return newRenderer; }
+int xrShowFps(void) { return showFps; }
 int xrMenuItemCount(void)
 {
     return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : menuPage == MENU_PAGE_CONTROLS ? CTL_ITEM_COUNT
@@ -672,6 +679,13 @@ void xrMenuItemGet(int i, XrMenuItem *item)
                                         : "Off: everything is drawn through the old path (gl4es).";
         item->selected = newRenderer;
     }
+    else if (i == MENU_SHOW_FPS)
+    {
+        item->name = "SHOW FPS";
+        item->description = showFps ? "On: the frame rate is shown at the top of the view."
+                                    : "Off: no frame rate counter (it is still shown in this menu).";
+        item->selected = showFps;
+    }
     else if (i < MENU_GAME_HEADER)
     {
         int r = i - MENU_RES_FIRST;
@@ -757,6 +771,12 @@ static void menuItemActivate(int i)
         newRenderer = !newRenderer;
         saveSettings();
         LOGI("new renderer: %s", newRenderer ? "on" : "off");
+    }
+    else if (i == MENU_SHOW_FPS)
+    {
+        showFps = !showFps;
+        saveSettings();
+        LOGI("show fps: %s", showFps ? "on" : "off");
     }
     else if (i >= MENU_RES_FIRST && i < MENU_SINGLE_PASS) setEyeResolution(i - MENU_RES_FIRST);
     else if (i == MENU_CHEATS)

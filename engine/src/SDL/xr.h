@@ -44,6 +44,7 @@ int xrPassEye(int pass);
 // right eye beside it); xrPassEndStereo() then copies both halves (instead of xrPassEnd(0/1)).
 int xrSinglePassStereo(void);
 int xrNewRenderer(void);         // XR menu NEW RENDERER (3B render layer)
+int xrShowFps(void);             // XR menu SHOW FPS: frame rate counter on the HUD
 void xrPassEndStereo(void);
 void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 // Stereo UI layer: the full pass after eye passes that drew the 3D scene is drawn transparent

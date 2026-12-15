@@ -96,6 +96,9 @@
 #include "xrcheats.h"
 #endif
 
+// Window title (Mac/desktop; on Android the app label comes from the manifest).
+#define HW_WINDOW_TITLE "Kadesh XR"
+
 #if defined _MSC_VER
 	#define isnan(x) _isnan(x)
 #endif
@@ -989,7 +992,7 @@ bool32 setupPixelFormat()
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+    if (!(sdlwindow=SDL_CreateWindow(HW_WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
         MAIN_WindowWidth, MAIN_WindowHeight, flags)))
         return FALSE;
 
@@ -999,7 +1002,7 @@ bool32 setupPixelFormat()
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+    if (!(sdlwindow=SDL_CreateWindow(HW_WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
         MAIN_WindowWidth, MAIN_WindowHeight, flags)))
         return FALSE;
 
@@ -1073,7 +1076,7 @@ bool32 setupPixelFormat()
             gl4esReady = TRUE;
         }
     }
-    if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+    if (!(sdlwindow=SDL_CreateWindow(HW_WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
         MAIN_WindowWidth, MAIN_WindowHeight, flags)))
         return FALSE;
 
@@ -1098,7 +1101,7 @@ bool32 setupPixelFormat()
 	    SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, MSAA );
 	}
 
-	while (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+	while (!(sdlwindow=SDL_CreateWindow(HW_WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
 		MAIN_WindowWidth, MAIN_WindowHeight, flags)))
 	{
         if (MSAA < 2)
@@ -1106,7 +1109,7 @@ bool32 setupPixelFormat()
             SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, 0 );
             SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, 0 );
 
-            if (!(sdlwindow=SDL_CreateWindow("HomeworldSDL", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+            if (!(sdlwindow=SDL_CreateWindow(HW_WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
                 MAIN_WindowWidth, MAIN_WindowHeight, flags)))
             {
             fprintf (stderr, "Couldn't set video mode: %s\n", SDL_GetError ());
@@ -5794,8 +5797,8 @@ DEFINE_TASK(rndRenderTask)
 #endif
             mouseDraw();                                        //draw mouse atop everything
 #ifdef HW_ENABLE_XR
-            if (xrIsActive())
-            {   // 4b-11 performance testing: frame rate always on screen (top centre)
+            if (xrIsActive() && xrShowFps())
+            {   // frame rate at the top centre (XR menu SHOW FPS, off by default)
                 char fpsText[32];
                 rectangle fpsRect;
                 fonthandle fpsFontSave = fontCurrentGet();

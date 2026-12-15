@@ -840,7 +840,7 @@ void versionNumDraw(featom *atom, regionhandle region)
     strcpy(versionstr, strGetString(strVersion));
     strcat(versionstr, " ");
     strcat(versionstr, networkVersion);
-    strcat(versionstr, ".");
+    strcat(versionstr, " ");    // "Kadesh XR 0.1.0" (was "."; networkVersion has a space now)
     strcat(versionstr, HOMEWORLD_BUILD_VERSION);
 
     dbgAssertOrIgnore(strlen(versionstr) < 70);

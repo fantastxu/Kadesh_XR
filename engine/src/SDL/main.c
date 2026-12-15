@@ -248,7 +248,9 @@ bool32 noMinimizeAltTab = FALSE;
 //options altered by a password function:
 bool32 mainCDCheckEnabled = TRUE;
 
-char networkVersion[MAX_NETWORKVERSION_STRING_LEN] = "GardensOfKadesh";
+// Kadesh XR: our name, shown before HOMEWORLD_BUILD_VERSION in the main menu and pause screen
+// (the version comes from VERSION at the repository root, scripts/version.sh). Upstream: "GardensOfKadesh".
+char networkVersion[MAX_NETWORKVERSION_STRING_LEN] = "Kadesh XR";
 
 char languageVersion[50] = "";    // constructed at beginning of program
 

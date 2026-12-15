@@ -8,6 +8,8 @@ BUILD="$ROOT/engine/build-mac"
 if [ ! -d "$BUILD" ]; then
     meson setup "$BUILD" "$ROOT/engine" --buildtype=debugoptimized -Db_sanitize=none -Dmovies=false
 fi
+# Version shown in the game: VERSION-dev <hash> (scripts/version.sh).
+"$ROOT/scripts/version.sh" --configure "$BUILD"
 ninja -C "$BUILD"
 
 if [ "${1:-}" = "--run" ]; then

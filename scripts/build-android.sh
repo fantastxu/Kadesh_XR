@@ -3,7 +3,7 @@
 # Usage: scripts/build-android.sh [--install] [--xr-operator | --release]
 #   --install      adb install, launch, follow logcat
 #   --xr-operator  bundle the Meta XR Operator API layer (AI agent MCP access; debug use only)
-#   --release      signed release APK (versionName/versionCode from build.gradle). Signing
+#   --release      signed release APK (versionName/versionCode from VERSION, via build.gradle). Signing
 #                  settings come from $KADESH_SIGNING_PROPERTIES, default
 #                  ~/.kadesh-xr/release-signing.properties (outside the repository).
 set -euo pipefail
@@ -74,6 +74,12 @@ if [ ! -d "$BUILD" ]; then
         --buildtype=debugoptimized \
         -Ddebug_asserts=false \
         -Dmovies=false
+fi
+# Version shown in the game: VERSION (release) or VERSION-dev <hash> (scripts/version.sh).
+if [ "$RELEASE" = 1 ]; then
+    "$ROOT/scripts/version.sh" --release --configure "$BUILD"
+else
+    "$ROOT/scripts/version.sh" --configure "$BUILD"
 fi
 ninja -C "$BUILD"
 
