@@ -46,9 +46,25 @@ def load(path, date):
     return sorted(stamps), usage
 
 
+# Optional, local only (gitignored): one regex per line; subagent labels that match are
+# shown as PRIVATE_LABEL in the public dev log.
+PRIVATE_LABELS_FILE = ROOT / "scripts" / "session-stats.private"
+PRIVATE_LABEL = "private task"
+
+
+def private_patterns():
+    try:
+        lines = PRIVATE_LABELS_FILE.read_text().splitlines()
+    except OSError:
+        return []
+    return [re.compile(l.strip(), re.I) for l in lines if l.strip() and not l.lstrip().startswith("#")]
+
+
 def clean_label(text, limit=60):
     """One short line, safe inside a markdown table cell."""
     text = " ".join(str(text).split()).replace("|", "/").replace("`", "'")
+    if any(p.search(text) for p in private_patterns()):
+        return PRIVATE_LABEL
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 

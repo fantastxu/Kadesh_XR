@@ -46,3 +46,6 @@ recordings/
 
 # Chinese originals of the docs (local only, never commit; the English docs are the only version in the repo)
 /Docs/zh/
+
+# Local list of subagent labels hidden in the public dev log
+/scripts/session-stats.private
