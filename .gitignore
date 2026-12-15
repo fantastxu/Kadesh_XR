@@ -40,3 +40,6 @@ recordings/
 *.keystore
 *.jks
 *signing.properties
+
+# Local-only notes (never on GitHub)
+/Docs/share/

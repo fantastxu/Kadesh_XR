@@ -11,7 +11,9 @@ game is played with the Quest Touch controllers.
 It is an **unofficial, non-commercial fan project**, forked from
 [Gardens of Kadesh](https://gitlab.com/gardens-of-kadesh/gardens-of-kadesh) (GoK), the
 community continuation of the Homeworld source code that Relic Entertainment released in 2003.
-The full GoK history is kept under [`engine/`](engine/).
+The full GoK history is kept under [`engine/`](engine/). That history is GoK's own, unchanged,
+and includes files GoK archived from the original 1999 release in the past (for example under
+the since-removed `engine/zarchive/`); they are not in the current source tree or in the APK.
 
 **No game data is included.** You need your own legal copy of the game
 (Homeworld Remastered Collection on Steam), from which you copy three files to the headset.
