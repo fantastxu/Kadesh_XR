@@ -186,6 +186,14 @@ Before implementation, a small test mode in the game, worn by the maintainer:
 
 XR Operator can inject hand poses (`openxr_set_hand_pose`, `openxr_hand_gesture`) for automated checks of the logic, but injected poses are ideal data: recognition rates need a person wearing the headset.
 
+**H0 test mode (implemented, `src/SDL/xrhand.c`)**. At startup the game logs the runtime's extension list and enables `XR_EXT_hand_tracking`, `XR_EXT_hand_interaction`, `XR_FB_hand_tracking_aim` and `XR_META_hand_tracking_microgestures` when offered (Quest 3, 2026-12-15: all four). A second action set with bindings only for `/interaction_profiles/ext/hand_interaction_ext` (pinch/grasp/aim_activate values and ready flags, the five microgestures) is attached together with the controller set; interaction profile changes are logged (`interaction profile left hand: ...`). Hand input never drives the game. Logcat tag `HWHAND`.
+
+- `adb shell setprop debug.hw.handtest 1`: live readout on the HUD (per hand: shapes, pinch strengths, profile values, curls, thumb distances, palm direction, hand position relative to the head, last microgesture) and a compact `HWHAND` line at 2 Hz. `0` turns it off (the hand set is not synced and no trackers are located then). Re-read twice a second.
+- `adb shell setprop debug.hw.handtest 2`: guided test, 45 steps (relaxed; per hand left first: index/middle pinch held, fist, fist forward, palm up, palm down, three-finger curl, index-only curl, thumb on index side, pointing, thumbs up, 10 quick index/middle pinches, fist open/close x10; left fist drag 5 cm in 6 directions; microgestures tap/swipes x5 per hand), each 3 s GET READY then 10 s HOLD. Setting it to 2 again after 0 starts a new run.
+- `adb shell setprop debug.hw.handtest_next <new value>`: any change of the value advances (the value must differ from the last one, e.g. `$(date +%s)`); `prev` goes back a step, `restart` to the first.
+- Results: `/sdcard/Android/data/me.bowie.kadeshxr/files/handtest/<yyyymmdd-hhmmss>.csv` (one row per hand per frame: tracking state, aim flags, all raw values, derived palm direction and shape bits, microgesture events, head/aim/palm poses and all 26 joints in LOCAL space, so thresholds can be re-derived offline) and `<same>-summary.txt` (per step and hand, over the hold phase: tracking-lost fraction, fraction of frames each shape fired, counted edges per detector, mean/sd/min/max of every raw value, drag vectors). The summaries also go to logcat.
+- A hand out of view keeps `isActive` true with the palm's location flags 0 and stale values: such frames count as "not tracked".
+
 ## 11. Implementation steps (draft)
 
 | Step | Content | Acceptance |

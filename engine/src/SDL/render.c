@@ -92,6 +92,7 @@
 #ifdef HW_ENABLE_XR
 #include "xr.h"
 #include "xrmenu.h"
+#include "xrhand.h"
 #include "xrradial.h"
 #include "xrcheats.h"
 #endif
@@ -5815,6 +5816,10 @@ DEFINE_TASK(rndRenderTask)
                 primRectTranslucent2(&fpsRect, colRGBA(0, 0, 0, 160));
                 fontPrint(fpsX, fpsY, colRGB(255, 255, 0), fpsText);
                 fontMakeCurrent(fpsFontSave);
+            }
+            if (xrIsActive() && xrHandTestMode())
+            {   // hand tracking test readout (debug.hw.handtest, xrhand.c)
+                xrHandTestDraw();
             }
 #endif
 

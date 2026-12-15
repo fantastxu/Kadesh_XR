@@ -54,6 +54,8 @@ void rlGl4esSitesLog(double frames);
 
 #include <SDL2/SDL.h>
 
+#include "xrhand.h"     // after openxr.h: its OpenXR part
+
 #define TAG "HWXR"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
@@ -190,6 +192,7 @@ int xrLeftHanded(void)
 }
 
 static XrActionSet actionSet;
+static XrActionSet handActionSet;   // hand tracking test (xrhand.c), synced only while it runs
 static XrAction aimAction, triggerAction, gripAction, stickAction, stickClickAction;
 static XrAction primaryAction, secondaryAction, menuAction;   // A/X, B/Y, left menu
 static XrAction hapticAction;                                  // vibration output (R-1)
@@ -842,6 +845,12 @@ static int createInstance(JavaVM *vm, jobject activity)
     pxrGetInstanceProcAddr(XR_NULL_HANDLE, "xrCreateInstance", (PFN_xrVoidFunction *)&createInstanceFn);
     if (!createInstanceFn) { LOGE("missing xrCreateInstance"); return 0; }
 
+    const char *extensions[8] = {
+        XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
+        XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
+    };
+    int extensionCount = 2;
+
     // Optional: layer super-sampling / sharpening (sharper UI text on the screen quad).
     PFN_xrEnumerateInstanceExtensionProperties enumExt = NULL;
     pxrGetInstanceProcAddr(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties", (PFN_xrVoidFunction *)&enumExt);
@@ -859,17 +868,15 @@ static int createInstance(JavaVM *vm, jobject activity)
                     if (!strcmp(props[i].extensionName, XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME))
                         haveLayerSettings = 1;
                 }
+                if (haveLayerSettings) extensions[extensionCount++] = XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME;
+                // hand tracking test (H0, xrhand.c); also logs the whole list
+                extensionCount = xrHandPickExtensions(props, n, extensions, extensionCount, 8);
             }
             SDL_free(props);
         }
     }
     LOGI("%s: %s", XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME, haveLayerSettings ? "yes" : "no");
 
-    const char *extensions[3] = {
-        XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
-        XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
-        XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME,
-    };
     XrInstanceCreateInfoAndroidKHR android = {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     android.applicationVM = vm;
     android.applicationActivity = activity;
@@ -880,7 +887,7 @@ static int createInstance(JavaVM *vm, jobject activity)
     ci.applicationInfo.applicationVersion = 1;
     strncpy(ci.applicationInfo.engineName, "HomeworldSDL", XR_MAX_ENGINE_NAME_SIZE - 1);
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ci.enabledExtensionCount = haveLayerSettings ? 3 : 2;
+    ci.enabledExtensionCount = (uint32_t)extensionCount;
     ci.enabledExtensionNames = extensions;
     if (!XR_CHECK(createInstanceFn(&ci, &instance))) return 0;
 
@@ -1105,9 +1112,14 @@ static int createActions(void)
     ipsb.suggestedBindings = bindings;
     if (!XR_CHECK(pxrSuggestInteractionProfileBindings(instance, &ipsb))) return 0;
 
+    // The hand test's set (xrhand.c, hand interaction profile only) is attached in the same call:
+    // xrAttachSessionActionSets can be called once per session.
+    XrActionSet sets[2] = {actionSet, XR_NULL_HANDLE};
+    handActionSet = xrHandSetup(pxrGetInstanceProcAddr, instance, systemId, session, localSpace, handPath);
+    if (handActionSet) sets[1] = handActionSet;
     XrSessionActionSetsAttachInfo ai = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
-    ai.countActionSets = 1;
-    ai.actionSets = &actionSet;
+    ai.countActionSets = handActionSet ? 2 : 1;
+    ai.actionSets = sets;
     if (!XR_CHECK(pxrAttachSessionActionSets(session, &ai))) return 0;
 
     for (int h = 0; h < 2; h++)
@@ -1221,6 +1233,10 @@ static void pollEvents(void)
         if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
         {
             handleSessionState(((XrEventDataSessionStateChanged *)&ev)->state);
+        }
+        else if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED)
+        {
+            xrHandProfileChanged();
         }
         ev.type = XR_TYPE_EVENT_DATA_BUFFER;
         ev.next = NULL;
@@ -2136,11 +2152,13 @@ static void updateInput(XrTime time, XrDuration period)
         return;
     }
 
-    XrActiveActionSet active = {actionSet, XR_NULL_PATH};
+    int handTest = xrHandFrameStart() && handActionSet;     // debug.hw.handtest (xrhand.c)
+    XrActiveActionSet active[2] = {{actionSet, XR_NULL_PATH}, {handActionSet, XR_NULL_PATH}};
     XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO};
-    si.countActiveActionSets = 1;
-    si.activeActionSets = &active;
+    si.countActiveActionSets = handTest ? 2 : 1;
+    si.activeActionSets = active;
     if (!XR_SUCCEEDED(pxrSyncActions(session, &si))) return;
+    if (xrHandTestMode()) xrHandUpdate(time);   // measures and shows only, never drives the game
 
     HandInput p, m;
     readHand(pointerHand, &p);

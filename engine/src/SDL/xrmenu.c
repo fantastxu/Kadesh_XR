@@ -11,6 +11,7 @@
 #include <stdio.h>
 
 #include "xrmenu.h"
+#include "xrhand.h"
 
 #include "Color.h"
 #include "font.h"
@@ -204,6 +205,47 @@ void xrMenuDraw(void)
     fontPrintCentreCentreRectangle(&l.closeButton, COL_NAME, (char *)xrMenuCloseLabel());
     fontPrint(l.panel.x0 + PANEL_PAD, l.hintY, COL_HINT, (char *)xrMenuHint());
 
+    fontMakeCurrent(old);
+}
+
+/*-----------------------------------------------------------------------------
+    Hand tracking test readout (debug.hw.handtest, xrhand.c): text lines on a dark
+    box in the upper middle of the window (on the HUD in stereo, like the FPS counter).
+-----------------------------------------------------------------------------*/
+void xrHandTestDraw(void)
+{
+    sdword n = xrHandTestLineCount(), i, w = 0, lh, x0, y0;
+    rectangle r;
+    fonthandle old = fontMakeCurrent(ghDefaultFont);
+
+    if (n <= 0)
+    {
+        fontMakeCurrent(old);
+        return;
+    }
+    lh = fontHeight(" ") + 3;
+    for (i = 0; i < n; i++)
+    {
+        sdword fw = fontWidth((char *)xrHandTestLine(i, NULL));
+        if (fw > w) w = fw;
+    }
+    x0 = (MAIN_WindowWidth - w) / 2;
+    y0 = MAIN_WindowHeight / 10;
+    r.x0 = x0 - 12;
+    r.y0 = y0 - 8;
+    r.x1 = x0 + w + 12;
+    r.y1 = y0 + n * lh + 8;
+    rndTextureEnable(FALSE);
+    primRectTranslucent2(&r, colRGBA(0, 0, 0, 200));
+    primRectOutline2(&r, 1, COL_BORDER);
+    for (i = 0; i < n; i++)
+    {
+        int kind = XRHAND_LINE_TEXT;
+        const char *text = xrHandTestLine(i, &kind);
+        color c = kind == XRHAND_LINE_TITLE ? COL_TITLE : kind == XRHAND_LINE_PROMPT ? colRGB(120, 255, 120) :
+                  kind == XRHAND_LINE_DIM ? COL_DESC : kind == XRHAND_LINE_WARN ? colRGB(255, 120, 80) : COL_NAME;
+        fontPrint(x0, y0 + i * lh, c, (char *)text);
+    }
     fontMakeCurrent(old);
 }
 
