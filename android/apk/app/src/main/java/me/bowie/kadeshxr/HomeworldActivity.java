@@ -6,6 +6,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
 
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
@@ -22,6 +24,23 @@ public class HomeworldActivity extends SDLActivity {
     // The game renders into SDL's window surface, which xr.c copies onto a virtual screen.
     // An immersive app has no panel to size the surface, so fix it at the game's 4:3 shape.
     static final int SURFACE_WIDTH = 1280, SURFACE_HEIGHT = 960;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        // Without the game data the engine can't start: show a 2D panel that says what to copy
+        // where (MissingDataActivity) instead of a black immersive view. SDLActivity.onCreate
+        // still runs (Android requires the super call); the SDL thread only starts once the
+        // surface is ready and the activity resumed, which a finishing activity never is.
+        boolean missing = !MissingDataActivity.dataPresent(this);
+        if (missing) {
+            Log.w("Homeworld", "game data missing in " + MissingDataActivity.dataDir(this) + ", showing MissingDataActivity");
+            Intent i = new Intent(this, MissingDataActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        }
+        super.onCreate(savedInstanceState);
+        if (missing) finish();
+    }
 
     @Override
     protected SDLSurface createSDLSurface(Context context) {

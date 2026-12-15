@@ -118,6 +118,18 @@
             </intent-filter>
             -->
         </activity>
+
+        <!-- Shown instead of the game when the game data is missing. No VR category: Quest opens
+             it as a 2D panel. Its own task, so it isn't part of the immersive activity's task. -->
+        <activity android:name="me.bowie.kadeshxr.MissingDataActivity"
+            android:label="@string/app_name"
+            android:exported="false"
+            android:taskAffinity="me.bowie.kadeshxr.setup"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault"
+            android:screenOrientation="landscape">
+            <layout android:defaultWidth="1024dp" android:defaultHeight="768dp" />
+        </activity>
     </application>
 
 </manifest>
