@@ -4,7 +4,8 @@ This project makes use of the following third-party libraries
 
 ## SDL2 
 
-The Simple DirectMedia Layer (SDL) library is licensed under the LGPL.
+The Simple DirectMedia Layer (SDL) library is licensed under the zlib license
+(SDL 2.0 and later; SDL 1.2 was LGPL).
 It is a key component of this project and the foundation for cross-platform compatibility.
 The source code to SDL is available at
 
