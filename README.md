@@ -17,6 +17,26 @@ The full GoK history is kept under [`engine/`](engine/).
 > Developer notes and daily dev logs under [`Docs/`](Docs/) are written in Chinese.
 > This README, [INSTALL.md](INSTALL.md) and the code comments are in English.
 
+## How it is made: AI-assisted development
+
+Kadesh XR is developed with [Claude Code](https://claude.com/claude-code), Anthropic's AI
+coding agent. Almost all of the code, scripts and documentation in this fork were written by
+Claude Code, directed by the maintainer (Bowie), who sets the goals, makes the design decisions,
+plays every change in the headset and decides what ships.
+
+What that means in practice:
+
+- **Every change is built and run on a real Quest 3.** Rendering, input and performance work
+  is checked on the device (logcat, headset captures, Perfetto/GPU profiling), not only on the
+  desktop build.
+- **Nothing is hidden.** The daily dev logs in [`Docs/devlog/`](Docs/devlog/) record what was
+  done and why, the bugs found and their root causes, measurements, commit hashes, and the time
+  and AI token usage of each session. Plans and design notes are in [`Docs/`](Docs/).
+- **This is a separate fork.** Its changes are not submitted to Gardens of Kadesh; GoK's own
+  history is kept unchanged under [`engine/`](engine/).
+
+Bug reports, questions and reviews of the code are welcome: see [Contact](#contact).
+
 ## Requirements
 
 - Meta Quest 3 (Quest 3S, Quest Pro and Quest 2 are allowed by the manifest but untested).
