@@ -11,8 +11,8 @@ ANDROID_ABI=arm64-v8a
 ADB="$ANDROID_SDK/platform-tools/adb"
 
 # Must match applicationId in android/apk/app/build.gradle.
-APP_ID="org.homeworldxr.homeworld"
-APP_ACTIVITY="org.homeworldxr.homeworld.HomeworldActivity"  # subclass of SDL's SDLActivity
+APP_ID="me.bowie.kadeshxr"
+APP_ACTIVITY="me.bowie.kadeshxr.HomeworldActivity"  # subclass of SDL's SDLActivity
 # Where the game looks for data on the device (SDL_AndroidGetExternalStoragePath).
 DEVICE_DATA_DIR="/sdcard/Android/data/$APP_ID/files"
 

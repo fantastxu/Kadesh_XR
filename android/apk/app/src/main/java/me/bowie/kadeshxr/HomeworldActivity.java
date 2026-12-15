@@ -1,4 +1,4 @@
-package org.homeworldxr.homeworld;
+package me.bowie.kadeshxr;
 
 import android.util.Log;
 import android.view.InputDevice;

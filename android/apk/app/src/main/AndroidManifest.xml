@@ -89,7 +89,7 @@
         <meta-data android:name="SDL_ENV.SDL_IOS_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight"/>
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
      
-        <activity android:name="org.homeworldxr.homeworld.HomeworldActivity"
+        <activity android:name="me.bowie.kadeshxr.HomeworldActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
