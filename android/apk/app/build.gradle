@@ -12,6 +12,8 @@ android {
         namespace "org.libsdl.app"
     }
     compileSdkVersion 34
+    // Lets the release build strip debug symbols from the native libraries. Keep in sync with NDK_VERSION in scripts/env.sh.
+    ndkVersion "27.0.11902837"
     defaultConfig {
         // Java classes stay in org.libsdl.app (SDL's JNI binds to that name); only the app ID changes.
         // Keep in sync with APP_ID in scripts/env.sh.
@@ -19,11 +21,32 @@ android {
         minSdkVersion 29
         targetSdkVersion 32
         versionCode 1
-        versionName "1.0"
+        versionName "0.1.0"
         ndk { abiFilters "arm64-v8a" }
+    }
+    // Release signing: keystore path, alias and passwords come from a properties file outside
+    // the repository (scripts/build-android.sh --release checks it and explains how to make one).
+    def signingFile = file(System.getenv('KADESH_SIGNING_PROPERTIES') ?:
+            (System.getProperty('user.home') + '/.kadesh-xr/release-signing.properties'))
+    if (signingFile.exists()) {
+        def sp = new Properties()
+        signingFile.withInputStream { sp.load(it) }
+        signingConfigs {
+            release {
+                storeFile file(sp.getProperty('storeFile'))
+                storePassword sp.getProperty('storePassword')
+                keyAlias sp.getProperty('keyAlias')
+                keyPassword sp.getProperty('keyPassword')
+            }
+        }
     }
     buildTypes {
         release {
+            if (signingFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+            debuggable false
+            // Keep R8 off: SDL's JNI looks up org.libsdl.app classes and methods by name.
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

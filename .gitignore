@@ -35,3 +35,8 @@ recordings/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Signing keys and their settings (kept outside the repo, ignored here too just in case)
+*.keystore
+*.jks
+*signing.properties

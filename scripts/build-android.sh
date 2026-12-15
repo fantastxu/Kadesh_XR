@@ -1,20 +1,53 @@
 #!/usr/bin/env bash
-# Build engine for Android arm64 and package a debug APK.
-# Usage: scripts/build-android.sh [--install] [--xr-operator]
+# Build engine for Android arm64 and package a debug (default) or signed release APK.
+# Usage: scripts/build-android.sh [--install] [--xr-operator | --release]
 #   --install      adb install, launch, follow logcat
 #   --xr-operator  bundle the Meta XR Operator API layer (AI agent MCP access; debug use only)
+#   --release      signed release APK (versionName/versionCode from build.gradle). Signing
+#                  settings come from $KADESH_SIGNING_PROPERTIES, default
+#                  ~/.kadesh-xr/release-signing.properties (outside the repository).
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
 INSTALL=0
 XR_OPERATOR=0
+RELEASE=0
 for arg in "$@"; do
     case "$arg" in
         --install) INSTALL=1 ;;
         --xr-operator) XR_OPERATOR=1 ;;
+        --release) RELEASE=1 ;;
         *) echo "unknown option: $arg" >&2; exit 1 ;;
     esac
 done
+if [ "$RELEASE" = 1 ] && [ "$XR_OPERATOR" = 1 ]; then
+    echo "--release and --xr-operator can't be combined: XR Operator is for debug builds only." >&2
+    exit 1
+fi
+if [ "$RELEASE" = 1 ]; then
+    SIGNING="${KADESH_SIGNING_PROPERTIES:-$HOME/.kadesh-xr/release-signing.properties}"
+    if [ ! -f "$SIGNING" ]; then
+        KEYTOOL="$JAVA_HOME/bin/keytool"
+        cat >&2 <<EOM
+Release signing settings not found: $SIGNING
+Create a keystore and the properties file OUTSIDE the repository, for example:
+
+  mkdir -p ~/.kadesh-xr && chmod 700 ~/.kadesh-xr
+  "$KEYTOOL" -genkeypair -keystore ~/.kadesh-xr/release.keystore -storetype PKCS12 \\
+      -alias kadeshxr -keyalg RSA -keysize 4096 -validity 10958 -dname "CN=Kadesh XR"
+  # then write ~/.kadesh-xr/release-signing.properties (chmod 600):
+  #   storeFile=/absolute/path/to/release.keystore
+  #   storePassword=...
+  #   keyAlias=kadeshxr
+  #   keyPassword=...
+
+Or point KADESH_SIGNING_PROPERTIES at an existing file. Keep the keystore safe and backed up:
+updates to an installed app must be signed with the same key.
+EOM
+        exit 1
+    fi
+    export KADESH_SIGNING_PROPERTIES="$SIGNING"
+fi
 
 if [ ! -f "$SYSROOT/lib/libSDL2.so" ]; then
     "$ROOT/scripts/build-sdl2-android.sh"
@@ -68,8 +101,18 @@ if [ "$XR_OPERATOR" = 1 ]; then
 fi
 
 echo "sdk.dir=$ANDROID_SDK" > "$APK/local.properties"
-(cd "$APK" && ./gradlew assembleDebug)
-OUT="$APK/app/build/outputs/apk/debug/app-debug.apk"
+if [ "$RELEASE" = 1 ]; then
+    (cd "$APK" && ./gradlew assembleRelease)
+    OUT="$APK/app/build/outputs/apk/release/app-release.apk"
+    if [ ! -f "$OUT" ]; then
+        echo "No signed APK at $OUT (check $KADESH_SIGNING_PROPERTIES)" >&2
+        exit 1
+    fi
+    "$ANDROID_SDK/build-tools/$(ls "$ANDROID_SDK/build-tools" | sort -V | tail -1)/apksigner" verify "$OUT"
+else
+    (cd "$APK" && ./gradlew assembleDebug)
+    OUT="$APK/app/build/outputs/apk/debug/app-debug.apk"
+fi
 echo "APK: $OUT"
 
 if [ "$INSTALL" = 1 ]; then

@@ -3,8 +3,6 @@
      com.gamemaker.game
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="1"
-    android:versionName="1.0"
     android:installLocation="auto">
 
     <!-- OpenGL ES 3.0: OpenXR (XR_KHR_opengl_es_enable) needs an ES 3 context. -->
