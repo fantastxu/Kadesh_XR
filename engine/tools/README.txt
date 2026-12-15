@@ -1,6 +1,8 @@
 The following tools are located in the "tools/win32" directory of the original Homeworld source code. (Relic's pre-compiled Windows versions of these tools live in "tools/bin".) A number of these tools are miscellaneous utilities that don't have any specific relevance to Homeworld, so the aim here is to work out what we need and, more importantly, what we don't... 
 You can find what is left to import in `zarchive/original-release-snapshot` of the upstream Gardens of Kadesh repository (removed from Kadesh XR).
 
+Kadesh XR keeps only the tools its builds use: kas2c (mission script compiler, run on the build host), biggie, monochrome-btg and x86_64. The other upstream tools (the BTG editor, liflist, polycount, and the community Windows modding tools under convertors/, editors/ and miscellaneous/, which included third-party redistributables) were removed on 2026-12-14. They are still in the Gardens of Kadesh repository: https://gitlab.com/gardens-of-kadesh/gardens-of-kadesh (directory tools/)
+
 -----------------------------------------------------------------------------
 [Y]es, this tool should be imported
 [N]o, it should not be imported 
