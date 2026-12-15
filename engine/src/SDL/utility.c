@@ -4262,12 +4262,16 @@ DONE_INTROS:
     // when we want to take debug screenshots directly start the singleplayer campaing
     // (HW_AUTOSTART: the same for automated tests, e.g. with Warp.script; on Android the
     // debug.hw.autostart system property, see android_glue.c)
+    // forceSP skips the "run training first" popup, which a fresh install (no training
+    // saves yet) would otherwise show instead of starting the game.
     if (debugScreenshots || (getenv("HW_AUTOSTART") != NULL && atoi(getenv("HW_AUTOSTART")) != 0))
     {
+        forceSP = TRUE;
         utySinglePlayerGameStart("", NULL);
     }
     else if (getenv("HW_AUTOSTART") != NULL && strcmp(getenv("HW_AUTOSTART"), "tutorial") == 0)
     {   // HW_AUTOSTART=tutorial: start the training mission, as its menu button does (tutTutorial1)
+        forceSP = TRUE;
         tutorial = 1;
         utySinglePlayerGameStart("", NULL);
     }
