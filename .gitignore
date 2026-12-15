@@ -43,3 +43,6 @@ recordings/
 
 # Local-only notes (never on GitHub)
 /Docs/share/
+
+# Chinese originals of the docs (local only, never commit; the English docs are the only version in the repo)
+/Docs/zh/
