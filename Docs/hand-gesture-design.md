@@ -275,6 +275,10 @@ Observations:
 - Fatigue in long sessions: can all frequent gestures be done with the hands low?
 - Hand ray jitter on small ships: target snapping (shared with the head gaze design); whether pointer microgestures move the ray enough to need freezing.
 - How often the runtime falsely says "controller not in hand" in mixed mode.
+- Postponed (maintainer, 2026-12-15, from the real-hand tutorial run):
+  - "Hold the left grip" (Shift, e.g. tutorial lesson 3, move height) makes players close the left fist: "grip" reads as a fist, while Shift is the left index pinch. Either reword the tutorial for hands or reconsider which gesture is Shift.
+  - The modifier disc's right sector is unbound, but drags went right several times: consider putting a common modifier there.
+  - Tutorial texts and glyphs still use controller wording (lessons 1-3, 5-9, 12); hand wording/glyphs needed.
 
 ## 13. H1 as implemented (2026-12-15)
 
