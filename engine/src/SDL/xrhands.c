@@ -61,7 +61,7 @@
 
 #define CFG_NAME "xr-hands.cfg"
 #define IMPLEMENTED_STEP 5          // inputs / actions of later steps are parsed but do nothing
-#define CFG_VERSION 5              // 5: disc on the middle pinch, fist = zoom only (after the tutorial run); 4: H3/H4 (fist parameters); 3: H2 (micro_after_fist_ms 500); 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
+#define CFG_VERSION 6              // 6: fist curl thresholds as parameters, on = mean > 0.88 and each > 0.80; 5: disc on the middle pinch, fist = zoom only (after the tutorial run); 4: H3/H4 (fist parameters); 3: H2 (micro_after_fist_ms 500); 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
 
 /*-----------------------------------------------------------------------------
     Inputs, actions, parameters
@@ -154,7 +154,7 @@ enum
     P_INDEX_ON, P_INDEX_OFF, P_MIDDLE_ON, P_MIDDLE_OFF, P_INDEX_ON_CM, P_INDEX_OFF_CM, P_MIDDLE_ON_CM,
     P_MIDDLE_OFF_CM, P_PINCH_STEADY_MS, P_TRACK_SETTLE_MS,
     P_FIST_DECIDE_CM, P_GRAB_DEADZONE_CM, P_ZOOM_CM_PER_DOUBLE, P_DISC_SHOW_MS, P_MICRO_REPEAT_MS,
-    P_INDEX_OFF_DRAG, P_MIDDLE_OFF_DRAG, P_COUNT
+    P_INDEX_OFF_DRAG, P_MIDDLE_OFF_DRAG, P_FIST_ON_MEAN, P_FIST_ON_MIN, P_FIST_OFF_MIDDLE, P_FIST_OFF_OTHERS, P_COUNT
 };
 static Param param[P_COUNT] = {
     [P_QUICK_PINCH_MS]      = {"quick_pinch_ms", 370, 370},     // H0: p90 305 ms, max 334 ms
@@ -178,10 +178,99 @@ static Param param[P_COUNT] = {
     [P_MICRO_REPEAT_MS]     = {"micro_repeat_ms", 350, 350},    // the same microgesture again this soon: taken as one (tutorial run: a 188 ms double)
     [P_INDEX_OFF_DRAG]      = {"index_pinch_off_drag", 0.60f, 0.60f},   // off threshold while that pinch drives a disc
     [P_MIDDLE_OFF_DRAG]     = {"middle_pinch_off_drag", 0.45f, 0.45f},  // (the hand moves: keep the pinch through the drag)
+    [P_FIST_ON_MEAN]        = {"fist_on_mean", 0.88f, 0.88f},   // fist: mean curl of the four fingers above this ...
+    [P_FIST_ON_MIN]         = {"fist_on_min", 0.80f, 0.80f},    // ... and every finger above this (real hands 2026-12-15)
+    [P_FIST_OFF_MIDDLE]     = {"fist_off_middle", 0.80f, 0.80f}, // fist ends: middle below this ...
+    [P_FIST_OFF_OTHERS]     = {"fist_off_others", 0.70f, 0.70f}, // ... or the mean of index, ring, little below this
 };
 #define PARAM(p) (param[p].value)
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverlength-strings"   // (format 6 passed 4095 characters)
 static const char defaultCfg[] =
+    "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
+    "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
+    "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
+    "# does what the pointer controller does, the modifier hand what the modifier controller does.\n"
+    "#\n"
+    "# Inputs, by role (pointer = right hand, modifier = left hand; swapped when left-handed):\n"
+    "#   hold: index.hold middle.hold palm_up            tap: index.tap middle.tap\n"
+    "#   tap (microgestures): micro.tap micro.swipe_left micro.swipe_right micro.swipe_forward\n"
+    "#   micro.swipe_back\n"
+    "#   drag (in the plane facing the head): index.drag middle.drag (pinch held), fist.drag\n"
+    "#   depth: fist.depth (fist pushed / pulled; with fist.drag also bound the first clear\n"
+    "#   movement picks one, else in-plane motion does nothing)\n"
+    "# Actions:\n"
+    "#   key:<k>[+<k>...]  held while the input is held (shift ctrl alt esc space tab f m z e p\n"
+    "#                     left right 0-9 f2-f11 i j comma period capslock home s k backquote\n"
+    "#                     rbracket lbracket; tab f m z e capslock home s k backquote rbracket\n"
+    "#                     lbracket send the key the game command is bound to)\n"
+    "#   button:left|right held while the input is held\n"
+    "#   cmd:<name>        once (on press for a hold input): any xrcmd command, e.g. move focus esc\n"
+    "#                     sensors formation_next formation_previous focus_back focus_forward\n"
+    "#   disc:modifiers|commands, camera:grab (orbit), camera:zoom\n"
+    "# Rules: hold: key, button, command or disc; tap: command; index/middle.drag: disc:modifiers\n"
+    "# (that finger's hold then ignored); fist.drag: camera:grab or disc:modifiers; fist.depth:\n"
+    "# camera:zoom; disc sectors: keys or buttons. Index + middle pinch at once: the first counts.\n"
+    "# Fixed: the pointer ray, the menu gesture (left palm facing the head + pinch).\n"
+    "\n"
+    "version = 6\n"
+    "\n"
+    "# pointer hand = pointer controller\n"
+    "pointer.index.hold           = button:left           # trigger\n"
+    "pointer.middle.hold          = button:right          # grip\n"
+    "pointer.fist.drag            = camera:grab           # stick: orbit\n"
+    "pointer.micro.tap            = cmd:move              # stick press\n"
+    "pointer.micro.swipe_forward  = cmd:focus             # A\n"
+    "pointer.micro.swipe_back     = cmd:esc               # B\n"
+    "\n"
+    "# modifier hand = modifier controller\n"
+    "modifier.index.hold          = key:shift             # grip\n"
+    "modifier.middle.drag         = disc:modifiers        # trigger, X, Y and their combinations\n"
+    "modifier.fist.depth          = camera:zoom           # stick up / down\n"
+    "modifier.micro.swipe_left    = cmd:formation_previous  # stick flick left\n"
+    "modifier.micro.swipe_right   = cmd:formation_next      # stick flick right\n"
+    "modifier.micro.swipe_back    = cmd:focus_back          # X + flick\n"
+    "modifier.micro.swipe_forward = cmd:focus_forward       # X + flick\n"
+    "modifier.micro.tap           = cmd:sensors           # stick short press\n"
+    "modifier.palm_up             = disc:commands         # stick held: radial menu\n"
+    "\n"
+    "# modifier disc (modifier.middle.drag), its sectors\n"
+    "disc.modifiers.up            = key:alt\n"
+    "disc.modifiers.up_right      = key:z\n"
+    "disc.modifiers.down          = key:ctrl+shift\n"
+    "disc.modifiers.down_left     = key:ctrl\n"
+    "disc.modifiers.up_left       = key:ctrl+alt\n"
+    "\n"
+    "# tuning\n"
+    "param.quick_pinch_ms         = 370\n"
+    "param.disc_drag_cm           = 8\n"
+    "param.palm_up_ms             = 200\n"
+    "param.micro_after_fist_ms    = 500   # ignored while the hand is open and this long after\n"
+    "param.micro_repeat_ms        = 350   # the same one again within this: taken as one\n"
+    "param.index_pinch_on         = 0.83\n"
+    "param.index_pinch_off        = 0.75\n"
+    "param.middle_pinch_on        = 0.61\n"
+    "param.middle_pinch_off       = 0.58\n"
+    "param.index_pinch_off_drag   = 0.60  # off while that pinch drives the disc\n"
+    "param.middle_pinch_off_drag  = 0.45\n"
+    "param.pinch_steady_ms        = 100\n"
+    "param.track_settle_ms        = 150\n"
+    "param.fist_decide_cm         = 3\n"
+    "param.grab_deadzone_cm       = 2\n"
+    "param.zoom_cm_per_double     = 10\n"
+    "param.disc_show_ms           = 300\n"
+    "# fist on: mean curl of the 4 fingers > on_mean, each > on_min; off: middle < off_middle\n"
+    "# or mean of index/ring/little < off_others\n"
+    "param.fist_on_mean           = 0.88\n"
+    "param.fist_on_min            = 0.80\n"
+    "param.fist_off_middle        = 0.80\n"
+    "param.fist_off_others        = 0.70\n";
+#pragma GCC diagnostic pop
+
+// The format 5 defaults, exactly as written then: a file equal to this was never edited and is
+// replaced by the current defaults (format 6: the fist curl thresholds became parameters, new on rule).
+static const char defaultCfgV5[] =
     "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
     "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
     "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
@@ -868,11 +957,12 @@ static void listBindings(const char *from)
     LOGI("hands: bindings from %s (format %d): %d active, %d for later steps, %d line(s) ignored; quick_pinch_ms %.0f"
          " disc_drag_cm %.1f index pinch %.2f/%.2f middle %.2f/%.2f steady %.0f ms; fist: decide %.1f cm,"
          " grab dead zone %.1f cm, zoom x2 per %.1f cm, disc shown after %.0f ms; drag off index %.2f middle %.2f;"
-         " micro repeat %.0f ms",
+         " micro repeat %.0f ms; fist on mean > %.2f, each > %.2f, off middle < %.2f or others < %.2f",
          from, cfgVersion, active, later, loadErrors, PARAM(P_QUICK_PINCH_MS), PARAM(P_DISC_DRAG_CM), PARAM(P_INDEX_ON),
          PARAM(P_INDEX_OFF), PARAM(P_MIDDLE_ON), PARAM(P_MIDDLE_OFF), PARAM(P_PINCH_STEADY_MS), PARAM(P_FIST_DECIDE_CM),
          PARAM(P_GRAB_DEADZONE_CM), PARAM(P_ZOOM_CM_PER_DOUBLE), PARAM(P_DISC_SHOW_MS), PARAM(P_INDEX_OFF_DRAG),
-         PARAM(P_MIDDLE_OFF_DRAG), PARAM(P_MICRO_REPEAT_MS));
+         PARAM(P_MIDDLE_OFF_DRAG), PARAM(P_MICRO_REPEAT_MS), PARAM(P_FIST_ON_MEAN), PARAM(P_FIST_ON_MIN),
+         PARAM(P_FIST_OFF_MIDDLE), PARAM(P_FIST_OFF_OTHERS));
 }
 
 static void parseText(char *text)
@@ -949,7 +1039,7 @@ static void loadBindings(void)
         text[n] = 0;
         fclose(f);
         unmodifiedV1 = !strcmp(text, defaultCfgV1) || !strcmp(text, defaultCfgV2) || !strcmp(text, defaultCfgV3) ||
-                       !strcmp(text, defaultCfgV4);   // (an old format's defaults)
+                       !strcmp(text, defaultCfgV4) || !strcmp(text, defaultCfgV5);   // (an old format's defaults)
         parseText(text);
         if (cfgVersion < CFG_VERSION && unmodifiedV1)
         {   // the old defaults, never edited: replace them with the per-hand defaults
@@ -969,8 +1059,9 @@ static void loadBindings(void)
         else if (cfgVersion < CFG_VERSION)
         {
             LOGI("hands: WARNING: %s is format %d and was edited, so it is kept: it predates the per-hand defaults "
-                 "(each hand = its own controller, 2026-12-15), H2's (micro_after_fist_ms 500) or format 5's (modifier disc on "
-                 "the middle pinch, the modifier fist zooms only). Delete it to get them, or add 'version = %d'.",
+                 "(each hand = its own controller, 2026-12-15), H2's (micro_after_fist_ms 500), format 5's (modifier disc on "
+                 "the middle pinch, the modifier fist zooms only) or format 6's (fist_on_mean/fist_on_min, missing lines take "
+                 "the defaults). Delete it to get them, or add 'version = %d'.",
                  cfgPath, cfgVersion, CFG_VERSION);
         }
     }
@@ -1453,10 +1544,11 @@ static void pollDebugMicro(int pointerHand)
     Opening the fist, tracking loss, a controller in that hand, xrHandsMaskHeld
     (XR menu, focus lost, handedness, ...) end it: keys up, no camera motion.
 -----------------------------------------------------------------------------*/
-#define FIST_ON_MIDDLE   0.92f      // fist when the middle finger is curled more than this ...
-#define FIST_ON_OTHERS   0.85f      // ... and index, ring and little each more than this
-#define FIST_OFF_MIDDLE  0.80f      // it ends when the middle finger opens below this ...
-#define FIST_OFF_OTHERS  0.70f      // ... or the mean of index, ring and little does
+// Fist curl thresholds: params fist_on_mean / fist_on_min (on: mean curl of the four fingers above
+// the first and every finger above the second; 2026-12-15 real hands: the old middle > 0.92 and
+// others > 0.85 bars were passed by tiny margins, a back-up fist's middle 0.93-0.97, a raised fist's
+// little 0.85-0.89), fist_off_middle / fist_off_others (off: middle below the first or the mean of
+// index, ring and little below the second).
 #define DISC_FADE_IN_MS  150
 #define DISC_FADE_OUT_MS 250
 
@@ -1465,22 +1557,25 @@ static void pollDebugMicro(int pointerHand)
     above is unchanged). Per physical hand:
       hands: <side> fist closed: curl i/m/r/l ..., palm <label> (up .. head .. thumb ..), ...
       hands: <side> fist opened: ...
-      hands: <side> fist near miss: ..., <ms> ms near, short: <fingers below the on bars>
-    A near miss is an approach: frames not a fist with the middle curl > FIST_NEAR_MIDDLE and
-    the mean of index / ring / little > FIST_NEAR_OTHERS. One line when it ends (open, tracking
-    lost, or the fist closed after >= FIST_NEAR_MIN_MS), with its frame closest to the on bars;
-    at most one near-miss line per FIST_NEAR_GAP_MS per hand.
+      hands: <side> fist near miss: ..., mean <m>, short: mean 0.861 < 0.88, i 0.785 < 0.80; <ms> ms near, ...
+    A near miss is an approach: frames not a fist with the mean curl of the four fingers >
+    fist_on_mean - FIST_NEAR_MEAN_BELOW and every finger > fist_on_min - FIST_NEAR_MIN_BELOW. One
+    line when it ends (open, tracking lost, or the fist closed after >= FIST_NEAR_MIN_MS), with its
+    frame closest to the on rule and what failed there; at most one near-miss line per
+    FIST_NEAR_GAP_MS per hand. No approach starts within FIST_NEAR_AFTER_OPEN_MS of a fist opening
+    (an opening hand passes through the zone: that is not a miss).
 */
-#define FIST_NEAR_MIDDLE  0.70f
-#define FIST_NEAR_OTHERS  0.60f
-#define FIST_NEAR_GAP_MS  300
-#define FIST_NEAR_MIN_MS  300
+#define FIST_NEAR_MEAN_BELOW   0.10f
+#define FIST_NEAR_MIN_BELOW    0.20f
+#define FIST_NEAR_GAP_MS       300
+#define FIST_NEAR_MIN_MS       300
+#define FIST_NEAR_AFTER_OPEN_MS 300
 
 typedef struct
 {
     int active;
-    unsigned start, lastLog;
-    float score;                    // min over the fingers of curl - its on bar (>= 0 = a fist)
+    unsigned start, lastLog, opened;   // opened: ticks of the last fist opening (0 none)
+    float score;                    // min(mean - fist_on_mean, min finger - fist_on_min) (> 0 = a fist)
     char text[384];                 // the closest frame, formatted
 } FistNear;
 static FistNear fistNear[2];
@@ -1559,35 +1654,51 @@ static void fistDiag(const HandState *h, int phys, const HtFrame *fr, int was, c
         if (f->active && nearMs >= FIST_NEAR_MIN_MS) fistNearEnd(phys, now, "the fist closing");
         f->active = 0;
         fistDiagText(h, phys, fr, c, buf, sizeof(buf));
-        LOGI("hands: %s fist closed: %s; %u ms near before", side, buf, nearMs);
+        LOGI("hands: %s fist closed: %s, mean %.2f (on: mean > %.2f, each > %.2f); %u ms near before", side, buf,
+             (c[0] + c[1] + c[2] + c[3]) * 0.25f, PARAM(P_FIST_ON_MEAN), PARAM(P_FIST_ON_MIN), nearMs);
         return;
     }
     if (was && !h->fist)
     {
         fistDiagText(h, phys, fr, c, buf, sizeof(buf));
-        LOGI("hands: %s fist opened: %s", side, buf);
+        LOGI("hands: %s fist opened: %s, mean %.2f", side, buf, (c[0] + c[1] + c[2] + c[3]) * 0.25f);
+        f->opened = now ? now : 1;
     }
     if (h->fist) return;
-    if (c[1] > FIST_NEAR_MIDDLE && (c[0] + c[2] + c[3]) / 3.0f > FIST_NEAR_OTHERS)
     {
-        float score = c[1] - FIST_ON_MIDDLE;
-        if (c[0] - FIST_ON_OTHERS < score) score = c[0] - FIST_ON_OTHERS;
-        if (c[2] - FIST_ON_OTHERS < score) score = c[2] - FIST_ON_OTHERS;
-        if (c[3] - FIST_ON_OTHERS < score) score = c[3] - FIST_ON_OTHERS;
-        if (!f->active || score > f->score)
+        float onMean = PARAM(P_FIST_ON_MEAN), onMin = PARAM(P_FIST_ON_MIN);
+        float mean = (c[0] + c[1] + c[2] + c[3]) * 0.25f, mn = c[0];
+        for (int i = 1; i < 4; i++) if (c[i] < mn) mn = c[i];
+        if (mean > onMean - FIST_NEAR_MEAN_BELOW && mn > onMin - FIST_NEAR_MIN_BELOW)
         {
-            size_t n;
-            if (!f->active) f->start = now;
-            f->active = 1;
-            f->score = score;
-            fistDiagText(h, phys, fr, c, f->text, sizeof(f->text));
-            n = strlen(f->text);
-            snprintf(f->text + n, sizeof(f->text) - n, ", short:%s%s%s%s",
-                     c[0] > FIST_ON_OTHERS ? "" : " i", c[1] > FIST_ON_MIDDLE ? "" : " m",
-                     c[2] > FIST_ON_OTHERS ? "" : " r", c[3] > FIST_ON_OTHERS ? "" : " l");
+            float score = mean - onMean < mn - onMin ? mean - onMean : mn - onMin;
+            if (!f->active && f->opened && now - f->opened < FIST_NEAR_AFTER_OPEN_MS) return;   // still opening
+            if (!f->active || score > f->score)
+            {
+                static const char fingerName[4] = {'i', 'm', 'r', 'l'};
+                size_t n;
+                const char *sep = "";
+                if (!f->active) f->start = now;
+                f->active = 1;
+                f->score = score;
+                fistDiagText(h, phys, fr, c, f->text, sizeof(f->text));
+                n = strlen(f->text);
+                n += snprintf(f->text + n, sizeof(f->text) - n, ", mean %.2f, short:", mean);
+                if (n < sizeof(f->text) && !(mean > onMean))
+                {
+                    n += snprintf(f->text + n, sizeof(f->text) - n, " mean %.3f < %.2f", mean, onMean);
+                    sep = ",";
+                }
+                for (int i = 0; i < 4 && n < sizeof(f->text); i++)
+                    if (!(c[i] > onMin))
+                    {
+                        n += snprintf(f->text + n, sizeof(f->text) - n, "%s %c %.3f < %.2f", sep, fingerName[i], c[i], onMin);
+                        sep = ",";
+                    }
+            }
         }
+        else fistNearEnd(phys, now, "opening");
     }
-    else fistNearEnd(phys, now, "opening");
 }
 
 static void fistShape(HandState *h, int phys, const HtFrame *fr, unsigned now)
@@ -1595,8 +1706,12 @@ static void fistShape(HandState *h, int phys, const HtFrame *fr, unsigned now)
     float ci = fingerCurl(&h->src, HT_J_INDEX_METACARPAL), cm = fingerCurl(&h->src, HT_J_MIDDLE_METACARPAL);
     float cr = fingerCurl(&h->src, HT_J_RING_METACARPAL), cl = fingerCurl(&h->src, HT_J_LITTLE_METACARPAL);
     int was = h->fist;
-    if (!h->fist) h->fist = cm > FIST_ON_MIDDLE && ci > FIST_ON_OTHERS && cr > FIST_ON_OTHERS && cl > FIST_ON_OTHERS;
-    else h->fist = !(cm < FIST_OFF_MIDDLE || (ci + cr + cl) / 3.0f < FIST_OFF_OTHERS);
+    if (!h->fist)
+    {
+        float onMin = PARAM(P_FIST_ON_MIN);
+        h->fist = (ci + cm + cr + cl) * 0.25f > PARAM(P_FIST_ON_MEAN) && ci > onMin && cm > onMin && cr > onMin && cl > onMin;
+    }
+    else h->fist = !(cm < PARAM(P_FIST_OFF_MIDDLE) || (ci + cr + cl) / 3.0f < PARAM(P_FIST_OFF_OTHERS));
     if (fistLog || fistNear[phys].active)
     {
         float c[4] = {ci, cm, cr, cl};
