@@ -8,19 +8,23 @@
 
     Binding file <data>/xr-hands.cfg: written with the defaults when missing,
     re-read when its size or time changes (polled twice a second). Lines:
+        version = <n>               format of the file (CFG_VERSION)
         <input> = <action>          e.g. "modifier.index.hold = key:shift"
         disc.modifiers.<dir> = <held key or button>
         param.<name> = <number>
     Inputs are named by role (pointer. / modifier.), so left-handed mode needs
-    no second table. Invalid lines are logged and ignored; inputs or actions of
-    later steps are kept and listed but do nothing ("not implemented yet (Hn)").
+    no second table. Per-hand design (2026-12-15): each hand's defaults are its
+    own controller's functions. Invalid lines are logged and ignored; inputs or
+    actions of later steps are kept and listed but do nothing ("not implemented
+    yet (Hn)"). A file of an older format is replaced if it is exactly that
+    format's default text, otherwise kept with a warning.
 
     Device per hand: the runtime's current interaction profile of that hand
-    (hand_interaction_ext = bare hand). With
-    XR_META_simultaneous_hands_and_controllers resumed (param.simultaneous,
-    default 1) each hand switches on its own; without it the runtime uses
-    either hands or controllers for both. A hand around a controller produces
-    no gestures: recognition is gated on the profile, not on tracking.
+    (hand_interaction_ext = bare hand). Whether each hand switches on its own
+    (XR_META_simultaneous_hands_and_controllers) is the XR menu's MIX HANDS AND
+    CONTROLLERS (xr.c, xr-settings.cfg "mixhands="), not this file. A hand
+    around a controller produces no gestures: recognition is gated on the
+    profile, not on tracking.
 
     Switches (Android system properties, re-read twice a second):
       debug.hw.handinput 0   bare hands never drive the game
@@ -53,6 +57,7 @@
 #include "xrhands.h"
 
 #define CFG_NAME "xr-hands.cfg"
+#define CFG_VERSION 2              // 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
 
 /*-----------------------------------------------------------------------------
     Inputs, actions, parameters
@@ -60,12 +65,12 @@
 enum { ROLE_POINTER, ROLE_MODIFIER, ROLE_COUNT };
 static const char *roleName[ROLE_COUNT] = {"pointer", "modifier"};
 
-enum { KIND_HOLD, KIND_TAP, KIND_DRAG };
-static const char *kindName[] = {"hold", "tap", "drag"};
+enum { KIND_HOLD, KIND_TAP, KIND_DRAG, KIND_DEPTH };
+static const char *kindName[] = {"hold", "tap", "drag", "depth"};
 
 enum
 {
-    IN_INDEX_HOLD, IN_INDEX_TAP, IN_MIDDLE_HOLD, IN_MIDDLE_TAP, IN_FIST_DRAG, IN_PALM_UP,
+    IN_INDEX_HOLD, IN_INDEX_TAP, IN_MIDDLE_HOLD, IN_MIDDLE_TAP, IN_FIST_DRAG, IN_FIST_DEPTH, IN_PALM_UP,
     IN_MICRO_TAP, IN_MICRO_SWIPE_LEFT, IN_MICRO_SWIPE_RIGHT, IN_MICRO_SWIPE_FORWARD, IN_MICRO_SWIPE_BACK,
     IN_COUNT
 };
@@ -74,13 +79,17 @@ static const struct { const char *name; int kind; int step; } inputInfo[IN_COUNT
     [IN_INDEX_TAP]           = {"index.tap",           KIND_TAP,  2},   // quick pinch
     [IN_MIDDLE_HOLD]         = {"middle.hold",         KIND_HOLD, 1},
     [IN_MIDDLE_TAP]          = {"middle.tap",          KIND_TAP,  2},
-    [IN_FIST_DRAG]           = {"fist.drag",           KIND_DRAG, 3},
+    // A fist moved in the plane facing the head (fist.drag) or toward / away from the body
+    // (fist.depth). With both bound on one hand, the fist's first clear movement direction
+    // picks one of them, locked until the fist opens (H3).
+    [IN_FIST_DRAG]           = {"fist.drag",           KIND_DRAG,  3},
+    [IN_FIST_DEPTH]          = {"fist.depth",          KIND_DEPTH, 3},
     [IN_PALM_UP]             = {"palm_up",             KIND_HOLD, 5},
-    [IN_MICRO_TAP]           = {"micro.tap",           KIND_TAP,  6},
-    [IN_MICRO_SWIPE_LEFT]    = {"micro.swipe_left",    KIND_TAP,  6},
-    [IN_MICRO_SWIPE_RIGHT]   = {"micro.swipe_right",   KIND_TAP,  6},
-    [IN_MICRO_SWIPE_FORWARD] = {"micro.swipe_forward", KIND_TAP,  6},
-    [IN_MICRO_SWIPE_BACK]    = {"micro.swipe_back",    KIND_TAP,  6},
+    [IN_MICRO_TAP]           = {"micro.tap",           KIND_TAP,  2},
+    [IN_MICRO_SWIPE_LEFT]    = {"micro.swipe_left",    KIND_TAP,  2},
+    [IN_MICRO_SWIPE_RIGHT]   = {"micro.swipe_right",   KIND_TAP,  2},
+    [IN_MICRO_SWIPE_FORWARD] = {"micro.swipe_forward", KIND_TAP,  2},
+    [IN_MICRO_SWIPE_BACK]    = {"micro.swipe_back",    KIND_TAP,  2},
 };
 
 // The modifier disc's sectors (H3), clockwise from up.
@@ -90,6 +99,7 @@ static const char *sectorName[SECTOR_COUNT] = {"up", "up_right", "right", "down_
 
 enum { ACT_NONE, ACT_KEY, ACT_BUTTON, ACT_CMD, ACT_DISC, ACT_CAMERA };
 enum { DISC_MODIFIERS, DISC_COMMANDS };
+enum { CAMERA_GRAB, CAMERA_ZOOM };
 #define ACTION_KEYS 4
 
 typedef struct
@@ -100,6 +110,7 @@ typedef struct
     int button;                     // ACT_BUTTON: 0 left, 1 right
     XrCmd cmd;                      // ACT_CMD
     int disc;                       // ACT_DISC: DISC_*
+    int camera;                     // ACT_CAMERA: CAMERA_GRAB (orbit) or CAMERA_ZOOM
     int step;                       // implemented in step Hn (1 = now)
     int line;                       // line in the file (0: built-in)
     char text[48];                  // as written, for the log
@@ -129,7 +140,7 @@ enum
 {
     P_QUICK_PINCH_MS, P_DISC_DRAG_CM, P_PALM_UP_MS, P_MICRO_AFTER_FIST_MS,
     P_INDEX_ON, P_INDEX_OFF, P_MIDDLE_ON, P_MIDDLE_OFF, P_INDEX_ON_CM, P_INDEX_OFF_CM, P_MIDDLE_ON_CM,
-    P_MIDDLE_OFF_CM, P_PINCH_STEADY_MS, P_TRACK_SETTLE_MS, P_SIMULTANEOUS, P_COUNT
+    P_MIDDLE_OFF_CM, P_PINCH_STEADY_MS, P_TRACK_SETTLE_MS, P_COUNT
 };
 static Param param[P_COUNT] = {
     [P_QUICK_PINCH_MS]      = {"quick_pinch_ms", 370, 370},     // H0: p90 305 ms, max 334 ms
@@ -146,11 +157,79 @@ static Param param[P_COUNT] = {
     [P_MIDDLE_OFF_CM]       = {"middle_pinch_off_cm", 3.2f, 3.2f},
     [P_PINCH_STEADY_MS]     = {"pinch_steady_ms", 100, 100},    // ray held still after a pinch closes, 0 off
     [P_TRACK_SETTLE_MS]     = {"track_settle_ms", 150, 150},    // a pinch closed this soon after tracking starts: ignored until released
-    [P_SIMULTANEOUS]        = {"simultaneous", 1, 1},           // one hand bare, the other with a controller
 };
 #define PARAM(p) (param[p].value)
 
 static const char defaultCfg[] =
+    "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
+    "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
+    "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
+    "# does what the pointer controller does, the modifier hand what the modifier controller does.\n"
+    "#\n"
+    "# Inputs, by role (pointer = right hand, modifier = left hand; swapped when left-handed):\n"
+    "#   hold: index.hold middle.hold palm_up            tap: index.tap middle.tap\n"
+    "#   tap (microgestures): micro.tap micro.swipe_left micro.swipe_right micro.swipe_forward\n"
+    "#   micro.swipe_back\n"
+    "#   drag: fist.drag (fist moved in the plane facing the head)\n"
+    "#   depth: fist.depth (fist pushed forward / pulled back). With fist.drag and fist.depth both\n"
+    "#   bound on one hand, the fist's first clear movement picks one, kept until the fist opens.\n"
+    "# Actions:\n"
+    "#   key:<k>[+<k>...]  held while the input is held (shift ctrl alt esc space tab f m z e p\n"
+    "#                     left right 0-9 f2-f11 i j comma period capslock home s k backquote\n"
+    "#                     rbracket lbracket; tab f m z e capslock home s k backquote rbracket\n"
+    "#                     lbracket send the key the game command is bound to)\n"
+    "#   button:left|right held while the input is held\n"
+    "#   cmd:<name>        once (on press for a hold input): any xrcmd command, e.g. move focus esc\n"
+    "#                     sensors formation_next formation_previous focus_back focus_forward\n"
+    "#   disc:modifiers|commands, camera:grab (orbit), camera:zoom\n"
+    "# Rules: a hold input takes a key, button, command or disc; a tap input only a command;\n"
+    "# fist.drag camera:grab or disc:modifiers; fist.depth camera:zoom; the disc's sectors only\n"
+    "# keys or buttons. Fixed, not bindable: the pointer ray, the system menu gesture (left palm\n"
+    "# facing the head + pinch). Mixing hands and controllers: XR menu > CONTROLS.\n"
+    "\n"
+    "version = 2\n"
+    "\n"
+    "# pointer hand = pointer controller\n"
+    "pointer.index.hold           = button:left           # trigger\n"
+    "pointer.middle.hold          = button:right          # grip\n"
+    "pointer.fist.drag            = camera:grab           # stick: orbit\n"
+    "pointer.micro.tap            = cmd:move              # stick press\n"
+    "pointer.micro.swipe_forward  = cmd:focus             # A\n"
+    "pointer.micro.swipe_back     = cmd:esc               # B\n"
+    "\n"
+    "# modifier hand = modifier controller\n"
+    "modifier.index.hold          = key:shift             # grip\n"
+    "modifier.fist.drag           = disc:modifiers        # trigger, X, Y and their combinations\n"
+    "modifier.fist.depth          = camera:zoom           # stick up / down\n"
+    "modifier.micro.swipe_left    = cmd:formation_previous  # stick flick left\n"
+    "modifier.micro.swipe_right   = cmd:formation_next      # stick flick right\n"
+    "modifier.micro.swipe_back    = cmd:focus_back          # X + flick\n"
+    "modifier.micro.swipe_forward = cmd:focus_forward       # X + flick\n"
+    "modifier.micro.tap           = cmd:sensors           # stick short press\n"
+    "modifier.palm_up             = disc:commands         # stick held: radial menu\n"
+    "\n"
+    "# modifier disc (modifier.fist.drag), its sectors\n"
+    "disc.modifiers.up            = key:alt\n"
+    "disc.modifiers.up_right      = key:z\n"
+    "disc.modifiers.down          = key:ctrl+shift\n"
+    "disc.modifiers.down_left     = key:ctrl\n"
+    "disc.modifiers.up_left       = key:ctrl+alt\n"
+    "\n"
+    "# tuning\n"
+    "param.quick_pinch_ms         = 370\n"
+    "param.disc_drag_cm           = 8\n"
+    "param.palm_up_ms             = 200\n"
+    "param.micro_after_fist_ms    = 300\n"
+    "param.index_pinch_on         = 0.83\n"
+    "param.index_pinch_off        = 0.75\n"
+    "param.middle_pinch_on        = 0.61\n"
+    "param.middle_pinch_off       = 0.58\n"
+    "param.pinch_steady_ms        = 100\n"
+    "param.track_settle_ms        = 150\n";
+
+// The H1 defaults (format 1, no version line), exactly as written then: a file equal to this
+// was never edited and is replaced by the current defaults.
+static const char defaultCfgV1[] =
     "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
     "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
     "#\n"
@@ -211,6 +290,7 @@ static const char defaultCfg[] =
     Parsing
 -----------------------------------------------------------------------------*/
 static int loadErrors;
+static int cfgVersion;              // "version =" of the file last parsed (1 when it has none)
 
 static void lineLog(int line, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static void lineLog(int line, const char *fmt, ...)
@@ -300,10 +380,11 @@ static int parseAction(const char *text, Action *a, int line)
         a->step = a->disc == DISC_MODIFIERS ? 3 : 5;
         return 1;
     }
-    if (!strcmp(buf, "camera:grab"))
-    {
+    if (!strcmp(buf, "camera:grab") || !strcmp(buf, "camera:zoom"))
+    {   // grab: orbit only (azimuth / elevation), H4; zoom: the modifier fist pushed / pulled, H3
         a->type = ACT_CAMERA;
-        a->step = 4;
+        a->camera = !strcmp(buf, "camera:grab") ? CAMERA_GRAB : CAMERA_ZOOM;
+        a->step = a->camera == CAMERA_GRAB ? 4 : 3;
         return 1;
     }
     lineLog(line, "unknown action '%s', line ignored", text);
@@ -317,7 +398,9 @@ static int compatible(int kind, const Action *a)
     {
         case KIND_HOLD: return a->type == ACT_KEY || a->type == ACT_BUTTON || a->type == ACT_CMD || a->type == ACT_DISC;
         case KIND_TAP:  return a->type == ACT_CMD;
-        case KIND_DRAG: return a->type == ACT_CAMERA || (a->type == ACT_DISC && a->disc == DISC_MODIFIERS);
+        case KIND_DRAG: return (a->type == ACT_CAMERA && a->camera == CAMERA_GRAB) ||
+                               (a->type == ACT_DISC && a->disc == DISC_MODIFIERS);
+        case KIND_DEPTH: return a->type == ACT_CAMERA && a->camera == CAMERA_ZOOM;
     }
     return 0;
 }
@@ -341,6 +424,26 @@ static void parseLine(char *raw, int line)
     rhs = trim(eq + 1);
     for (char *p = lhs; *p; p++) *p = (char)tolower((unsigned char)*p);
 
+    if (!strcmp(lhs, "version"))
+    {
+        char *end;
+        long v = strtol(rhs, &end, 10);
+        if (end == rhs || *trim(end) || v < 1)
+        {
+            lineLog(line, "bad version '%s', line ignored", rhs);
+            loadErrors++;
+            return;
+        }
+        cfgVersion = (int)v;
+        return;
+    }
+    if (!strcmp(lhs, "param.simultaneous"))
+    {   // one source of truth: the XR menu's switch (xr-settings.cfg "mixhands=")
+        lineLog(line, "'param.simultaneous' is no longer read: mixing hands and controllers is the XR menu's "
+                      "CONTROLS > MIX HANDS AND CONTROLLERS (xr-settings.cfg mixhands=), line ignored");
+        loadErrors++;
+        return;
+    }
     if (!strncmp(lhs, "param.", 6))
     {
         char *end;
@@ -459,10 +562,9 @@ static void listBindings(const char *from)
             if (a->type == ACT_NONE) continue;
             if (a->step <= 1) active++;
             else later++;
-            LOGI("hands: binding %s.%s = %s%s", roleName[role], inputInfo[in].name, a->text,
-                 a->step <= 1 ? "" : a->step == 2 ? "  (not implemented yet (H2))" :
-                 a->step == 3 ? "  (not implemented yet (H3))" : a->step == 4 ? "  (not implemented yet (H4))" :
-                 a->step == 5 ? "  (not implemented yet (H5))" : "  (not implemented yet (H6))");
+            char later_[40] = "";
+            if (a->step > 1) snprintf(later_, sizeof(later_), "  (not implemented yet (H%d))", a->step);
+            LOGI("hands: binding %s.%s = %s%s", roleName[role], inputInfo[in].name, a->text, later_);
         }
     }
     for (int s = 0; s < SECTOR_COUNT; s++)
@@ -471,10 +573,10 @@ static void listBindings(const char *from)
         later++;
         LOGI("hands: binding disc.modifiers.%s = %s  (not implemented yet (H3))", sectorName[s], sector[s].text);
     }
-    LOGI("hands: bindings from %s: %d active, %d for later steps, %d line(s) ignored; quick_pinch_ms %.0f"
-         " disc_drag_cm %.1f index pinch %.2f/%.2f middle %.2f/%.2f steady %.0f ms simultaneous %.0f",
-         from, active, later, loadErrors, PARAM(P_QUICK_PINCH_MS), PARAM(P_DISC_DRAG_CM), PARAM(P_INDEX_ON),
-         PARAM(P_INDEX_OFF), PARAM(P_MIDDLE_ON), PARAM(P_MIDDLE_OFF), PARAM(P_PINCH_STEADY_MS), PARAM(P_SIMULTANEOUS));
+    LOGI("hands: bindings from %s (format %d): %d active, %d for later steps, %d line(s) ignored; quick_pinch_ms %.0f"
+         " disc_drag_cm %.1f index pinch %.2f/%.2f middle %.2f/%.2f steady %.0f ms",
+         from, cfgVersion, active, later, loadErrors, PARAM(P_QUICK_PINCH_MS), PARAM(P_DISC_DRAG_CM), PARAM(P_INDEX_ON),
+         PARAM(P_INDEX_OFF), PARAM(P_MIDDLE_ON), PARAM(P_MIDDLE_OFF), PARAM(P_PINCH_STEADY_MS));
 }
 
 static void parseText(char *text)
@@ -485,6 +587,7 @@ static void parseText(char *text)
     memset(sector, 0, sizeof(sector));
     for (int i = 0; i < P_COUNT; i++) param[i].value = param[i].def;
     loadErrors = 0;
+    cfgVersion = 1;
     for (l = text; l && *l; )
     {
         char *nl = strchr(l, '\n');
@@ -546,9 +649,32 @@ static void loadBindings(void)
     {
         char text[16384];
         size_t n = fread(text, 1, sizeof(text) - 1, f);
+        int unmodifiedV1;
         text[n] = 0;
         fclose(f);
+        unmodifiedV1 = !strcmp(text, defaultCfgV1);
         parseText(text);
+        if (cfgVersion < CFG_VERSION && unmodifiedV1)
+        {   // the old defaults, never edited: replace them with the per-hand defaults
+            f = fopen(cfgPath, "w");
+            if (f)
+            {
+                fputs(defaultCfg, f);
+                fclose(f);
+                LOGI("hands: %s held the unmodified format %d defaults: replaced with the per-hand defaults (format %d)",
+                     cfgPath, cfgVersion, CFG_VERSION);
+                stamp = fileStamp();
+            }
+            else LOGI("hands: can't rewrite %s with the per-hand defaults: using them without writing", cfgPath);
+            memcpy(text, defaultCfg, sizeof(defaultCfg));
+            parseText(text);
+        }
+        else if (cfgVersion < CFG_VERSION)
+        {
+            LOGI("hands: WARNING: %s is format %d and was edited, so it is kept: it predates the per-hand defaults "
+                 "(each hand = its own controller, 2026-12-15). Delete it to get them, or add 'version = %d'.",
+                 cfgPath, cfgVersion, CFG_VERSION);
+        }
     }
     listBindings(cfgPath);
     if (cfgStamp != -1) masksSet("bindings re-read");   // a pinch held now doesn't fire the new action
@@ -779,7 +905,6 @@ void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
         bindingPoll = now ? now : 1;
         loadBindings();
     }
-    htSourceSimultaneous(PARAM(P_SIMULTANEOUS) != 0.0f);
 
     for (int i = 0; i < 2; i++)
     {

@@ -1,15 +1,15 @@
 # Hand gesture design: both hands replace both controllers
 
-> Version: 2026-12-15 · Status: **H0 done, H1 implemented** (binding layer, right-hand ray + index pinch, automatic per-hand switch; section 13) · Target platform: Meta Quest 3 (standalone)
+> Version: 2026-12-15 · Status: **H0 done, H1 implemented** (binding layer, pointer ray + index/middle pinch, modifier index pinch, automatic per-hand switch, MIX HANDS AND CONTROLLERS switch; section 13) · Target platform: Meta Quest 3 (standalone)
 
-Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 5 had only a candidate table. That document keeps head gaze and voice, which are postponed; this one replaces its section 5. The mapping below was worked out with the maintainer on 2026-12-15.
+Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 5 had only a candidate table. That document keeps head gaze and voice, which are postponed; this one replaces its section 5. The mapping below was worked out with the maintainer on 2026-12-15. The first version moved functions across hands (the right button in the left hand's modifier disc, move and focus on left quick pinches, zoom on the right fist); it was replaced the same day by a strict per-hand mapping, because the Quest runtime lets each hand be a controller or a bare hand on its own, and with any mix the player should only have to remember "left hand = left controller, right hand = right controller".
 
 ## 1. Goal and principles
 
 **Goal**: every function of the two controllers (`Docs/controller-mapping.md`, second edition) can be done with bare hands, so the whole tutorial and a campaign mission can be played without controllers. Controllers stay; the player switches by picking them up or putting them down.
 
 **Principles**:
-1. **Same structure as the controllers.** Pointer hand (right by default) = mouse: ray, clicks, camera. Modifier hand (left by default) = keyboard: held modifiers, menus. Code is written by role (`pointerHand` / `modifierHand` in `xr.c`), so left-handed mode swaps them as with controllers (with the exceptions of section 6).
+1. **Each hand replaces its own controller.** The pointer hand (right by default) does exactly what the pointer controller does (ray, clicks, orbit, move, focus, back); the modifier hand (left by default) exactly what the modifier controller does (held modifiers, zoom, formations, sensors manager, radial menu). No function moves to the other hand, so any mix of hands and controllers works with no extra rules. Code is written by role (`pointerHand` / `modifierHand` in `xr.c`), so left-handed mode swaps them as with controllers (with the exceptions of section 6).
 2. **Held modifiers stay held.** A modifier is active exactly while the left hand holds its gesture, and the right hand can click/box-select at the same time, as with the controller grip + trigger. No "pick a mode in a menu, then click" sequences for frequent actions (rejected by the maintainer: too many steps).
 3. **Few, robust gestures.** Only hand shapes Quest tracks well carry frequent actions: index pinch, fist, palm orientation, whole-hand movement. Direction of a hand movement is preferred over finger shape, since the whole-hand position is tracked well even when fingers are occluded.
 4. **No haptics, so every action gets visible or audible feedback** (section 7).
@@ -17,40 +17,40 @@ Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 
 
 ## 2. Mapping
 
-| | Left hand (modifier hand) | Right hand (pointer hand) |
+**Pointer hand (right by default) = pointer controller**
+
+| Controller | Hand input | Action |
 |---|---|---|
-| Ray | — | System hand aim ray = cursor |
-| Index pinch | **Hold** = Shift. **Quick pinch** (released within ~370 ms, measured in H0; no right-hand click meanwhile) = move command `M` | Left button: click, drag box select, double click |
-| Middle pinch | Quick pinch = focus `F` (again = zoom in, as pressing A twice) | `Esc` / back |
-| Fist + drag | **Modifier disc** (section 3): Ctrl, Ctrl+Shift, Alt, Ctrl+Alt, Z, right button | **Grab the world** (section 4): orbit and zoom, one hand |
-| Palm up | **Command disc** = the existing radial menu, picked with the right hand (section 5) | — |
-| Palm facing head + pinch | Menu button ☰ (system gesture): short = pause, long = XR settings menu | System, not used |
+| Ray | aim ray (fixed) | Cursor |
+| Trigger | `pointer.index.hold` (index pinch) | `button:left`: click, drag box select, double click |
+| Grip | `pointer.middle.hold` (middle pinch; the middle finger rests on the grip) | `button:right`: the game's right-click menu (H0: middle strength on > 0.61) |
+| Stick (orbit) | `pointer.fist.drag` | `camera:grab`: orbit only (azimuth / elevation), section 4 |
+| Stick press | `pointer.micro.tap` | `cmd:move` (`M`) |
+| A | `pointer.micro.swipe_forward` | `cmd:focus` (`F`; again = zoom in) |
+| B | `pointer.micro.swipe_back` | `cmd:esc` (back / cancel) |
+| — | `pointer.micro.swipe_left/right`, `pointer.index.tap`, `pointer.middle.tap` | Unbound (free slots) |
 
-Controller-to-hand table (every row of `Docs/controller-mapping.md`):
+**Modifier hand (left by default) = modifier controller**
 
-| Controller | Function | Hands |
+| Controller | Hand input | Action |
 |---|---|---|
-| Pointer ray | Cursor | Right hand aim ray |
-| Pointer trigger | Left button | Right index pinch |
-| Pointer grip | Right button (game's right-click menu) | Modifier disc sector RIGHT + right index pinch |
-| Pointer stick | Orbit camera | Right fist grab |
-| Pointer stick press | Move `M` | Left quick index pinch |
-| A | Focus `F` | Left quick middle pinch |
-| B | `Esc` / back | Right middle pinch |
-| Modifier grip | Shift | Left index pinch held |
-| Modifier trigger | Ctrl | Modifier disc |
-| Grip + trigger | Ctrl+Shift (force attack) | Modifier disc |
-| X | Alt | Modifier disc |
-| Trigger + X | Ctrl+Alt (guard) | Modifier disc |
-| Y | Special ability `Z` (hold + target; press alone = no target) | Modifier disc (hold + target); no-target use from the command disc |
-| Modifier stick up/down | Zoom | Fist grab, pull toward / push away |
-| Stick flick left/right | Previous / next formation | Left microgesture swipe left / right (section 9) |
-| X + flick | Focus back / forward | Left microgesture swipe back / forward (section 9) |
-| Modifier stick short press | Sensors manager `Space` | Left microgesture tap (section 9) |
-| Modifier stick held | Radial menu | Left palm up |
-| ☰ short / long | Pause / XR settings menu | Left palm facing head + pinch |
+| Grip (Shift) | `modifier.index.hold` (index pinch held) | `key:shift` |
+| Trigger / X / Y and their combinations | `modifier.fist.drag` in the plane facing the head | `disc:modifiers` (section 3): Ctrl, Ctrl+Shift, Alt, Ctrl+Alt, Z |
+| Stick up / down (zoom) | `modifier.fist.depth`: fist pushed forward / pulled back | `camera:zoom` |
+| Stick flick left / right | `modifier.micro.swipe_left/right` | Previous / next formation (`Shift+Tab` / `Tab`) |
+| X + flick | `modifier.micro.swipe_back/forward` | Focus back / forward (`Alt+←` / `Alt+→`) |
+| Stick short press | `modifier.micro.tap` | Sensors manager (`Space`) |
+| Stick held | `modifier.palm_up` | `disc:commands` (the radial menu, section 5) |
+| ☰ short / long | Palm facing the head + pinch (system gesture, fixed) | Pause / XR settings menu |
+| — | `modifier.middle.*`, `modifier.index.tap` | Unbound (free slots) |
 
-Move command flow with hands: select ships → left quick index pinch (move mode) → aim the plane position with the right ray → hold the left index pinch and move the right ray up/down for height → right index pinch to confirm. The left index finger does all of it, as the left grip does with controllers.
+**Fist on the modifier hand: disc or zoom.** `modifier.fist.drag` and `modifier.fist.depth` share the fist. The fist's first clear movement decides: mostly in the plane facing the head = the modifier disc, mostly toward / away from the head = zoom. The choice is locked until the fist opens, as with the controller (a stick pushed up zooms, a trigger pulled holds Ctrl, the two never mix within one gesture).
+
+**Microgestures** are ignored on a hand while it is a fist and for ~300 ms after it opens (`param.micro_after_fist_ms`; H0: closing a fist gave false taps).
+
+**Pointer ray during microgestures: not frozen** (decision 2026-12-15). Microgesture events arrive only at the end of the thumb motion, so there is no start to freeze from without a thumb-motion detector of our own, and the default pointer microgestures (move, focus, Esc) don't use the cursor position. Revisit if a cursor-dependent command is bound to them, or if the ray visibly jumps during thumb swipes in play.
+
+Move command flow with hands: select ships → pointer microgesture tap (move mode) → aim the plane position with the pointer ray → hold the modifier index pinch (Shift) and move the ray up/down for height → pointer index pinch to confirm. The same split as the controllers: stick press, ray, left grip, trigger.
 
 Shift keeps its own direct gesture because its three held uses are all frequent: add/remove a ship from the selection (Shift+click), add a box to the selection (Shift+box), and height in the move command (Shift + vertical pointer motion), which every non-planar move needs and lesson 5 of the tutorial requires. Its other uses (Shift+number, Shift+Tab, Shift+F6/F7) are not held modifiers in the controller mapping either.
 
@@ -58,39 +58,36 @@ Shift keeps its own direct gesture because its three held uses are all frequent:
 
 A marking menu for the held modifiers other than Shift.
 
-- **Open**: make a fist with the left hand (no extra "wrist forward" condition for now, maintainer 2026-12-15: idle hands often read as a fist in H0, so only the drag threshold guards against false modifiers; add the condition later if false triggers or discomfort show up). The disc appears at the position of the hand at that moment, fixed in space there (not following the hand, since moving the hand is the selection), facing the head.
+- **Open**: make a fist with the left hand (no extra "wrist forward" condition for now, maintainer 2026-12-15: idle hands often read as a fist in H0, so only the drag threshold guards against false modifiers; add the condition later if false triggers or discomfort show up). The disc appears (once the fist's first movement is in the plane facing the head, see section 2) at the position of the hand at that moment, fixed in space there (not following the hand, since moving the hand is the selection), facing the head.
 - **Select**: drag the fist from that point in a direction. Past a threshold (8 cm, maintainer 2026-12-15; in H0 the maintainer naturally moved 20-27 cm) the sector in that direction becomes the active modifier, and its key(s) go down.
 - **Lock**: once selected, the choice is locked; drifting hand movement while the right hand works does not switch it. To pick another, release the fist and start again. (Alternative to try: dragging back to the centre cancels.)
 - **Release**: opening the fist releases the modifier keys. A fist without a drag sends nothing.
 - After a selection the disc fades out; a label next to the cursor shows the active modifier (section 7).
 - Experts can flick without looking; the disc is the reminder for everyone else.
 
-Layout (sketch, related modifiers next to each other; Ctrl column on the left, Alt on top):
+Layout (sketch, related modifiers next to each other; Ctrl column on the left, Alt on top; the right-hand slot is free since the per-hand mapping: the right button is the pointer hand's middle pinch):
 
 ```
                  Alt (focus on click)
    Ctrl+Alt (guard)            Z (special ability)
-   Ctrl (attack)               RIGHT (right button)
+   Ctrl (attack)               (free)
                  Ctrl+Shift (force attack)
 ```
 
-Sector RIGHT turns the next right index pinch into a right-button click (the game's right-click menu; −1 in the build manager). The menu's frequent commands (move, dock, harvest) have other entries, so a slower path is acceptable.
-
 Implementation: the sector logic, hysteresis and drawing of `xrradial.c` can be reused; the key output goes through `xrcmd.c` like every synthesized key.
 
-## 4. Grab the world (fist)
+## 4. Grab the world (pointer fist): orbit
 
-- **One hand**: a right-hand fist grabs the world. Moving the fist left/right turns the camera azimuth, up/down the elevation, toward the body / away from it zooms in / out. Hand and world move 1:1 (the angle the hand moves around the head is the angle the world turns), which follows the plan's comfort rule that the world moves only when driven by the player's hands. Output goes into the game's `camJoy*` path or an equivalent direct camera update; CAMERA SENSITIVITY scales the gain.
-- **One hand only.** Two-hand grab (pull apart to zoom, turn to rotate) was dropped by the maintainer on 2026-12-15: the left fist belongs to the modifier disc, so the right fist alone grabs the world. Simpler, and the disc opens without waiting to see whether a second fist follows.
+- **One hand, orbit only**: a pointer-hand fist grabs the world. Moving the fist left/right turns the camera azimuth, up/down the elevation, as the pointer stick does. Hand and world move 1:1 (the angle the hand moves around the head is the angle the world turns), which follows the plan's comfort rule that the world moves only when driven by the player's hands. Output goes into the game's `camJoy*` path or an equivalent direct camera update; CAMERA SENSITIVITY scales the gain.
+- **Zoom is on the modifier hand** (`modifier.fist.depth`, section 2), as the modifier stick zooms with controllers. Two-hand grab (pull apart to zoom, turn to rotate) was dropped on 2026-12-15.
 - The game's camera only orbits its focus point and changes distance; there is no free panning. Moving the focus is done with focus commands, as before.
-- While the right hand is a fist its ray is frozen and the cursor does not move; the right hand cannot click while grabbing (acceptable: grabbing and clicking are rarely needed together).
+- While the pointer hand is a fist its ray is frozen and the cursor does not move; it cannot click while grabbing (as the pointer controller's stick and trigger are rarely used together).
 
-## 5. Command disc (left palm up)
+## 5. Command disc (modifier palm up)
 
-- **Open**: turn the left palm up (toward the face) and hold briefly (~200 ms). The existing radial menu (`xrradial.c`, groups, tactics, rarer commands, two levels) appears above the left palm.
-- **Select**: with the right hand: ray + index pinch, or poke the sector with the right index fingertip. Same rules as the controller radial menu: sub-rings, centre = back/close, right middle pinch (Esc/B) = back.
-- The left hand only carries the disc. A left pinch while the palm faces the head is the system menu gesture (☰), so selection is never done with the left hand.
-- Additions to the main ring for functions that have no direct gesture yet: sensors manager, next/previous formation, focus back/forward, special ability without target.
+- **Open**: turn the modifier palm up (toward the face) and hold briefly (~200 ms), the hand form of holding the modifier stick. The existing radial menu (`xrradial.c`, groups, tactics, rarer commands, two levels) appears above the palm.
+- **Select**: with the pointer hand: ray + index pinch (the controller radial menu's "point right ray, pull trigger"), or poke the sector with the pointer index fingertip. Same rules as the controller radial menu: sub-rings, centre = back/close, pointer microgesture swipe back (= B) = back.
+- The modifier hand only carries the disc. A left pinch while the palm faces the head is the system menu gesture (☰), so selection is never done with the left hand.
 - Same opening conditions as now (`ri.canOpen`): stereo HUD showing, game in progress, no NIS, etc.
 
 ## 6. Left-handed mode
@@ -104,11 +101,11 @@ Roles swap as with controllers, but the system gestures don't:
 | Event | Feedback |
 |---|---|
 | Shift held | `SHIFT` label next to the cursor |
-| Modifier disc selection | Disc sector highlight, short sound, label next to the cursor (`ATTACK`, `GUARD`, `FOCUS ON`, `SPECIAL`, `RIGHT`) until released |
+| Modifier disc selection | Disc sector highlight, short sound, label next to the cursor (`ATTACK`, `GUARD`, `FOCUS ON`, `SPECIAL`) until released |
 | Move mode | The game's move plane + short sound |
 | Focus | The camera motion itself |
 | Esc | Short sound |
-| Grab start / end | Small grab indicator at the fist, soft sound |
+| Grab start / end, zoom | Small grab indicator at the fist, soft sound |
 | Command disc sector hover / run | Same as the controller radial menu, sounds instead of pulses |
 | Hand lost by tracking | Everything that hand held is released, a hint on the HUD |
 
@@ -126,8 +123,9 @@ Requirement from the maintainer (2026-12-15): any gesture can later be moved to 
 | Kind | Inputs | Meaning |
 |---|---|---|
 | Hold | `index.hold`, `middle.hold`, `palm_up` | Active while the gesture is held |
-| Tap | `index.tap`, `middle.tap`, microgesture `tap`, `swipe_left/right/forward/back` | Fires once (quick pinch: released within the threshold, no click on the other hand meanwhile) |
-| Drag | `fist.drag` | A start point and a 3D offset while held |
+| Tap | `index.tap`, `middle.tap`, microgesture `micro.tap`, `micro.swipe_left/right/forward/back` | Fires once (quick pinch: released within the threshold, no click on the other hand meanwhile) |
+| Drag | `fist.drag` | Fist moved in the plane facing the head: a start point and a 2D offset while held |
+| Depth | `fist.depth` | Fist pushed forward / pulled back: a 1D offset while held. With `fist.drag` and `fist.depth` both bound on one hand, the fist's first clear movement picks one, locked until the fist opens |
 
 **Actions**:
 
@@ -136,33 +134,44 @@ Requirement from the maintainer (2026-12-15): any gesture can later be moved to 
 | Held key | `key:shift`, `key:ctrl`, `key:ctrl+alt`, `key:z`, `button:left`, `button:right` | Down while the input is held |
 | Command | `cmd:move`, `cmd:focus`, `cmd:esc`, `cmd:sensors`, `cmd:formation_next`, any `xrcmd` command | Runs once; the same command names as `xrcmd.c` and the radial menu |
 | Disc | `disc:modifiers`, `disc:commands` | Opens a disc; the modifier disc's sectors are themselves bindings (`held key` actions) |
-| Continuous | `camera:grab` | Uses a drag input's offset |
+| Continuous | `camera:grab` (orbit), `camera:zoom` | Uses a drag (grab) or depth (zoom) input's offset |
 
-**Compatibility rules** (checked when loading, invalid lines logged and ignored): a hold input takes a held key, a command (fires on press) or a disc; a tap input takes only a command; a drag input takes `camera:grab` or a disc that is picked by direction. Fixed, not bindable: the pointer aim ray, the system menu gesture (palm facing head + pinch on the left hand) and anything on the system's right-hand gesture. Two bindings on one input, or a tap and a hold on the same finger that the recognizer can't tell apart, are reported as conflicts.
+**Compatibility rules** (checked when loading, invalid lines logged and ignored): a hold input takes a held key, a command (fires on press) or a disc; a tap input takes only a command; a drag input takes `camera:grab` or a disc that is picked by direction (`disc:modifiers`); a depth input takes `camera:zoom`. Fixed, not bindable: the pointer aim ray, the system menu gesture (palm facing head + pinch on the left hand) and anything on the system's right-hand gesture. Two bindings on one input, or a tap and a hold on the same finger that the recognizer can't tell apart, are reported as conflicts.
 
-**Config file** `<data>/xr-hands.cfg` (plain text, the defaults of section 2 written out on first run, re-read when changed, like `xrcmd`). Sketch:
+**Config file** `<data>/xr-hands.cfg` (plain text, the defaults of section 2 written out on first run, re-read when changed, like `xrcmd`; `version = 2` since the per-hand defaults). Defaults:
 
 ```
-# input                  = action
-modifier.index.hold      = key:shift
-modifier.index.tap       = cmd:move
-modifier.middle.tap      = cmd:focus
-pointer.index.hold       = button:left
-pointer.middle.tap       = cmd:esc
-modifier.fist.drag       = disc:modifiers
-pointer.fist.drag        = camera:grab
-modifier.palm_up         = disc:commands
-disc.modifiers.up        = key:alt
-disc.modifiers.up_right  = key:z
-disc.modifiers.down_right = button:right
-disc.modifiers.down      = key:ctrl+shift
-disc.modifiers.down_left = key:ctrl
-disc.modifiers.up_left   = key:ctrl+alt
-# tuning
-param.quick_pinch_ms     = 370
-param.disc_drag_cm       = 8
-param.palm_up_ms         = 200
+version = 2
+# pointer hand = pointer controller
+pointer.index.hold           = button:left       # trigger
+pointer.middle.hold          = button:right      # grip
+pointer.fist.drag            = camera:grab       # stick: orbit
+pointer.micro.tap            = cmd:move          # stick press
+pointer.micro.swipe_forward  = cmd:focus         # A
+pointer.micro.swipe_back     = cmd:esc           # B
+# modifier hand = modifier controller
+modifier.index.hold          = key:shift         # grip
+modifier.fist.drag           = disc:modifiers    # trigger, X, Y and their combinations
+modifier.fist.depth          = camera:zoom       # stick up / down
+modifier.micro.swipe_left    = cmd:formation_previous
+modifier.micro.swipe_right   = cmd:formation_next
+modifier.micro.swipe_back    = cmd:focus_back
+modifier.micro.swipe_forward = cmd:focus_forward
+modifier.micro.tap           = cmd:sensors       # stick short press
+modifier.palm_up             = disc:commands     # stick held: radial menu
+disc.modifiers.up            = key:alt
+disc.modifiers.up_right      = key:z
+disc.modifiers.down          = key:ctrl+shift
+disc.modifiers.down_left     = key:ctrl
+disc.modifiers.up_left       = key:ctrl+alt
+# tuning (and the pinch thresholds, section 13)
+param.quick_pinch_ms         = 370
+param.disc_drag_cm           = 8
+param.palm_up_ms             = 200
+param.micro_after_fist_ms    = 300
 ```
+
+Whether hands and controllers may be mixed is not in this file: it is the XR settings menu's MIX HANDS AND CONTROLLERS (section 13).
 
 **Binding menu (later)**: a HANDS page in the XR settings menu (`xrmenu.c`), next to CONTROLS: lists each input with its action; pick an action from a list filtered by the compatibility rules; "test" mode that shows the live recognized gesture (the H0 readout reused); reset to defaults. The options' CONTROLLER page (`xrctlpage.c`) shows the current hand bindings from the same table, so the help text never goes stale.
 
@@ -172,7 +181,7 @@ Option for later: give the controllers the same input/action table, so controlle
 
 Meta's `XR_META_hand_tracking_microgestures` (Quest 2/Pro/3, runtime v74+) adds five boolean paths per hand to the `XR_EXT_hand_interaction` profile: thumb tap on the middle segment of the index finger, and thumb swipes left / right / forward / backward along it. They fire once at the end of the motion, like a D-pad. The hand pose they need (thumb raised above the index finger, other fingers slightly curled, not a fist) is close to the loose fist, so they may conflict with the fist detection of sections 3 and 4.
 
-H0 measured 5/5 on every microgesture, both hands, and no pinch fired during them; but a closing fist produced occasional false taps (3 and 1 in 10 fist cycles). The maintainer decided to use them. Default bindings (modifier hand): swipe left / right = previous / next formation (`Shift+Tab` / `Tab`), swipe back / forward = focus back / forward (`Alt+←` / `Alt+→`), tap = sensors manager (`Space`). Microgestures are ignored while that hand is a fist and for a short time after it opens (to be tuned, start ~300 ms). The pointer hand's microgestures stay unbound (free slots for the binding table). The command disc keeps these commands too.
+H0 measured 5/5 on every microgesture, both hands, and no pinch fired during them; but a closing fist produced occasional false taps (3 and 1 in 10 fist cycles). The maintainer decided to use them, on both hands, as the controllers' buttons and stick clicks of that hand (section 2): pointer tap = move (stick press), swipe forward = focus (A), swipe back = Esc (B), swipe left / right free; modifier swipe left / right = previous / next formation (stick flick), swipe back / forward = focus back / forward (X + flick), tap = sensors manager (stick short press). Microgestures are ignored while that hand is a fist and for ~300 ms after it opens (`param.micro_after_fist_ms`). The pointer ray is not frozen during them (section 2).
 
 ## 10. Recognition test first (step H0)
 
@@ -240,27 +249,29 @@ Observations:
 |---|---|---|
 | H0 | Recognition test (section 10) | Data in hand; open decisions settled |
 | H1 | Binding layer (section 8: recognizers → named inputs → `xr-hands.cfg` → actions) with the defaults; hand interaction profile: right aim ray + index pinch as left button, automatic switch between controllers and hands, release on tracking loss | Menus and tutorial clicks work with hands. **Implemented 2026-12-15** (section 13); checked with injected hands, feel to be judged with real hands |
-| H2 | Left index pinch Shift / quick pinch move, middle pinches focus / Esc | Tutorial lessons on selection, focus and movement with hands |
-| H3 | Modifier disc | Attack, guard, force attack, special ability with hands |
-| H4 | Grab the world | Camera lessons with hands |
+| H2 | Microgestures on both hands (move, focus, Esc; formations, focus back/forward, sensors manager), ignored around a fist; quick pinches (`index.tap`, `middle.tap`, unbound by default). Shift and the right button already work since H1 | Tutorial lessons on selection, focus and movement with hands |
+| H3 | Modifier fist: disc (in-plane) or zoom (depth), decided by the first movement | Attack, guard, force attack, special ability, zoom with hands |
+| H4 | Pointer fist: orbit | Camera lessons with hands |
 | H5 | Command disc on the palm, feedback sounds and labels, left-handed mode | Whole tutorial without controllers |
-| H6 | Optional microgestures | Per H0 data |
+| H6 | (merged into H2: microgestures are part of the per-hand mapping) | — |
 | H7 | HANDS binding page in the XR settings menu (section 8); CONTROLLER help page reads the table | Rebinding a gesture in the headset works without a rebuild |
 
 ## 12. Open questions
 
-- Middle pinch reliability (focus and Esc depend on it).
+- Middle pinch reliability on the pointer hand (the right button depends on it; H0: right middle strength sat at 0.68 when held, so the 0.61 threshold has little margin), and whether a relaxed or index-pinching hand ever reaches it.
 - Whether a long press of the system menu gesture reaches the app as a held button (needed for ☰ long = XR settings menu; otherwise put the XR menu in the command disc).
+- Fist on the modifier hand: is the first movement direction a clear enough split between the disc and zoom, and what distance decides it.
 - Fatigue in long sessions: can all frequent gestures be done with the hands low?
-- Hand ray jitter on small ships: target snapping (shared with the head gaze design).
+- Hand ray jitter on small ships: target snapping (shared with the head gaze design); whether pointer microgestures move the ray enough to need freezing.
+- How often the runtime falsely says "controller not in hand" in mixed mode.
 
 ## 13. H1 as implemented (2026-12-15)
 
-**Code.** `src/SDL/xrhands.c/.h` (new, platform-neutral, no OpenXR types): binding file, recognizers, per-hand device state, ray steadying. It reads the same data source as the H0 test (`xrhandsrc.h`, `xrhand_openxr.c`): the source now hands every frame to both `htFrame` (the test, only while `debug.hw.handtest` is on) and `xrHandsFrame` (the game). Source additions: the hand profile's `aim/pose` as a fallback ray (`HtHand.extAimPose`), the time of each hand's last profile change, and `XR_META_simultaneous_hands_and_controllers` (`htSourceSimultaneous`). The hand action set is synced every frame (it was only synced during the test); joints are located only while a hand is bare or the test runs. `xr.c` merges the output with the controller mapping; `xrcmd.c` got the command `esc`.
+**Code.** `src/SDL/xrhands.c/.h` (new, platform-neutral, no OpenXR types): binding file, recognizers, per-hand device state, ray steadying. It reads the same data source as the H0 test (`xrhandsrc.h`, `xrhand_openxr.c`): the source now hands every frame to both `htFrame` (the test, only while `debug.hw.handtest` is on) and `xrHandsFrame` (the game). Source additions: the hand profile's `aim/pose` as a fallback ray (`HtHand.extAimPose`), the time of each hand's last profile change, and `XR_META_simultaneous_hands_and_controllers` (`htSourceSimultaneous`, `htSourceSimultaneousState`). The hand action set is synced every frame (it was only synced during the test); joints are located only while a hand is bare or the test runs. `xr.c` merges the output with the controller mapping; `xrcmd.c` got the command `esc`.
 
-**Device per hand.** Each hand is served by whatever it holds: the runtime's current interaction profile of `/user/hand/left|right` (`ext/hand_interaction_ext` = bare hand, anything else = controller), read on `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED`. So the pointer role is the pointer hand's controller or bare hand, the modifier role likewise, each with its own mapping (`Docs/controller-mapping.md` for a controller, section 2 for a hand). A hand around a controller produces no gestures: recognition is gated on the profile, not on tracking. Override for tests: `debug.hw.handinput` 0 = bare hands never drive the game, 1 = automatic (default), 2 = both hands treated as bare.
+**Device per hand.** Each hand is served by whatever it holds: the runtime's current interaction profile of `/user/hand/left|right` (`ext/hand_interaction_ext` = bare hand, anything else = controller), read on `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED`. So the pointer role is the pointer hand's controller or bare hand, the modifier role likewise, each with its own mapping (`Docs/controller-mapping.md` for a controller, section 2 for a hand; the hand's mapping is that controller's, so a mix needs no extra rules). A hand around a controller produces no gestures: recognition is gated on the profile, not on tracking. Override for tests: `debug.hw.handinput` 0 = bare hands never drive the game, 1 = automatic (default), 2 = both hands treated as bare.
 
-**Simultaneous hands and controllers: enabled** (`param.simultaneous = 1`, resumed at the first frame; the runtime answered `XR_SUCCESS`). Meta's documentation of the extension: without it, an app "can use either hands or controllers at a given time", i.e. the runtime switches both hands together (putting down one controller doesn't free that hand); with it, each hand's profile changes on its own and the switch is immediate (in-hand detection). Known limitation from the same page: the "in hand" signal can briefly say "not in hand" when a controller is held still for a while or tracking is poor; a false switch here releases what that controller held (cleanly, see below). If that shows up in play, set `param.simultaneous = 0` in `xr-hands.cfg` (both hands then switch together, the runtime's old behaviour). Not verified per hand yet: XR Operator's injection switches both hands at once (conformance automation), so one-controller-one-hand needs real hands.
+**Mixing hands and controllers: XR settings menu > CONTROLS > MIX HANDS AND CONTROLLERS** (default ON, saved as `mixhands=` in `<data>/xr-settings.cfg`, switched live). ON resumes `XR_META_simultaneous_hands_and_controllers` (`xrResumeSimultaneousHandsAndControllersTrackingMETA`): each hand's profile changes on its own and the switch is immediate (in-hand detection), so one controller + one bare hand works. OFF pauses it (`xrPauseSimultaneousHandsAndControllersTrackingMETA`): the runtime's default, where an app "can use either hands or controllers at a given time", i.e. both hands switch together (putting down one controller doesn't free that hand); per Meta's page the tracking system "may take a few seconds" to settle on hands or controllers after a pause. `updateInput` (`xr.c`) passes the setting to the source every frame and the source calls the runtime only on a change, logging `simultaneous hands and controllers resume|pause: <XrResult>` (Quest 3, 2026-12-15: both return 0, and the system logs `SimultaneousHandsAndControllersModeEnabled = true|false`). With the setting OFF at startup no call is made (the runtime starts in that mode). On a toggle everything held is released and every control and pinch held at that moment counts only after release, as on a handedness switch (`setMixHands`, log `mix hands and controllers: on|off (XR menu; held left 0x.. right 0x.. ignored until released)`); the profile changes the runtime then sends go through the switching rules below. If the runtime doesn't offer the extension (or a call fails), the item is greyed out with "Not offered by this headset". Known limitation from Meta's page: the "in hand" signal can briefly say "not in hand" when a controller is held still for a while or tracking is poor; a false switch releases what that controller held (cleanly, see below); if it bothers a player, the switch turns mixing off. `param.simultaneous` (H1) is no longer read: a line with it is logged and ignored. Not verified per hand yet: XR Operator's injection switches both hands at once (conformance automation), so one-controller-one-hand needs real hands.
 
 **Switching rules** (no restart, menu or recenter; game state stays: selection, move mode, camera, open menus):
 - Only what the switching hand held is released, through the normal path (its controller's controls read as released, its gestures stop): mouse button up, keys up, camera stick zero. A release after a press is a normal release (a drag ends with its selection), never an extra click.
@@ -276,14 +287,17 @@ Observations:
 **Menu gesture.** The left hand's system menu gesture (`XR_FB_hand_tracking_aim` MENU_PRESSED) is the ☰ button (short = pause, long = XR menu), fixed, not bindable. Not tested yet: whether the runtime reports it as held (long press) or as a pulse.
 
 **Binding file** `<data>/xr-hands.cfg` (on Quest `/sdcard/Android/data/me.bowie.kadeshxr/files/`), written with the defaults when missing (delete it to get them back), re-read within 0.5 s when its size or time changes; a pinch held during a reload counts after release.
-- `<role>.<input> = <action>`; roles `pointer`, `modifier`. Inputs: hold `index.hold`, `middle.hold`, `palm_up`; tap `index.tap`, `middle.tap`, `micro.tap`, `micro.swipe_left`, `micro.swipe_right`, `micro.swipe_forward`, `micro.swipe_back`; drag `fist.drag`.
-- Actions: `key:<k>[+<k>...]` (held; `shift ctrl alt esc space p left right 0-9 f2-f11 i j comma period`, and the game commands by their default key `tab f m z e capslock home s k backquote rbracket lbracket`, sent as the key the player bound them to), `button:left|right` (held), `cmd:<xrcmd name>` (once; on the press for a hold input), `disc:modifiers|commands`, `camera:grab`.
+- `version = <n>`: format of the file. 2 = the per-hand defaults (2026-12-15); a file without the line is format 1 (H1). At load, a format-1 file that is exactly the H1 default text is replaced by the current defaults (`hands: ... held the unmodified format 1 defaults: replaced with the per-hand defaults (format 2)`); an edited one is kept and used as it is, with `hands: WARNING: ... predates the per-hand defaults ...` (delete it to get the new defaults, or add `version = 2` to silence the warning).
+- `<role>.<input> = <action>`; roles `pointer`, `modifier`. Inputs: hold `index.hold`, `middle.hold`, `palm_up`; tap `index.tap`, `middle.tap`, `micro.tap`, `micro.swipe_left`, `micro.swipe_right`, `micro.swipe_forward`, `micro.swipe_back`; drag `fist.drag`; depth `fist.depth`.
+- Actions: `key:<k>[+<k>...]` (held; `shift ctrl alt esc space p left right 0-9 f2-f11 i j comma period`, and the game commands by their default key `tab f m z e capslock home s k backquote rbracket lbracket`, sent as the key the player bound them to), `button:left|right` (held), `cmd:<xrcmd name>` (once; on the press for a hold input), `disc:modifiers|commands`, `camera:grab` (orbit), `camera:zoom`.
 - `disc.modifiers.<up|up_right|right|down_right|down|down_left|left|up_left> = <key or button>`.
-- `param.<name> = <number>`: `quick_pinch_ms` 370, `disc_drag_cm` 8, `palm_up_ms` 200, `micro_after_fist_ms` 300, `index_pinch_on/off` 0.83/0.75, `middle_pinch_on/off` 0.61/0.58, `index_pinch_on_cm/off_cm` 2.1/2.8 and `middle_pinch_on_cm/off_cm` 2.5/3.2 (fallback), `pinch_steady_ms` 100, `track_settle_ms` 150, `simultaneous` 1.
-- Checked at load, logged and ignored: unknown input/action/key/command/parameter, a missing `=`, an action the input's kind can't take (a tap takes only `cmd:`; a drag `camera:grab` or `disc:modifiers`; a disc sector only a key or button), fixed inputs (`*.ray`, `*.aim`, `*.menu`, `*.system`), a second binding on one input, and a tap whose hold on the same finger fires at the press (`cmd:` or `disc:`: the two can't be told apart; a held key on the hold is fine, e.g. Shift + quick pinch = M).
-- Implemented in H1: `index.hold` and `middle.hold` with `key:`, `button:`, `cmd:`. Everything else is parsed, listed and logged as `not implemented yet (Hn)` and does nothing. So with the defaults, bare hands do: right index pinch = left button, left index pinch held = Shift.
+- `param.<name> = <number>`: `quick_pinch_ms` 370, `disc_drag_cm` 8, `palm_up_ms` 200, `micro_after_fist_ms` 300, `index_pinch_on/off` 0.83/0.75, `middle_pinch_on/off` 0.61/0.58, `index_pinch_on_cm/off_cm` 2.1/2.8 and `middle_pinch_on_cm/off_cm` 2.5/3.2 (fallback), `pinch_steady_ms` 100, `track_settle_ms` 150.
+- Checked at load, logged and ignored: unknown input/action/key/command/parameter, a missing `=`, an action the input's kind can't take (a tap takes only `cmd:`; a drag `camera:grab` or `disc:modifiers`; a depth only `camera:zoom`; a disc sector only a key or button), fixed inputs (`*.ray`, `*.aim`, `*.menu`, `*.system`), a second binding on one input, and a tap whose hold on the same finger fires at the press (`cmd:` or `disc:`: the two can't be told apart; a held key on the hold is fine, e.g. Shift + quick pinch = M).
+- Implemented in H1: `index.hold` and `middle.hold` with `key:`, `button:`, `cmd:`. Everything else is parsed, listed and logged as `not implemented yet (Hn)` and does nothing (taps and microgestures H2, disc and zoom H3, grab H4, palm up H5). So with the defaults, bare hands do: pointer index pinch = left button, pointer middle pinch held = right button, modifier index pinch held = Shift.
 - Logcat: `hands: binding pointer.index.hold = button:left`, `hands: bindings from <file>: N active, M for later steps, K line(s) ignored; ...`, `hands: xr-hands.cfg line N: <reason>, line ignored`.
 
 **Checked (XR Operator, 2026-12-15).** Injected right-hand aim moves the cursor; a pinch clicked OPTIONS and then CANCEL on the main menu, and the XR menu's CLOSE (the closing pinch did not reach the game); pinch held then hand removed: `hand lost by tracking`, mouse up; hand appearing with a pinch: ignored until released; pinch held then controllers: mouse up, and the controller trigger already pressed at pick-up ignored (`0x1 held at pick-up`); controller trigger click after switching back; trigger held then hands: mouse up; radial menu open (toggle mode) then hands: stays open and visible, closed by a hand-ray pinch at its centre with no click to the game; radial stick held on a sector then hands: dropped, nothing run; a binding edited on the device taken live (`pointer.index.hold = key:esc`: the pinch sent Escape), six invalid lines logged and ignored; `debug.hw.handtest 1` still shows its readout and the hands don't drive the game meanwhile.
 
-**Needs real hands.** Ray jitter and the steadying's feel (100 ms hold, 80 ms glide), the pinch thresholds in play, one controller + one bare hand (simultaneous mode), how often the runtime falsely says "not in hand", the menu gesture (held or pulse), left-handed mode with bare hands (same role code as the controllers, not run).
+**Checked after the per-hand change (XR Operator, 2026-12-15).** The device's unmodified H1 `xr-hands.cfg` was replaced by the format-2 defaults (3 active bindings, 17 for later steps; its `param.simultaneous` line was logged as no longer read). Right index pinch: mouse button 1 down/up on the main menu; left index pinch held: Left Shift down, up on release; the right-button path with the pointer index pinch temporarily bound to `button:right` (XR Operator can't inject a middle pinch: its `grab` gives middle strength 0.14): mouse button 3 down/up. XR menu > CONTROLS > MIX HANDS AND CONTROLLERS OFF: `pause: 0`, `mixhands=0` saved, the trigger that clicked it masked until release; after an app restart the setting read back as 0 (no runtime call); ON again: `resume: 0`, `mixhands=1`.
+
+**Needs real hands.** The middle pinch as the right button (threshold margin, false right clicks), ray jitter and the steadying's feel (100 ms hold, 80 ms glide), the pinch thresholds in play, one controller + one bare hand (simultaneous mode), how often the runtime falsely says "not in hand", the menu gesture (held or pulse), left-handed mode with bare hands (same role code as the controllers, not run).

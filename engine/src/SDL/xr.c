@@ -396,6 +396,11 @@ static int newRenderer = 1;
 // Frame rate counter on the HUD (render.c): off by default (it was always on for 4b-11
 // performance testing); XR menu SHOW FPS, saved.
 static int showFps = 0;
+// MIX HANDS AND CONTROLLERS (XR menu > CONTROLS, "mixhands=" in xr-settings.cfg): on = each hand is
+// a controller or a bare hand on its own (XR_META_simultaneous_hands_and_controllers resumed);
+// off = the runtime's default, both hands are controllers or both are hands. Applied live
+// (updateInput asks the source every frame; it calls the runtime only on a change).
+static int mixHands = 1;
 
 // Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
 static Uint64 fpsWindowStart;
@@ -454,10 +459,11 @@ static void loadSettings(void)
         if (sscanf(line, "cheatbuild=%d", &v) == 1) xrCheatSet(XRCHEAT_FAST_BUILD, v);
         if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
         if (sscanf(line, "lefthanded=%d", &v) == 1) leftHandedCfg = v != 0;
+        if (sscanf(line, "mixhands=%d", &v) == 1) mixHands = v != 0;
     }
     fclose(f);
-    LOGI("settings: scale preset %d (%s), eye resolution %d%%, show fps %d", scalePreset,
-         scalePresets[scalePreset].name, (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f), showFps);
+    LOGI("settings: scale preset %d (%s), eye resolution %d%%, show fps %d, mix hands and controllers %d", scalePreset,
+         scalePresets[scalePreset].name, (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f), showFps, mixHands);
 }
 
 static void saveSettings(void)
@@ -466,10 +472,10 @@ static void saveSettings(void)
     if (!f) { LOGE("can't write %s", settingsPath); return; }
     // (lefthanded= always written: from then on the cfg decides, not xr-left-handed)
     fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n"
-            "lefthanded=%d\nshowfps=%d\n",
+            "lefthanded=%d\nshowfps=%d\nmixhands=%d\n",
             scalePreset, eyeResolution, singlePass, newRenderer,
             xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS),
-            xrLeftHanded(), showFps);
+            xrLeftHanded(), showFps, mixHands);
     fclose(f);
 }
 
@@ -533,9 +539,10 @@ static void setEyeResolution(int r)
 
 // CONTROLS page: the switch, then the controller page's two pages drawn as panel content.
 #define CTL_LEFT_HANDED     0
-#define CTL_CONTROLLERS     1
-#define CTL_RADIAL          2
-#define CTL_ITEM_COUNT      3
+#define CTL_MIX_HANDS       1
+#define CTL_CONTROLLERS     2
+#define CTL_RADIAL          3
+#define CTL_ITEM_COUNT      4
 
 static const struct { const char *name, *description; } cheatToggles[XRCHEAT_TOGGLE_COUNT] = {
     {"INFINITE RU",  "Keeps your resource units topped up at 99999."},
@@ -551,6 +558,7 @@ static int allTechDone;             // ALL TECHNOLOGY used since the menu opened
 static void setMenuOpen(int open);
 static void saveSettings(void);
 static void setLeftHanded(int left);
+static void setMixHands(int on);
 
 int xrMenuIsOpen(void) { return menuOpen; }
 int xrSinglePassStereo(void) { return singlePass; }
@@ -667,6 +675,16 @@ void xrMenuItemGet(int i, XrMenuItem *item)
                 : "Off: the right controller points and clicks, the left one holds the modifiers.";
             item->selected = xrLeftHanded();
         }
+        else if (i == CTL_MIX_HANDS)
+        {
+            int state = htSourceSimultaneousState();
+            item->name = "MIX HANDS AND CONTROLLERS";
+            item->description = state < 0 ? "Not offered by this headset: both hands are controllers or both are hands."
+                              : mixHands ? "On: each hand is its controller or a bare hand on its own (one of each works)."
+                                         : "Off: both hands are controllers or both are bare hands, switched together.";
+            item->selected = mixHands;
+            item->disabled = state < 0;
+        }
         else
         {
             item->content = i == CTL_CONTROLLERS ? XRMENU_CONTENT_CONTROLLERS : XRMENU_CONTENT_RADIAL;
@@ -718,8 +736,8 @@ void xrMenuItemGet(int i, XrMenuItem *item)
     else if (i == MENU_CONTROLS)
     {
         item->name = "CONTROLS  >";
-        item->description = xrLeftHanded() ? "Controller mapping, radial menu, left-handed switch. Now: left-handed."
-                                           : "Controller mapping, radial menu, left-handed switch. Now: right-handed.";
+        item->description = xrLeftHanded() ? "Controller mapping, radial menu, left-handed, mixing hands. Now: left-handed."
+                                           : "Controller mapping, radial menu, left-handed, mixing hands. Now: right-handed.";
     }
     else
     {   // CHEATS >, with the toggles that are on
@@ -776,6 +794,7 @@ static void menuItemActivate(int i)
     if (menuPage == MENU_PAGE_CONTROLS)
     {
         if (i == CTL_LEFT_HANDED) setLeftHanded(!xrLeftHanded());
+        else if (i == CTL_MIX_HANDS && htSourceSimultaneousState() >= 0) setMixHands(!mixHands);
         return;
     }
     if (i >= MENU_SCALE_FIRST && i < MENU_RES_HEADER) setScalePreset(i - MENU_SCALE_FIRST);
@@ -2100,6 +2119,30 @@ static void setLeftHanded(int left)
     xrHaptic(XR_HAND_POINTER, 40, 0.5f);   // the hand that points now
 }
 
+// MIX HANDS AND CONTROLLERS (XR menu, CONTROLS page), at any time. The runtime switches hands
+// and controllers when the mode changes (off: it picks one input for both hands, which may take
+// a few seconds), so everything held is released first and every control and pinch held now
+// counts only after release, as on a handedness switch. The runtime call itself is made by
+// updateInput's next frame (htSourceSimultaneous, logged with its result).
+static void setMixHands(int on)
+{
+    HandInput in;
+    on = on != 0;
+    if (on == mixHands) return;
+    releaseAll();                       // (also masks the hands' pinches held now)
+    for (int h = 0; h < 2; h++)
+    {
+        readHand(h, &in);
+        heldSinceSwitch[h] = heldControls(&in);
+    }
+    flickArmed = flickHolding = 0;
+    menuTriggerDown = menuBackDown = 1;
+    mixHands = on;
+    saveSettings();
+    LOGI("mix hands and controllers: %s (XR menu; held left 0x%x right 0x%x ignored until released)",
+         on ? "on" : "off", heldSinceSwitch[HAND_LEFT], heldSinceSwitch[HAND_RIGHT]);
+}
+
 static void updateMenuInput(const HandInput *p)
 {
     int trigger = analogPressed(p->trigger, menuTriggerDown);
@@ -2381,6 +2424,7 @@ static void updateInput(XrTime time, XrDuration period)
     // Hand data (joints, ray, pinch) for the test and the game's bare hands (xrhands.c)
     if (xrHandTestMode() || xrHandsWanted()) xrHandUpdate(time);
     xrHandsUpdate(pointerHand, &handsOut);  // nothing to the game while the hand test runs
+    htSourceSimultaneous(mixHands);     // MIX HANDS AND CONTROLLERS: calls the runtime only on a change
     updateDevices(time);
     if (handTestControllers())
     {   // a guided hand test round has the controllers (xrhand.c): nothing goes to the game

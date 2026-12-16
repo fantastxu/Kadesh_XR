@@ -10,11 +10,11 @@ Status: R-0..R-5 implemented and verified in the headset; **the maintainer has t
 
 Premise: immersive OpenXR app, stereo 3D main view + HUD layer (full-screen screens without 3D fall back to the 2.2 m big screen). The Meta button on the right controller belongs to the system; only the left controller has the menu button ☰.
 
-Visible in the game: Options → CONTROLLER (S-2, `engine/src/SDL/xrctlpage.c`, follows the left-handed setting), two pages: the mapping of both controllers, and the radial menu. The XR settings menu's CONTROLS page (S-4) stacks these two pages vertically, with the LEFT-HANDED switch on top. When changing the mapping, update the rows there too.
+Visible in the game: Options → CONTROLLER (S-2, `engine/src/SDL/xrctlpage.c`, follows the left-handed setting), two pages: the mapping of both controllers, and the radial menu. The XR settings menu's CONTROLS page (S-4) stacks these two pages vertically, with the LEFT-HANDED and MIX HANDS AND CONTROLLERS switches on top. When changing the mapping, update the rows there too.
 
 ## Hands
 
-Bare hands replace the controllers per hand, automatically: put a controller down and that hand's gestures take over its role, pick it up and the controller mapping below applies again (each hand on its own, `XR_META_simultaneous_hands_and_controllers`). Mapping, binding file `<data>/xr-hands.cfg`, switching rules and status: `Docs/hand-gesture-design.md` (sections 2, 8 and 13; code `engine/src/SDL/xrhands.c`). As of H1 only the pointer hand's ray + index pinch (left button) and the modifier hand's index pinch (Shift) work.
+Each bare hand replaces its own controller: the pointer hand does what the pointer controller does, the modifier hand what the modifier controller does (strict per-hand mapping, 2026-12-15), so the player only has to remember "left hand = left controller, right hand = right controller". Any combination works (two controllers, two hands, one of each): put a controller down and that hand's gestures take over its functions, pick it up and the controller mapping below applies again. Mixing one hand with one controller needs the XR settings menu's CONTROLS > MIX HANDS AND CONTROLLERS (default on, `mixhands=` in `xr-settings.cfg`; off = the runtime switches both hands together). Mapping, binding file `<data>/xr-hands.cfg`, switching rules and status: `Docs/hand-gesture-design.md` (sections 2, 8 and 13; code `engine/src/SDL/xrhands.c`). Working now: pointer hand ray + index pinch (trigger, left button) + middle pinch held (grip, right button); modifier hand index pinch held (grip, Shift).
 
 ## Design principles
 

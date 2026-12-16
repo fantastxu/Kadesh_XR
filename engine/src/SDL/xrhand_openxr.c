@@ -333,6 +333,11 @@ const char *htSourceProfile(int hand) { return profileName[hand ? 1 : 0]; }
 int htSourceHasMicro(void) { return microBound; }
 unsigned htSourceProfileChangeTicks(int hand) { return profileTicks[hand ? 1 : 0]; }
 
+int htSourceSimultaneousState(void)
+{
+    return simultaneousSupported ? simultaneousOn : -1;
+}
+
 int htSourceSimultaneous(int on)
 {
     XrResult r;

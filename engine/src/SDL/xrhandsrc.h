@@ -83,6 +83,8 @@ unsigned htSourceProfileChangeTicks(int hand);
 // Simultaneous hands and controllers (Meta: one hand tracked while the other holds a controller).
 // on: request; returns the state now: 1 on, 0 off, -1 the runtime doesn't offer it.
 int htSourceSimultaneous(int on);
+// The state now without a request: 1 on, 0 off, -1 not offered (or a request failed).
+int htSourceSimultaneousState(void);
 
 // Implemented by xrhand.c (the test, only while debug.hw.handtest is on) and xrhands.c (the
 // game, always): the source hands over each frame (after reading it).
