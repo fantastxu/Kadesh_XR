@@ -209,6 +209,31 @@ XR Operator can inject hand poses (`openxr_set_hand_pose`, `openxr_hand_gesture`
 
 *Tracking facts (2026-12-15, Quest 3)*: a hand the cameras can't see (in the lap, ~45-60 cm below the head, or holding a controller) keeps `isActive` true with the palm's location flags 0, while `XR_FB_hand_tracking_aim` keeps reporting COMPUTED|VALID (`0x3`, `0x83` with the dominant-hand bit) with a frozen aim pose and stale pinch strengths: only the joint location flags tell tracking. Such frames count as "not tracked".
 
+### H0 results (2026-12-15, maintainer, Quest 3, runs `20261215-154722-r1` and `20261215-163016-r2`)
+
+Every step was done once, hands at chest height; tracking was 100% in all steps but one (hands low = lost, see the first failed run). Numbers from `scripts/handtest/analyze.py`.
+
+| Gesture | Result | Threshold suggested by the data |
+|---|---|---|
+| Relaxed hand | No shape fired on either hand | — |
+| Index pinch held | 100% both hands | `XR_FB_hand_tracking_aim` strength on > 0.83, off < 0.75; joint tip distance on < 2.1 cm, off > 2.8 cm |
+| Middle pinch held | Left 100%; right 0% at the first-guess threshold (strength steady at 0.68) | strength on > 0.61, off < 0.58 (right hold would then fire); joint tip distance on < 2.5 cm |
+| Quick index pinch | 10/10 both hands, every detector | press length median 237 ms, p90 305 ms, max 334 ms → quick-pinch limit ~370 ms (design guess 250 ms was too short) |
+| Quick middle pinch | 10/10 both hands | median 194 ms, max 265 ms |
+| Fist / fist forward | 93-100%; no pinch fired while making a fist (system strength) | fist vs relaxed/open separable by middle-finger curl (> 0.95); curls overlap between fist, thumbs up and thumb-on-side (all count as fist) |
+| Fist open/close ×10 | 10-11 fists counted, **no spurious pinch**; but 3 (left) and 1 (right) spurious microgesture taps | — |
+| Fist drag, 6 directions (left hand) | Direction unambiguous in all six; the maintainer moved 20-27 cm though the prompt said 5 cm | drag threshold: something well above jitter; the data only says ≤ 10 cm is safe |
+| Palm up / down / facing head | 100%, cleanly separable | palm-up dot on > 0.70, off < 0.59; palm-to-head dot on > 0.80, off < 0.74 |
+| Three-finger curl, index-only curl, pointing, thumbs up, thumb on index side | 70-100% | (not used by the mapping) |
+| Microgestures tap and 4 swipes | 5/5 every gesture, both hands | — |
+
+Observations:
+- **Idle hands often read as a fist**: in round 1 the hand not being tested was "fist" in about half the steps (a loosely closed resting hand). The modifier disc must not trigger on a fist alone: only a drag past the threshold selects, and the "wrist forward" condition may be needed after all.
+- The palm-facing-head reading came up during a left middle pinch (63% of frames): the left modifier hand should stay away from the system menu gesture pose in normal use.
+- Our joint-distance index pinch fired twice during a microgesture swipe; the runtime's pinch strength did not. Use the runtime strength (with the joint distance only as a fallback).
+- Microgestures work very well, but a fist closing produces occasional false taps: if used, ignore microgestures while a fist is closed or within a short time after one.
+- When a hand leaves the cameras' view, `XR_FB_hand_tracking_aim` keeps reporting computed+valid with a frozen pose; only the joint location flags show the loss.
+
 ## 11. Implementation steps (draft)
 
 | Step | Content | Acceptance |
