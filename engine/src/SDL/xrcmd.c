@@ -231,6 +231,7 @@ static const CmdInfo cmds[XRCMD_COUNT] = {
     [XRCMD_PAUSE] = {"pause", "PAUSE", HOW_KEY, XRK_P, 0, NEED_GAME | NEED_SINGLE},
     [XRCMD_MUSIC_PREVIOUS] = {"music_previous", "PREVIOUS TRACK", HOW_KEY, XRK_COMMA, 0, G},
     [XRCMD_MUSIC_NEXT] = {"music_next", "NEXT TRACK", HOW_KEY, XRK_PERIOD, 0, G},
+    [XRCMD_ESC] = {"esc", "BACK", HOW_KEY, XRK_ESC, 0, 0},
 };
 #undef G
 #undef S

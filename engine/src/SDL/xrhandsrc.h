@@ -2,10 +2,11 @@
 #define ___XRHANDSRC_H
 
 /*-----------------------------------------------------------------------------
-    Hand data source of the hand recognition test (xrhand.c), platform-neutral.
+    Hand data source, platform-neutral. Shared by the hand recognition test
+    (xrhand.c, H0) and the game's hand input (xrhands.c, H1 on).
 
     The test (step runner, features, statistics, CSV, display, cards and voice)
-    only sees these types. A data source fills one HtFrame per frame:
+    and the game's recognizers only see these types. A data source fills one HtFrame per frame:
     xrhand_openxr.c for OpenXR (XR_EXT_hand_tracking joints, plus Meta's
     XR_FB_hand_tracking_aim / XR_EXT_hand_interaction / microgestures where
     offered). Another headset (another OpenXR runtime, ARKit on visionOS)
@@ -52,6 +53,8 @@ typedef struct
     float radius[HT_JOINT_COUNT];
     unsigned sys;               // HT_SYS_*
     HtPose aimPose;             // system pointer ray, if any
+    int extAimValid;            // the hand interaction profile's aim pose (fallback ray) is located
+    HtPose extAimPose;
     float pinch[4];             // system pinch strengths index/middle/ring/little, 0..1
     int haveProfile;            // the runtime's hand interaction profile values below are active
     float profPinch, profGrasp, profAim;
@@ -74,7 +77,16 @@ const char *htSourceInfo(void);                 // one line for the summary head
 const char *htSourceProfile(int hand);          // current input profile of a hand ("none" if unknown)
 int htSourceHasMicro(void);                     // microgestures are reported
 
-// Implemented by xrhand.c: the source hands over each frame (after reading it).
+// Hands or controllers: the runtime's current input profile per hand changes when the player
+// puts a controller down or picks it up. ms = SDL ticks of the last change of that hand.
+unsigned htSourceProfileChangeTicks(int hand);
+// Simultaneous hands and controllers (Meta: one hand tracked while the other holds a controller).
+// on: request; returns the state now: 1 on, 0 off, -1 the runtime doesn't offer it.
+int htSourceSimultaneous(int on);
+
+// Implemented by xrhand.c (the test, only while debug.hw.handtest is on) and xrhands.c (the
+// game, always): the source hands over each frame (after reading it).
 void htFrame(const HtFrame *frame);
+void xrHandsFrame(const HtFrame *frame);
 
 #endif

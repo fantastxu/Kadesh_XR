@@ -1,14 +1,22 @@
 /*=============================================================================
-    XRHAND_OPENXR.C: OpenXR data source of the hand recognition test
-    (xrhand.c, step H0 of Docs/hand-gesture-design.md, section 10).
+    XRHAND_OPENXR.C: OpenXR hand data source (xrhandsrc.h), shared by the hand
+    recognition test (xrhand.c, step H0 of Docs/hand-gesture-design.md,
+    section 10) and the game's hand input (xrhands.c, H1).
 
     Core: XR_EXT_hand_tracking joints. Optional, used when the runtime offers
     them (Meta Quest): XR_FB_hand_tracking_aim (system pinch strengths and flags,
     aim ray), XR_EXT_hand_interaction (the hand profile's pinch/grasp/aim values
     and ready flags, read through an action set of its own, attached with the
     controller set) and XR_META_hand_tracking_microgestures (five boolean paths
-    on that profile). Fills an HtFrame (xrhandsrc.h) per frame; everything else
-    of the test is platform-neutral.
+    on that profile), XR_META_simultaneous_hands_and_controllers (one hand
+    tracked while the other holds a controller; resumed on request from
+    xrhands.c). Fills an HtFrame (xrhandsrc.h) per frame; everything else of
+    the test and the game's recognizers is platform-neutral.
+
+    Hands or controllers: the runtime reports each hand's current interaction
+    profile (touch controller or /interaction_profiles/ext/hand_interaction_ext,
+    which the hand action set below suggests bindings for);
+    XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED -> xrHandProfileChanged.
 
     Joints are located at the frame's predicted display time in LOCAL space,
     like the controllers. A hand the cameras can't see keeps isActive true with
@@ -41,23 +49,28 @@ _Static_assert(XR_HAND_JOINT_COUNT_EXT == HT_JOINT_COUNT && XR_HAND_JOINT_LITTLE
     X(xrResultToString) X(xrGetSystemProperties) X(xrStringToPath) X(xrPathToString) \
     X(xrCreateActionSet) X(xrCreateAction) X(xrSuggestInteractionProfileBindings) \
     X(xrGetActionStateFloat) X(xrGetActionStateBoolean) X(xrGetCurrentInteractionProfile) \
-    X(xrCreateReferenceSpace) X(xrLocateSpace)
+    X(xrCreateReferenceSpace) X(xrLocateSpace) X(xrCreateActionSpace)
 #define HAND_DECLARE(name) static PFN_##name p##name;
 HAND_FUNCS(HAND_DECLARE)
 static PFN_xrCreateHandTrackerEXT pxrCreateHandTrackerEXT;
 static PFN_xrLocateHandJointsEXT pxrLocateHandJointsEXT;
+static PFN_xrResumeSimultaneousHandsAndControllersTrackingMETA pxrResumeSimultaneous;
+static PFN_xrPauseSimultaneousHandsAndControllersTrackingMETA pxrPauseSimultaneous;
 
 static XrInstance instance;
 static XrSession session;
 static XrSpace localSpace, viewSpace;
 static XrPath handPath[2];
 
-static int haveHandTracking, haveHandInteraction, haveAim, haveMicro;
+static int haveHandTracking, haveHandInteraction, haveAim, haveMicro, haveSimultaneous;
 static int systemSupportsHands;
+static int simultaneousSupported, simultaneousOn;
 
 static XrActionSet handSet;
 static XrAction pinchAction, graspAction, aimActivateAction;
 static XrAction pinchReadyAction, graspReadyAction, aimReadyAction;
+static XrAction aimPoseAction;          // the profile's aim pose: fallback ray without XR_FB_hand_tracking_aim
+static XrSpace aimPoseSpace[2];
 static const char *microName[HT_MICRO_COUNT] = {"tap", "swipe_left", "swipe_right", "swipe_forward", "swipe_back"};
 static const char *microPath[HT_MICRO_COUNT] = {"tap_thumb_meta", "swipe_left_meta", "swipe_right_meta",
                                                 "swipe_forward_meta", "swipe_backward_meta"};
@@ -67,6 +80,7 @@ static int microBound;
 static XrHandTrackerEXT tracker[2];
 static int trackersTried, trackersOk;
 static char profileName[2][128] = {"none", "none"};
+static unsigned profileTicks[2];
 
 static int xrOk(XrResult r, const char *what)
 {
@@ -95,8 +109,9 @@ int xrHandPickExtensions(const XrExtensionProperties *props, uint32_t n, const c
         XR_EXT_HAND_INTERACTION_EXTENSION_NAME,
         XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME,
         XR_META_HAND_TRACKING_MICROGESTURES_EXTENSION_NAME,
+        XR_META_SIMULTANEOUS_HANDS_AND_CONTROLLERS_EXTENSION_NAME,
     };
-    int *flags[] = {&haveHandTracking, &haveHandInteraction, &haveAim, &haveMicro};
+    int *flags[] = {&haveHandTracking, &haveHandInteraction, &haveAim, &haveMicro, &haveSimultaneous};
     char line[900];
     size_t len = 0;
     uint32_t i;
@@ -155,7 +170,7 @@ static XrAction makeAction(XrActionType type, const char *name, const char *labe
 static int suggestBindings(int withMicro)
 {
     static const char *side[2] = {"left", "right"};
-    XrActionSuggestedBinding b[2 * (6 + HT_MICRO_COUNT)];
+    XrActionSuggestedBinding b[2 * (7 + HT_MICRO_COUNT)];
     char p[128];
     int n = 0, h, m;
     for (h = 0; h < 2; h++)
@@ -169,6 +184,7 @@ static int suggestBindings(int withMicro)
         BIND(pinchReadyAction, "pinch_ext/ready_ext")
         BIND(graspReadyAction, "grasp_ext/ready_ext")
         BIND(aimReadyAction, "aim_activate_ext/ready_ext")
+        BIND(aimPoseAction, "aim/pose")
         if (withMicro)
         {
             for (m = 0; m < HT_MICRO_COUNT; m++)
@@ -210,6 +226,22 @@ XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystem
         if (XR_OK(pxrGetSystemProperties(instance, systemId, &sp)))
             systemSupportsHands = ht.supportsHandTracking != XR_FALSE;
         LOGI("system %s, hand tracking %s", sp.systemName, systemSupportsHands ? "supported" : "not supported");
+        if (haveSimultaneous)
+        {
+            XrSystemSimultaneousHandsAndControllersPropertiesMETA shc =
+                {XR_TYPE_SYSTEM_SIMULTANEOUS_HANDS_AND_CONTROLLERS_PROPERTIES_META};
+            XrSystemProperties sp2 = {XR_TYPE_SYSTEM_PROPERTIES};
+            sp2.next = &shc;
+            if (XR_OK(pxrGetSystemProperties(instance, systemId, &sp2)) && shc.supportsSimultaneousHandsAndControllers &&
+                XR_OK(gpa(instance, "xrResumeSimultaneousHandsAndControllersTrackingMETA",
+                          (PFN_xrVoidFunction *)&pxrResumeSimultaneous)) &&
+                XR_OK(gpa(instance, "xrPauseSimultaneousHandsAndControllersTrackingMETA",
+                          (PFN_xrVoidFunction *)&pxrPauseSimultaneous)))
+            {
+                simultaneousSupported = 1;
+            }
+            LOGI("simultaneous hands and controllers: %s", simultaneousSupported ? "supported" : "not supported");
+        }
         if (systemSupportsHands &&
             (!XR_OK(gpa(instance, "xrCreateHandTrackerEXT", (PFN_xrVoidFunction *)&pxrCreateHandTrackerEXT)) ||
              !XR_OK(gpa(instance, "xrLocateHandJointsEXT", (PFN_xrVoidFunction *)&pxrLocateHandJointsEXT))))
@@ -238,6 +270,7 @@ XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystem
     pinchReadyAction  = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, "hand_pinch_ready",  "Pinch ready");
     graspReadyAction  = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, "hand_grasp_ready",  "Grasp ready");
     aimReadyAction    = makeAction(XR_ACTION_TYPE_BOOLEAN_INPUT, "hand_aim_ready",    "Aim activate ready");
+    aimPoseAction     = makeAction(XR_ACTION_TYPE_POSE_INPUT,    "hand_aim_pose",     "Hand aim");
     for (m = 0; m < HT_MICRO_COUNT; m++)
     {
         char name[64], label[64];
@@ -254,6 +287,14 @@ XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystem
     {
         LOGE("hand interaction bindings refused; hand test without the profile's values");
         return XR_NULL_HANDLE;
+    }
+    for (m = 0; m < 2; m++)
+    {
+        XrActionSpaceCreateInfo asc = {XR_TYPE_ACTION_SPACE_CREATE_INFO};
+        asc.action = aimPoseAction;
+        asc.subactionPath = handPath[m];
+        asc.poseInActionSpace.orientation.w = 1.0f;
+        if (!XR_OK(pxrCreateActionSpace(session, &asc, &aimPoseSpace[m]))) aimPoseSpace[m] = XR_NULL_HANDLE;
     }
     LOGI("hand action set ready: hand_interaction_ext bindings%s", microBound ? " with microgestures" : "");
     return handSet;
@@ -277,6 +318,7 @@ void xrHandProfileChanged(void)
             {
                 LOGI("interaction profile %s hand: %s (was %s)", h ? "right" : "left", shortName, profileName[h]);
                 strncpy(profileName[h], shortName, sizeof(profileName[h]) - 1);
+                profileTicks[h] = SDL_GetTicks();
             }
         }
     }
@@ -289,12 +331,42 @@ int htSourceAvailable(void) { return systemSupportsHands; }
 const char *htSourceName(void) { return "openxr"; }
 const char *htSourceProfile(int hand) { return profileName[hand ? 1 : 0]; }
 int htSourceHasMicro(void) { return microBound; }
+unsigned htSourceProfileChangeTicks(int hand) { return profileTicks[hand ? 1 : 0]; }
+
+int htSourceSimultaneous(int on)
+{
+    XrResult r;
+    if (!simultaneousSupported) return -1;
+    on = on != 0;
+    if (on == simultaneousOn) return on;
+    if (on)
+    {
+        XrSimultaneousHandsAndControllersTrackingResumeInfoMETA ri =
+            {XR_TYPE_SIMULTANEOUS_HANDS_AND_CONTROLLERS_TRACKING_RESUME_INFO_META};
+        r = pxrResumeSimultaneous(session, &ri);
+    }
+    else
+    {
+        XrSimultaneousHandsAndControllersTrackingPauseInfoMETA pi =
+            {XR_TYPE_SIMULTANEOUS_HANDS_AND_CONTROLLERS_TRACKING_PAUSE_INFO_META};
+        r = pxrPauseSimultaneous(session, &pi);
+    }
+    LOGI("simultaneous hands and controllers %s: %d", on ? "resume" : "pause", (int)r);
+    if (XR_SUCCEEDED(r)) simultaneousOn = on;
+    else
+    {
+        xrOk(r, on ? "xrResumeSimultaneousHandsAndControllersTrackingMETA" : "xrPauseSimultaneousHandsAndControllersTrackingMETA");
+        simultaneousSupported = 0;      // don't retry every frame
+    }
+    return simultaneousOn;
+}
 
 const char *htSourceInfo(void)
 {
     static char info[200];
-    snprintf(info, sizeof(info), "source openxr: hand_tracking %d hand_interaction %d fb_aim %d microgestures %d (bound %d)",
-             haveHandTracking, haveHandInteraction, haveAim, haveMicro, microBound);
+    snprintf(info, sizeof(info), "source openxr: hand_tracking %d hand_interaction %d fb_aim %d microgestures %d (bound %d)"
+             " simultaneous %d (on %d)",
+             haveHandTracking, haveHandInteraction, haveAim, haveMicro, microBound, simultaneousSupported, simultaneousOn);
     return info;
 }
 
@@ -400,6 +472,16 @@ static void readHand(int i, XrTime time, HtHand *h)
         h->ready[0] = actionBool(pinchReadyAction, i, NULL);
         h->ready[1] = actionBool(graspReadyAction, i, NULL);
         h->ready[2] = actionBool(aimReadyAction, i, NULL);
+        if (aimPoseSpace[i])
+        {
+            XrSpaceLocation sl = {XR_TYPE_SPACE_LOCATION};
+            XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+            if (XR_SUCCEEDED(pxrLocateSpace(aimPoseSpace[i], localSpace, time, &sl)) && (sl.locationFlags & need) == need)
+            {
+                h->extAimValid = 1;
+                h->extAimPose = pose(sl.pose);
+            }
+        }
         for (m = 0; microBound && m < HT_MICRO_COUNT; m++)
         {
             int pressed;
@@ -429,7 +511,8 @@ void xrHandUpdate(XrTime time)
         }
     }
     for (i = 0; i < 2; i++) readHand(i, time, &f.hand[i]);
-    htFrame(&f);
+    if (xrHandTestMode()) htFrame(&f);      // the test (measures and shows only)
+    xrHandsFrame(&f);                       // the game's hand input (ignores hands while the test runs)
 }
 
 #endif

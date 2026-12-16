@@ -55,6 +55,7 @@ void rlGl4esSitesLog(double frames);
 #include <SDL2/SDL.h>
 
 #include "xrhand.h"     // after openxr.h: its OpenXR part
+#include "xrhands.h"
 
 #define TAG "HWXR"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -192,7 +193,7 @@ int xrLeftHanded(void)
 }
 
 static XrActionSet actionSet;
-static XrActionSet handActionSet;   // hand tracking test (xrhand.c), synced only while it runs
+static XrActionSet handActionSet;   // hand interaction profile (xrhand_openxr.c): game hands and the hand test
 static XrAction aimAction, triggerAction, gripAction, stickAction, stickClickAction;
 static XrAction primaryAction, secondaryAction, menuAction;   // A/X, B/Y, left menu
 static XrAction hapticAction;                                  // vibration output (R-1)
@@ -204,12 +205,27 @@ typedef struct
     float trigger, grip;
     XrVector2f stick;
     int stickClick, primary, secondary, menu;
+    int active;                     // the controller's actions are bound and active (held in that hand)
 } HandInput;
 
 // Game keys are held and tapped through xrcmd (xrcmd.c): rebindable commands (F, M, Z, Tab)
 // go out as the keys the player bound them to.
 
 static int leftButtonDown, rightButtonDown;
+
+// Bare hands (H1, xrhands.c): per hand, the device that serves it follows the runtime's input
+// profile (a controller in that hand, or the bare hand), so each role is served independently:
+// pointer role = the pointer hand's controller or bare hand, modifier role likewise. A bare hand's
+// bindings come back as held keys / mouse buttons / commands and merge with the controller
+// mapping. A hand switching device releases only what it held: its controller's controls stop
+// (released by the normal path, as when letting go), its gestures stop; a controller picked up
+// with a control pressed, or a hand tracked with a pinch closed, counts only after release.
+static XrHandsOutput handsOut;
+static int handDevice[2];           // XRHANDS_* as last seen (switch detection)
+static unsigned controllerUsableSince[2];   // switched to the controller at (ticks), 0 = logged
+static int pointerLost;             // the pointer hand is bare and not tracked (or in a system gesture)
+static unsigned char handOnlyKeys[XRK_COUNT];   // keys held only by hand bindings last frame
+static int modifierStickEngaged;    // last frame: the modifier controller's stick pressed or pushed
 static int pointerTrigger, pointerGrip, modifierTrigger, modifierGrip;  // with hysteresis
 static int flickArmed = 1;
 // Modifier-stick left/right flicks (Tab / Shift+Tab, or Alt+arrow with X held). Only a
@@ -845,7 +861,7 @@ static int createInstance(JavaVM *vm, jobject activity)
     pxrGetInstanceProcAddr(XR_NULL_HANDLE, "xrCreateInstance", (PFN_xrVoidFunction *)&createInstanceFn);
     if (!createInstanceFn) { LOGE("missing xrCreateInstance"); return 0; }
 
-    const char *extensions[8] = {
+    const char *extensions[12] = {
         XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
         XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
     };
@@ -870,7 +886,7 @@ static int createInstance(JavaVM *vm, jobject activity)
                 }
                 if (haveLayerSettings) extensions[extensionCount++] = XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME;
                 // hand tracking test (H0, xrhand.c); also logs the whole list
-                extensionCount = xrHandPickExtensions(props, n, extensions, extensionCount, 8);
+                extensionCount = xrHandPickExtensions(props, n, extensions, extensionCount, 12);
             }
             SDL_free(props);
         }
@@ -1622,6 +1638,8 @@ static void releaseAll(void)
     pointerOnRadial = pointerBlocked = 0;
     pointerTrigger = pointerGrip = modifierTrigger = modifierGrip = 0;
     camJoyZoom = camJoyDeclination = camJoyRightAscension = 0;
+    memset(handOnlyKeys, 0, sizeof(handOnlyKeys));
+    xrHandsMaskHeld("everything released");
 }
 
 static float getFloat(XrAction a, int hand)
@@ -1683,8 +1701,18 @@ void xrHaptic(int hand, int durationMs, float amplitude)
     }
 }
 
+static int actionActive(XrAction a, int hand)
+{
+    XrActionStateGetInfo gi = {XR_TYPE_ACTION_STATE_GET_INFO};
+    gi.action = a;
+    gi.subactionPath = handPath[hand];
+    XrActionStateFloat st = {XR_TYPE_ACTION_STATE_FLOAT};
+    return XR_SUCCEEDED(pxrGetActionStateFloat(session, &gi, &st)) && st.isActive;
+}
+
 static void readHand(int hand, HandInput *in)
 {
+    in->active = actionActive(triggerAction, hand);
     in->trigger = getFloat(triggerAction, hand);
     in->grip = getFloat(gripAction, hand);
     in->stick = getStick(hand);
@@ -1764,6 +1792,26 @@ static void moveCursor(int x, int y)
     cursorX = x;
     cursorY = y;
     SDL_WarpMouseInWindow(NULL, x, y);
+}
+
+static XrPosef fromHtPose(const HtPose *h)
+{
+    XrPosef p;
+    p.position.x = h->p.x; p.position.y = h->p.y; p.position.z = h->p.z;
+    p.orientation.x = h->q.x; p.orientation.y = h->q.y; p.orientation.z = h->q.z; p.orientation.w = h->q.w;
+    return p;
+}
+
+// A hand's aim ray: its controller's aim pose, or for a bare hand the runtime's hand ray (xrhands.c).
+static int handAim(int hand, XrTime time, XrPosef *pose)
+{
+    if (handsOut.device[hand] == XRHANDS_HANDS)
+    {
+        if (!handsOut.aimValid[hand]) return 0;
+        *pose = fromHtPose(&handsOut.aim[hand]);
+        return 1;
+    }
+    return locateAim(hand, time, pose);
 }
 
 static XrVector3f rotateInverse(XrQuaternionf q, XrVector3f v);
@@ -1855,6 +1903,19 @@ static void updatePointer(void)
 {
     int x, y;
     float u, v;
+    if (pointerLost)
+    {   // a bare pointer hand out of tracking: no ray, no laser, no hover (xrPointerBlocked); over
+        // the 3D view the cursor is parked hidden in the middle, as for a ray off the panels
+        pickDragging = 0;
+        cursorOnPanel = 0;
+        if (hudShown && !panelActive && !menuOpen && mrPointOnMainView(scWidth / 2, scHeight / 2))
+        {
+            if (!pickActive) LOGI("pointer: hand lost, cursor parked at %d,%d", scWidth / 2, scHeight / 2);
+            pickActive = 1;
+            moveCursor(scWidth / 2, scHeight / 2);
+        }
+        return;
+    }
     if (!hudShown || !aimValid || (menuOpen && !panelActive))
     {   // the screen alone (menus etc.), or the XR menu before its panel is up: the 4a mouse
         pickActive = pickDragging = 0;
@@ -2013,7 +2074,7 @@ static void maskHeldSinceSwitch(int hand, HandInput *in)
     if (*mask & HELD_STICK_CLICK) in->stickClick = 0;
     if (*mask & HELD_PRIMARY) in->primary = 0;
     if (*mask & HELD_SECONDARY) in->secondary = 0;
-    if (*mask == 0) LOGI("handedness: %s hand's held controls released", hand == HAND_LEFT ? "left" : "right");
+    if (*mask == 0) LOGI("%s hand's held controls released (handedness or device switch)", hand == HAND_LEFT ? "left" : "right");
 }
 
 static void setLeftHanded(int left)
@@ -2057,8 +2118,13 @@ static void updateMenuInput(const HandInput *p)
 static void placeRadial(XrTime time)
 {
     XrPosef hand;
+    if (!eyeViewsValid || !handAim(modifierHand, time, &hand))
+    {   // an open menu stays where it was while the modifier hand has no pose (a bare hand out
+        // of tracking, a controller just put down): the pointer can still pick or close it
+        if (!xrRadialIsOpen()) radialPlaced = 0;
+        return;
+    }
     radialPlaced = 0;
-    if (!eyeViewsValid || !locateAim(modifierHand, time, &hand)) return;
     XrVector3f head = v3((eyeViews[0].pose.position.x + eyeViews[1].pose.position.x) * 0.5f,
                          (eyeViews[0].pose.position.y + eyeViews[1].pose.position.y) * 0.5f,
                          (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
@@ -2196,6 +2262,98 @@ static int handTestControllers(void)
     return 1;
 }
 
+// A game key held by a controller control, or by a hand binding (handsOut.key). blocked: the
+// hand binding doesn't count either (the radial menu has the modifiers).
+static void keyHoldBlocked(XrKey k, int held, int blocked)
+{
+    xrcmdKeyHold(k, held || (handsOut.key[k] && !blocked));
+}
+
+static void keyHold(XrKey k, int held)
+{
+    keyHoldBlocked(k, held, 0);
+}
+
+/*-----------------------------------------------------------------------------
+    Controller <-> bare hand, per hand (xrhands.c decides from the runtime's
+    profile). Only what the switching hand held is released, and the rest of the
+    game state stays (selection, move mode, camera, open menus):
+    - its controller's controls read as released from now on (the normal path
+      lets go of the mouse button / keys / camera, as if the player let go);
+      its gestures stop (xrhands.c returns nothing for a hand not bare);
+    - a controller picked up with a control pressed: that control counts after
+      release (heldSinceSwitch); a hand tracked with a pinch closed: likewise
+      (xrhands.c);
+    - modifier hand: if its controller held the radial menu's stick (pressed or
+      pushed), the menu is closed without running a sector (the stick's release
+      would run the highlighted one); an open menu otherwise stays (ray +
+      pinch/trigger pick it);
+    - left hand: a menu button held on the controller put down does nothing on
+      release (no pause);
+    - the XR menu stays open: its trigger press counts after release.
+-----------------------------------------------------------------------------*/
+static void updateDevices(XrTime time)
+{
+    for (int h = 0; h < 2; h++)
+    {
+        int dev = handsOut.device[h];
+        if (dev != handDevice[h])
+        {
+            const char *role = h == pointerHand ? "pointer" : "modifier";
+            LOGI("hands: %s hand (%s) %s -> %s", h == HAND_LEFT ? "left" : "right", role,
+                 xrHandsDeviceName(handDevice[h]), xrHandsDeviceName(dev));
+            handDevice[h] = dev;
+            if (dev == XRHANDS_CONTROLLER)
+            {
+                HandInput in;
+                readHand(h, &in);
+                heldSinceSwitch[h] = heldControls(&in);
+                if (heldSinceSwitch[h]) LOGI("hands: controller controls 0x%x held at pick-up: ignored until released",
+                                             heldSinceSwitch[h]);
+                if (in.menu)
+                {   // a menu button held at pick-up does nothing (no pause, no XR menu)
+                    menuButtonDown = 1;
+                    menuLongPressDone = 1;
+                }
+                unsigned since = htSourceProfileChangeTicks(h);
+                controllerUsableSince[h] = since ? since : SDL_GetTicks();
+                if (!controllerUsableSince[h]) controllerUsableSince[h] = 1;
+            }
+            else
+            {
+                heldSinceSwitch[h] = 0;
+                controllerUsableSince[h] = 0;
+                if (h == modifierHand && xrRadialIsOpen() && modifierStickEngaged)
+                {
+                    LOGI("hands: radial menu closed: its stick was held on the controller put down");
+                    xrRadialReset();
+                }
+                else if (xrRadialIsOpen())
+                {
+                    LOGI("hands: radial menu stays open (pick with the pointer ray)");
+                }
+                if (h == modifierHand) modifierStickEngaged = 0;
+                if (h == HAND_LEFT && menuButtonDown) menuLongPressDone = 1;   // its release: nothing
+            }
+            if (menuOpen)
+            {
+                LOGI("hands: XR menu stays open");
+                menuTriggerDown = menuBackDown = 1;     // a press held now counts after release
+            }
+        }
+        if (controllerUsableSince[h])
+        {
+            XrPosef pose;
+            if (locateAim(h, time, &pose))
+            {
+                LOGI("hands: %s controller usable %u ms after the profile event", h == HAND_LEFT ? "left" : "right",
+                     SDL_GetTicks() - controllerUsableSince[h]);
+                controllerUsableSince[h] = 0;
+            }
+        }
+    }
+}
+
 static void updateInput(XrTime time, XrDuration period)
 {
     radialRayHitM = 0.0f;               // (set again below while the radial menu is open)
@@ -2205,13 +2363,25 @@ static void updateInput(XrTime time, XrDuration period)
         return;
     }
 
-    int handTest = xrHandFrameStart() && handActionSet;     // debug.hw.handtest (xrhand.c)
+    xrHandFrameStart();                 // debug.hw.handtest (xrhand.c)
+    {   // the hands' current input profiles, once (in case the event came before we listened)
+        static int profilesRead;
+        if (!profilesRead)
+        {
+            profilesRead = 1;
+            xrHandProfileChanged();
+        }
+    }
+    // The hand set (hand interaction profile) is synced always: bare hands are game input (H1).
     XrActiveActionSet active[2] = {{actionSet, XR_NULL_PATH}, {handActionSet, XR_NULL_PATH}};
     XrActionsSyncInfo si = {XR_TYPE_ACTIONS_SYNC_INFO};
-    si.countActiveActionSets = handTest ? 2 : 1;
+    si.countActiveActionSets = handActionSet ? 2 : 1;
     si.activeActionSets = active;
     if (!XR_SUCCEEDED(pxrSyncActions(session, &si))) return;
-    if (xrHandTestMode()) xrHandUpdate(time);   // measures and shows only, never drives the game
+    // Hand data (joints, ray, pinch) for the test and the game's bare hands (xrhands.c)
+    if (xrHandTestMode() || xrHandsWanted()) xrHandUpdate(time);
+    xrHandsUpdate(pointerHand, &handsOut);  // nothing to the game while the hand test runs
+    updateDevices(time);
     if (handTestControllers())
     {   // a guided hand test round has the controllers (xrhand.c): nothing goes to the game
         return;
@@ -2220,8 +2390,40 @@ static void updateInput(XrTime time, XrDuration period)
     HandInput p, m;
     readHand(pointerHand, &p);
     readHand(modifierHand, &m);
+    {   // A controller put down: its actions go inactive one sync before the runtime reports the
+        // new profile (measured 2026-12-15: 12 ms), and they read as released. Releases that
+        // *do* something must not fire then: the radial menu's stick released on a sector (runs
+        // it) or after a short press (Space), the menu button released (pause).
+        static int wasActive[2];
+        const HandInput *in[2];
+        in[pointerHand] = &p;
+        in[modifierHand] = &m;
+        for (int h = 0; h < 2; h++)
+        {
+            if (wasActive[h] && !in[h]->active)
+            {
+                LOGI("hands: %s controller inactive (put down?)", h == HAND_LEFT ? "left" : "right");
+                if (h == modifierHand && modifierStickEngaged)
+                {
+                    LOGI("hands: radial menu / stick press dropped without running anything");
+                    xrRadialReset();
+                    modifierStickEngaged = 0;
+                }
+                if (menuButtonDown && !p.menu && !m.menu) menuLongPressDone = 1;   // its release: nothing
+            }
+            wasActive[h] = in[h]->active;
+        }
+    }
+    // a bare hand has no controller controls (its gestures come from xrhands.c below)
+    if (handsOut.device[pointerHand] == XRHANDS_HANDS) memset(&p, 0, sizeof(p));
+    if (handsOut.device[modifierHand] == XRHANDS_HANDS) memset(&m, 0, sizeof(m));
     maskHeldSinceSwitch(pointerHand, &p);
     maskHeldSinceSwitch(modifierHand, &m);
+    modifierStickEngaged = m.stickClick || fabsf(m.stick.x) >= STICK_DEADZONE || fabsf(m.stick.y) >= STICK_DEADZONE;
+    // Hand bindings' mouse buttons act as the pointer's trigger / grip: the same click, drag,
+    // double-click, radial menu and XR menu paths (whichever hand the binding is on).
+    if (handsOut.buttonLeft) p.trigger = 1.0f;
+    if (handsOut.buttonRight) p.grip = 1.0f;
     {   // Debug: debug.hw.xrstick "x,y" replaces the modifier stick (XR Operator injects one axis
         // at a time, so diagonal sectors of the radial menu need this); re-read twice a second
         static float ox, oy;
@@ -2243,7 +2445,8 @@ static void updateInput(XrTime time, XrDuration period)
 
     // --- Pointer hand: the mouse. While the right button is held the game itself steers the
     // cursor (it centres it and measures drags), so the ray must leave it alone then.
-    aimValid = locateAim(pointerHand, time, &aimPose);
+    aimValid = handAim(pointerHand, time, &aimPose);
+    pointerLost = handsOut.device[pointerHand] == XRHANDS_HANDS && !aimValid;
     // The pointer ray on the radial menu's quad (in menu pixels), before the cursor is placed:
     // on its disc the game must not get the pointer at all.
     XrRadialInput ri;
@@ -2276,7 +2479,7 @@ static void updateInput(XrTime time, XrDuration period)
 
     // Menu button (either hand; only the left controller has one): short press = P (pause),
     // long press = XR menu.
-    int menuPressed = m.menu || p.menu;
+    int menuPressed = m.menu || p.menu || handsOut.menu;   // (bare left hand: the system menu gesture)
     if (menuPressed && !menuButtonDown)
     {
         menuButtonDown = 1;
@@ -2301,6 +2504,12 @@ static void updateInput(XrTime time, XrDuration period)
     {
         updateMenuInput(&p);
         return;
+    }
+    // Commands of hand bindings (cmd:), not while the XR menu has the input.
+    for (int c = 0; c < handsOut.cmdCount; c++)
+    {
+        LOGI("hands: command %s", xrcmdName(handsOut.cmd[c]));
+        xrcmdRun(handsOut.cmd[c], 0);
     }
     // A trigger / B press that closed the menu stays out of the game until released.
     if (swallowTrigger)
@@ -2332,8 +2541,8 @@ static void updateInput(XrTime time, XrDuration period)
     ri.stickClick = m.stickClick;
     ri.stickX = m.stick.x;
     ri.stickY = m.stick.y;
-    ri.ctrl = modifierTrigger;
-    ri.shift = modifierGrip;
+    ri.ctrl = modifierTrigger || handsOut.key[XRK_CTRL];
+    ri.shift = modifierGrip || handsOut.key[XRK_SHIFT];
     ri.back = p.secondary;
     ri.trigger = analogPressed(p.trigger, pointerTrigger);
     int radialTook = xrRadialUpdate(&ri);
@@ -2373,9 +2582,10 @@ static void updateInput(XrTime time, XrDuration period)
             pushMouseButton(SDL_BUTTON_RIGHT, rightButtonDown, cursorX, cursorY);
         }
     }
-    xrcmdKeyHold(XRK_FOCUS, p.primary);         // focus
-    xrcmdKeyHold(XRK_ESC, p.secondary);         // cancel / back / game menu
-    xrcmdKeyHold(XRK_MOVE, p.stickClick);       // move
+    // (each key also held while a hand binding holds it: keyHold)
+    keyHold(XRK_FOCUS, p.primary);              // focus
+    keyHold(XRK_ESC, p.secondary);              // cancel / back / game menu
+    keyHold(XRK_MOVE, p.stickClick);            // move
 
     // Camera orbit, like dragging with the right mouse button: stick right = drag right.
     // Speed scales with CAMERA SENSITIVITY (x0.5 .. x2).
@@ -2387,10 +2597,18 @@ static void updateInput(XrTime time, XrDuration period)
     // --- Modifier hand: keyboard modifiers, held (not while the radial menu has them: there
     // they only modify group picks). The stick press (sensors manager) is the radial menu's.
     int radialMods = (radialTook & XRR_TOOK_MODIFIERS) != 0;
-    xrcmdKeyHold(XRK_SHIFT, modifierGrip && !radialMods);
-    xrcmdKeyHold(XRK_CTRL, modifierTrigger && !radialMods);
-    xrcmdKeyHold(XRK_ALT, m.primary);
-    xrcmdKeyHold(XRK_SHIP_SPECIAL, m.secondary);
+    keyHoldBlocked(XRK_SHIFT, modifierGrip && !radialMods, radialMods);
+    keyHoldBlocked(XRK_CTRL, modifierTrigger && !radialMods, radialMods);
+    keyHold(XRK_ALT, m.primary);
+    keyHold(XRK_SHIP_SPECIAL, m.secondary);
+    // keys only hand bindings hold (any other key: key:e, key:ctrl+alt's parts not above, ...)
+    for (int k = 0; k < XRK_COUNT; k++)
+    {
+        if (k == XRK_FOCUS || k == XRK_ESC || k == XRK_MOVE || k == XRK_SHIFT || k == XRK_CTRL || k == XRK_ALT ||
+            k == XRK_SHIP_SPECIAL) continue;
+        if (handsOut.key[k] || handOnlyKeys[k]) xrcmdKeyHold((XrKey)k, handsOut.key[k]);
+        handOnlyKeys[k] = handsOut.key[k];
+    }
     if (radialTook & XRR_TOOK_STICK)
     {   // the radial menu (or the press that may open it) has the stick: no zoom, no flicks
         camJoyZoom = 0;
@@ -2823,7 +3041,7 @@ int xrPickAxisRay(float unitsPerMetre, float origin[3], float direction[3])
 
 int xrPointerBlocked(void)
 {
-    return xrActive && (menuOpen || (pointerBlocked && xrRadialIsOpen()));
+    return xrActive && (menuOpen || (pointerBlocked && xrRadialIsOpen()) || pointerLost);
 }
 
 float xrPointerMenuHit(void)

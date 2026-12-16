@@ -12,6 +12,10 @@ Premise: immersive OpenXR app, stereo 3D main view + HUD layer (full-screen scre
 
 Visible in the game: Options → CONTROLLER (S-2, `engine/src/SDL/xrctlpage.c`, follows the left-handed setting), two pages: the mapping of both controllers, and the radial menu. The XR settings menu's CONTROLS page (S-4) stacks these two pages vertically, with the LEFT-HANDED switch on top. When changing the mapping, update the rows there too.
 
+## Hands
+
+Bare hands replace the controllers per hand, automatically: put a controller down and that hand's gestures take over its role, pick it up and the controller mapping below applies again (each hand on its own, `XR_META_simultaneous_hands_and_controllers`). Mapping, binding file `<data>/xr-hands.cfg`, switching rules and status: `Docs/hand-gesture-design.md` (sections 2, 8 and 13; code `engine/src/SDL/xrhands.c`). As of H1 only the pointer hand's ray + index pinch (left button) and the modifier hand's index pinch (Shift) work.
+
 ## Design principles
 
 1. **Pointer hand + modifier hand**: the same split as mouse and keyboard. The pointer hand is the mouse (ray, clicks, camera); the modifier hand is the hand on the keyboard (holding modifier keys, zoom, radial menu).

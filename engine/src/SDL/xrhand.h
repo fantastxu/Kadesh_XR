@@ -40,9 +40,11 @@ XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance instance, XrSy
                         XrSession session, XrSpace localSpace, const XrPath handPaths[2]);
 // XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED: log each hand's profile.
 void xrHandProfileChanged(void);
-// Each focused frame before xrSyncActions: re-reads the switches; non-zero = sync the hand set too
-// and call xrHandUpdate after the sync.
+// Each focused frame before xrSyncActions: re-reads the switches; non-zero = the test is on.
+// (xr.c syncs the hand set every frame: bare hands are game input too, xrhands.c.)
 int xrHandFrameStart(void);
+// After the sync, while the test is on or a hand is bare (xrHandsWanted): reads the hands and
+// hands the frame to the test (htFrame, test on only) and the game (xrHandsFrame).
 void xrHandUpdate(XrTime time);
 #endif
 
