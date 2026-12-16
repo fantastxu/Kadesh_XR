@@ -20,7 +20,7 @@ Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 
 | | Left hand (modifier hand) | Right hand (pointer hand) |
 |---|---|---|
 | Ray | — | System hand aim ray = cursor |
-| Index pinch | **Hold** = Shift. **Quick pinch** (released within ~250 ms, no right-hand click meanwhile) = move command `M` | Left button: click, drag box select, double click |
+| Index pinch | **Hold** = Shift. **Quick pinch** (released within ~370 ms, measured in H0; no right-hand click meanwhile) = move command `M` | Left button: click, drag box select, double click |
 | Middle pinch | Quick pinch = focus `F` (again = zoom in, as pressing A twice) | `Esc` / back |
 | Fist + drag | **Modifier disc** (section 3): Ctrl, Ctrl+Shift, Alt, Ctrl+Alt, Z, right button | **Grab the world** (section 4): orbit and zoom, one hand |
 | Palm up | **Command disc** = the existing radial menu, picked with the right hand (section 5) | — |
@@ -44,9 +44,9 @@ Controller-to-hand table (every row of `Docs/controller-mapping.md`):
 | Trigger + X | Ctrl+Alt (guard) | Modifier disc |
 | Y | Special ability `Z` (hold + target; press alone = no target) | Modifier disc (hold + target); no-target use from the command disc |
 | Modifier stick up/down | Zoom | Fist grab, pull toward / push away |
-| Stick flick left/right | Previous / next formation | Command disc (direct gesture open, section 8) |
-| X + flick | Focus back / forward | Command disc (direct gesture open) |
-| Modifier stick short press | Sensors manager `Space` | Command disc (direct gesture open) |
+| Stick flick left/right | Previous / next formation | Left microgesture swipe left / right (section 9) |
+| X + flick | Focus back / forward | Left microgesture swipe back / forward (section 9) |
+| Modifier stick short press | Sensors manager `Space` | Left microgesture tap (section 9) |
 | Modifier stick held | Radial menu | Left palm up |
 | ☰ short / long | Pause / XR settings menu | Left palm facing head + pinch |
 
@@ -58,8 +58,8 @@ Shift keeps its own direct gesture because its three held uses are all frequent:
 
 A marking menu for the held modifiers other than Shift.
 
-- **Open**: make a fist with the left hand (candidate extra condition: wrist forward / hand away from the body, to tell it from a resting fist; to be decided in the recognition test). The disc appears at the position of the hand at that moment, fixed in space there (not following the hand, since moving the hand is the selection), facing the head.
-- **Select**: drag the fist from that point in a direction. Past a threshold (about 3 cm, to be tuned) the sector in that direction becomes the active modifier, and its key(s) go down.
+- **Open**: make a fist with the left hand (no extra "wrist forward" condition for now, maintainer 2026-12-15: idle hands often read as a fist in H0, so only the drag threshold guards against false modifiers; add the condition later if false triggers or discomfort show up). The disc appears at the position of the hand at that moment, fixed in space there (not following the hand, since moving the hand is the selection), facing the head.
+- **Select**: drag the fist from that point in a direction. Past a threshold (8 cm, maintainer 2026-12-15; in H0 the maintainer naturally moved 20-27 cm) the sector in that direction becomes the active modifier, and its key(s) go down.
 - **Lock**: once selected, the choice is locked; drifting hand movement while the right hand works does not switch it. To pick another, release the fist and start again. (Alternative to try: dragging back to the centre cancels.)
 - **Release**: opening the fist releases the modifier keys. A fist without a drag sends nothing.
 - After a selection the disc fades out; a label next to the cursor shows the active modifier (section 7).
@@ -159,8 +159,8 @@ disc.modifiers.down      = key:ctrl+shift
 disc.modifiers.down_left = key:ctrl
 disc.modifiers.up_left   = key:ctrl+alt
 # tuning
-param.quick_pinch_ms     = 250
-param.disc_drag_cm       = 3
+param.quick_pinch_ms     = 370
+param.disc_drag_cm       = 8
 param.palm_up_ms         = 200
 ```
 
@@ -168,11 +168,11 @@ param.palm_up_ms         = 200
 
 Option for later: give the controllers the same input/action table, so controller buttons become rebindable through the same menu. Not planned now; the action vocabulary is shared from the start so this stays possible.
 
-## 9. Microgestures (optional, after the recognition test)
+## 9. Microgestures (used, decided 2026-12-15 after H0)
 
 Meta's `XR_META_hand_tracking_microgestures` (Quest 2/Pro/3, runtime v74+) adds five boolean paths per hand to the `XR_EXT_hand_interaction` profile: thumb tap on the middle segment of the index finger, and thumb swipes left / right / forward / backward along it. They fire once at the end of the motion, like a D-pad. The hand pose they need (thumb raised above the index finger, other fingers slightly curled, not a fist) is close to the loose fist, so they may conflict with the fist detection of sections 3 and 4.
 
-Candidate use, only if the test shows they coexist with fist and pinch: left hand swipe left/right = previous/next formation, swipe forward/backward = focus forward/back, tap = sensors manager. Until then those functions live in the command disc.
+H0 measured 5/5 on every microgesture, both hands, and no pinch fired during them; but a closing fist produced occasional false taps (3 and 1 in 10 fist cycles). The maintainer decided to use them. Default bindings (modifier hand): swipe left / right = previous / next formation (`Shift+Tab` / `Tab`), swipe back / forward = focus back / forward (`Alt+←` / `Alt+→`), tap = sensors manager (`Space`). Microgestures are ignored while that hand is a fist and for a short time after it opens (to be tuned, start ~300 ms). The pointer hand's microgestures stay unbound (free slots for the binding table). The command disc keeps these commands too.
 
 ## 10. Recognition test first (step H0)
 
@@ -250,7 +250,6 @@ Observations:
 ## 12. Open questions
 
 - Middle pinch reliability (focus and Esc depend on it).
-- Wrist-forward condition for the modifier disc.
 - Whether a long press of the system menu gesture reaches the app as a held button (needed for ☰ long = XR settings menu; otherwise put the XR menu in the command disc).
 - Fatigue in long sessions: can all frequent gestures be done with the hands low?
 - Hand ray jitter on small ships: target snapping (shared with the head gaze design).
