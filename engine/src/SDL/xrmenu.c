@@ -59,7 +59,8 @@ typedef struct
 
 static int contentPage(const XrMenuItem *item)
 {
-    return item->content == XRMENU_CONTENT_RADIAL ? XRCTL_PAGE_RADIAL : XRCTL_PAGE_CONTROLLERS;
+    return item->content == XRMENU_CONTENT_RADIAL ? XRCTL_PAGE_RADIAL :
+           item->content == XRMENU_CONTENT_HANDS ? XRCTL_PAGE_HANDS : XRCTL_PAGE_CONTROLLERS;
 }
 
 static sdword rowHeight(const XrMenuItem *item, sdword itemHeight, sdword headerHeight)

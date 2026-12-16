@@ -323,6 +323,18 @@ static Uint32 captionTicks;
 #define RADIAL_SIZE_M   0.20f       // the quad's width and height
 #define RADIAL_ABOVE_M  0.11f       // its centre above the modifier hand's aim pose
 #define DISC_MARGIN_M   0.06f       // modifier disc: its quad reaches this far past the selection circle
+#define RADIAL_ABOVE_PALM_M 0.15f   // a bare modifier hand: the centre this far above the palm (clear of
+                                    // its fingers, so the pointer fingertip can poke the lower sectors)
+// Poking the radial menu with the pointer's index fingertip (H5): the tip's distance in front of
+// the disc (towards the head) arms at POKE_ARM_M, presses at POKE_PRESS_M; within POKE_NEAR_M the
+// fingertip's spot replaces the ray's (hover and the dot).
+#define POKE_ARM_M      0.015f
+#define POKE_PRESS_M    0.003f
+#define POKE_NEAR_M     0.06f
+#define POKE_BEHIND_M   0.04f       // ... and counts as on the disc down to this far behind it (a finger
+                                    // that came in over the rim, or a fast poke, is caught there)
+static int pokeArmed;
+static int radialByPalm;            // the open radial menu was opened by the modifier palm (H5)
 static float radialSizeM = RADIAL_SIZE_M;
 static PassTarget radialTarget;
 static int radialDrawn;             // this frame's image is in radialTarget
@@ -548,12 +560,14 @@ static void setEyeResolution(int r)
 #define CHEAT_ITEM_COUNT    (CHEAT_SKIP + 1)
 #define SKIP_CONFIRM_MS     3000
 
-// CONTROLS page: the switch, then the controller page's two pages drawn as panel content.
+// CONTROLS page: the switches, then one of the controller help pages (xrctlpage.c) as panel
+// content, picked by the HELP item (H5: three pages don't fit one under the other any more).
 #define CTL_LEFT_HANDED     0
 #define CTL_MIX_HANDS       1
-#define CTL_CONTROLLERS     2
-#define CTL_RADIAL          3
+#define CTL_HELP            2       // cycles CONTROLLERS -> RADIAL MENU -> HANDS
+#define CTL_CONTENT         3
 #define CTL_ITEM_COUNT      4
+static int ctlHelpPage = XRMENU_CONTENT_CONTROLLERS;   // XRMENU_CONTENT_*; set when the page opens
 
 static const struct { const char *name, *description; } cheatToggles[XRCHEAT_TOGGLE_COUNT] = {
     {"INFINITE RU",  "Keeps your resource units topped up at 99999."},
@@ -604,6 +618,9 @@ const char *xrMenuTitle(void)
 const char *xrMenuCloseLabel(void) { return menuPage != MENU_PAGE_MAIN ? "BACK" : "CLOSE"; }
 const char *xrMenuHint(void)
 {
+    if (handsOut.device[pointerHand] == XRHANDS_HANDS)   // (a bare pointer hand, H5)
+        return menuPage != MENU_PAGE_MAIN ? "Pinch: choose.  Thumb swipe back: back.  Hold the menu gesture: close."
+                                          : "Pinch: choose.  Thumb swipe back or hold the menu gesture: close.";
     // B is the pointer hand's second face button: Y in left-handed mode
     if (xrLeftHanded())
         return menuPage != MENU_PAGE_MAIN ? "Trigger: choose.  Y: back.  Hold MENU: close.  Game is paused while open."
@@ -696,9 +713,15 @@ void xrMenuItemGet(int i, XrMenuItem *item)
             item->selected = mixHands;
             item->disabled = state < 0;
         }
+        else if (i == CTL_HELP)
+        {
+            item->name = ctlHelpPage == XRMENU_CONTENT_HANDS ? "SHOWN: HANDS  >"
+                       : ctlHelpPage == XRMENU_CONTENT_RADIAL ? "SHOWN: RADIAL MENU  >" : "SHOWN: CONTROLLERS  >";
+            item->description = "Select to show the next page: controllers, radial menu, bare hands.";
+        }
         else
         {
-            item->content = i == CTL_CONTROLLERS ? XRMENU_CONTENT_CONTROLLERS : XRMENU_CONTENT_RADIAL;
+            item->content = ctlHelpPage;
         }
     }
     else if (i == 0 || i == MENU_RES_HEADER || i == MENU_GAME_HEADER)
@@ -805,6 +828,12 @@ static void menuItemActivate(int i)
     if (menuPage == MENU_PAGE_CONTROLS)
     {
         if (i == CTL_LEFT_HANDED) setLeftHanded(!xrLeftHanded());
+        else if (i == CTL_HELP)
+        {
+            ctlHelpPage = ctlHelpPage == XRMENU_CONTENT_CONTROLLERS ? XRMENU_CONTENT_RADIAL
+                        : ctlHelpPage == XRMENU_CONTENT_RADIAL ? XRMENU_CONTENT_HANDS : XRMENU_CONTENT_CONTROLLERS;
+            LOGI("XR menu: controls help page %d", ctlHelpPage);
+        }
         else if (i == CTL_MIX_HANDS && htSourceSimultaneousState() >= 0) setMixHands(!mixHands);
         return;
     }
@@ -836,6 +865,9 @@ static void menuItemActivate(int i)
     else if (i == MENU_CONTROLS)
     {
         menuPage = MENU_PAGE_CONTROLS;
+        // the help page for what the player holds now: a bare hand -> the hands' page
+        ctlHelpPage = handsOut.device[0] == XRHANDS_HANDS || handsOut.device[1] == XRHANDS_HANDS ? XRMENU_CONTENT_HANDS
+                                                                                              : XRMENU_CONTENT_CONTROLLERS;
     }
 }
 
@@ -2208,7 +2240,18 @@ static void placeRadial(XrTime time)
     }
     xrModDiscSet(NULL);
     radialSizeM = RADIAL_SIZE_M;
-    if (!eyeViewsValid || !handAim(modifierHand, time, &hand))
+    if (handsOut.device[modifierHand] == XRHANDS_HANDS)
+    {   // a bare modifier hand (H5): above its palm, whatever the palm's direction (its aim ray is
+        // invalid while the palm faces the head: the system gesture); held where it was while untracked
+        if (!eyeViewsValid || !handsOut.palmValid[modifierHand])
+        {
+            if (!xrRadialIsOpen()) radialPlaced = 0;
+            return;
+        }
+        hand.position = v3(handsOut.palm[modifierHand].x, handsOut.palm[modifierHand].y + RADIAL_ABOVE_PALM_M - RADIAL_ABOVE_M,
+                           handsOut.palm[modifierHand].z);
+    }
+    else if (!eyeViewsValid || !handAim(modifierHand, time, &hand))
     {   // an open menu stays where it was while the modifier hand has no pose (a bare hand out
         // of tracking, a controller just put down): the pointer can still pick or close it
         if (!xrRadialIsOpen()) radialPlaced = 0;
@@ -2574,6 +2617,44 @@ static void updateInput(XrTime time, XrDuration period)
             hitM = t;
         }
     }
+    if (radialPlaced && xrRadialIsOpen() && handsOut.device[pointerHand] == XRHANDS_HANDS && handsOut.tipValid[pointerHand] &&
+        !pointerGrabbing)
+    {   // the pointer's index fingertip poking the disc (H5): near it, its spot is the pointer
+        XrVector3f tip = v3(handsOut.tip[pointerHand].x, handsOut.tip[pointerHand].y, handsOut.tip[pointerHand].z);
+        XrVector3f rel = v3sub(tip, radialCentre);
+        float front = v3dot(rel, radialNormal), ppm = XRR_SIZE / RADIAL_SIZE_M;
+        float x = XRR_SIZE * 0.5f + v3dot(rel, radialRight) * ppm, y = XRR_SIZE * 0.5f - v3dot(rel, radialUp) * ppm;
+        int onDisc = xrRadialRayOnDisc(x, y);
+        int near = onDisc && front > -POKE_BEHIND_M && front < POKE_NEAR_M;
+        static int wasNear, pressed;
+        static float closest;
+        if (front > POKE_ARM_M) pokeArmed = 1;
+        if (near && !wasNear)
+        {
+            closest = front;
+            pressed = 0;
+        }
+        if (near && front < closest) closest = front;
+        if (!near && wasNear && !pressed)
+            LOGI("radial: fingertip left the disc without a poke (closest %.1f cm in front, now %.1f cm, %s, armed %d)",
+                 closest * 100.0f, front * 100.0f, onDisc ? "over the disc" : "off the disc", pokeArmed);
+        wasNear = near;
+        if (near)
+        {
+            ri.rayOnMenu = 1;
+            ri.rayX = x;
+            ri.rayY = y;
+            hitM = 0.0f;
+            if (pokeArmed && front < POKE_PRESS_M)
+            {
+                pokeArmed = 0;
+                ri.pokePress = 1;
+                pressed = 1;
+                LOGI("radial: poked at %.0f,%.0f", x, y);
+            }
+        }
+    }
+    else pokeArmed = 0;
     updatePointerOwner(xrRadialIsOpen() && ri.rayOnMenu && xrRadialRayOnDisc(ri.rayX, ri.rayY));
     if (!rightButtonDown && !pointerGrabbing)
     {
@@ -2682,7 +2763,24 @@ static void updateInput(XrTime time, XrDuration period)
     ri.shift = modifierGrip || handsOut.key[XRK_SHIFT];
     ri.back = p.secondary || handBack;     // (handBack: one frame, the menu takes the edge)
     ri.trigger = analogPressed(p.trigger, pointerTrigger);
+    ri.modifierBare = handsOut.device[modifierHand] == XRHANDS_HANDS;
+    ri.pointerBare = handsOut.device[pointerHand] == XRHANDS_HANDS;
+    ri.sounds = ri.modifierBare || ri.pointerBare;
+    // the command disc on the modifier palm (H5): palm up opens, palm turned down closes the menu it opened
+    ri.handOpen = handsOut.palmOpen && ri.modifierBare;
+    ri.handClose = handsOut.palmClose && radialByPalm;
+    int radialWasOpen = xrRadialIsOpen();
     int radialTook = xrRadialUpdate(&ri);
+    if (!radialWasOpen && xrRadialIsOpen())
+    {
+        radialByPalm = ri.handOpen;
+        pokeArmed = 0;                  // (a fingertip already behind the disc must come out first)
+        if (ri.sounds) soundEvent(NULL, UI_ClickAccept);
+    }
+    else if (radialWasOpen && !xrRadialIsOpen())
+    {
+        radialByPalm = 0;               // (xrradial.c plays the closing sound for a bare hand)
+    }
     // the laser stops at the disc (render.c), which is composited over the 3D view (the menu may
     // have closed just now: then the pointer is the game's again from the next frame)
     radialRayHitM = xrRadialIsOpen() && ri.rayOnMenu && xrRadialRayOnDisc(ri.rayX, ri.rayY) ? hitM : 0.0f;

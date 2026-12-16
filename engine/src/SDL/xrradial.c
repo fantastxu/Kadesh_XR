@@ -183,7 +183,10 @@ static int lastHighlight = -1;  // the sector the stick left last, at lastHighli
 static Uint32 lastHighlightTicks;
 static int hover = -1;          // sector under the pointer ray (XRR_CENTRE: the centre)
 #define XRR_CENTRE (-2)
-static int focusMode;           // groups ring: picks send Alt+n (select and focus)
+enum { GM_SELECT, GM_ASSIGN, GM_ADD, GM_FOCUS, GM_COUNT };
+static const char *groupModeName[GM_COUNT] = {"SELECT", "ASSIGN", "ADD", "FOCUS"};
+static int groupMode;           // groups ring, picked by a centre press: GM_FOCUS sends Alt+n (select and
+                                // focus); with a bare modifier hand also GM_ASSIGN (Ctrl+n), GM_ADD (Shift+n)
 static int confirmLoad;         // quick load picked once: pick again to load
 static int prevClick = 1, prevBack = 1, prevTrigger = 1;   // (a press held at start doesn't count)
 static Uint32 denyPulseTicks;   // second pulse of the "greyed out" double pulse
@@ -208,9 +211,9 @@ static const RingItem *item(int r, int sector)
 static unsigned groupMods(void)
 {
     unsigned mods = 0;
-    if (last.ctrl) mods |= XRCMD_MOD_CTRL;
-    if (last.shift) mods |= XRCMD_MOD_SHIFT;
-    if (focusMode) mods |= XRCMD_MOD_ALT;
+    if (last.ctrl || groupMode == GM_ASSIGN) mods |= XRCMD_MOD_CTRL;
+    if (last.shift || groupMode == GM_ADD) mods |= XRCMD_MOD_SHIFT;
+    if (groupMode == GM_FOCUS) mods |= XRCMD_MOD_ALT;
     return mods;
 }
 
@@ -221,20 +224,26 @@ static unsigned itemMods(const RingItem *it)
     return it->type == IT_CMD && isGroupCmd(it->target) ? groupMods() : 0;
 }
 
+// Feedback for a bare hand (no haptics): a sound where the controller gets a pulse.
+static void handSound(int event)
+{
+    if (last.sounds) soundEvent(NULL, event);
+}
+
 static void setRing(int r)
 {
     ring = r;
     highlight = lastHighlight = hover = -1;
-    focusMode = confirmLoad = 0;
+    groupMode = confirmLoad = 0;
 }
 
-static void openMenu(void)
+static void openMenu(const char *how)
 {
     state = R_OPEN;
     held = openingPress = 1;
     setRing(RING_MAIN);
     xrHaptic(XR_HAND_MODIFIER, XRR_OPEN_MS, XRR_OPEN_AMP);
-    LOGI("radial: open");
+    LOGI("radial: open (%s)", how);
     tutEvent("", "open");
 }
 
@@ -244,17 +253,20 @@ static void closeMenu(const char *why)
     {
         LOGI("radial: closed (%s)", why);
         stickLatched = 1;
+        // a bare hand hears it close (a command run has its own click; a reset is not the player's)
+        if (strcmp(why, "ran a command") && strcmp(why, "reset")) handSound(UI_ClickCancel);
     }
     state = R_CLOSED;
     held = openingPress = 0;
     highlight = lastHighlight = hover = -1;
-    focusMode = confirmLoad = 0;
+    groupMode = confirmLoad = 0;
 }
 
 static void deny(void)
 {
     tutEvent("", "deny");
     xrHaptic(XR_HAND_MODIFIER, XRR_DENY_MS, XRR_DENY_AMP);
+    handSound(UI_ClickCancel);
     denyPulseTicks = SDL_GetTicks() + XRR_DENY_GAP_MS;
 }
 
@@ -272,6 +284,7 @@ static void activate(int sector)
         LOGI("radial: ring %s", rings[it->target].title);
         setRing(it->target);
         xrHaptic(XR_HAND_MODIFIER, XRR_OPEN_MS, XRR_OPEN_AMP);
+        handSound(UI_Click);
         tutEvent("ring_", ringNames[it->target]);
         return;
     }
@@ -289,6 +302,7 @@ static void activate(int sector)
         confirmLoad = 1;
         LOGI("radial: quick load armed, pick again to load");
         xrHaptic(XR_HAND_MODIFIER, XRR_OPEN_MS, XRR_OPEN_AMP);
+        handSound(UI_Click);
         return;
     }
     LOGI("radial: run %s", xrcmdName(cmd));
@@ -308,15 +322,18 @@ static void activateCentre(void)
         tutEvent("", "close");
     }
     else if (ring == RING_GROUPS)
-    {
-        focusMode ^= 1;
-        LOGI("radial: groups focus mode %s", focusMode ? "on" : "off");
+    {   // controller: SELECT <-> FOCUS (the trigger / grip held give ASSIGN / ADD); a bare modifier
+        // hand can't hold those (its pinch with the palm up is the system menu gesture), so it cycles
+        groupMode = last.modifierBare ? (groupMode + 1) % GM_COUNT : groupMode == GM_FOCUS ? GM_SELECT : GM_FOCUS;
+        LOGI("radial: groups mode %s", groupModeName[groupMode]);
         xrHaptic(XR_HAND_MODIFIER, XRR_TICK_MS, XRR_TICK_AMP);
+        handSound(UI_Click);
     }
     else
     {
         setRing(RING_MAIN);
         xrHaptic(XR_HAND_MODIFIER, XRR_TICK_MS, XRR_TICK_AMP);
+        handSound(UI_Click);
         tutEvent("", "back");
     }
 }
@@ -333,6 +350,7 @@ static void goBack(void)
         LOGI("radial: back to the main ring");
         setRing(RING_MAIN);
         xrHaptic(XR_HAND_MODIFIER, XRR_TICK_MS, XRR_TICK_AMP);
+        handSound(UI_Click);
         tutEvent("", "back");
     }
 }
@@ -411,6 +429,16 @@ int xrRadialUpdate(const XrRadialInput *in)
                     took |= XRR_TOOK_STICK;
                 }
             }
+            if (in->handOpen)
+            {   // the modifier palm turned up (H5): open, toggle style (no press to release)
+                if (in->canOpen)
+                {
+                    openMenu("palm up");
+                    held = openingPress = 0;
+                }
+                else LOGI("radial: palm up can't open the menu now (canOpen 0)");
+                return took;
+            }
             if (press)
             {
                 noMenuPress = !in->canOpen || mag > XRR_PRESS_CENTRE_MAX;
@@ -454,7 +482,7 @@ int xrRadialUpdate(const XrRadialInput *in)
             }
             else if (now - pressTicks >= XRR_HOLD_MS)
             {
-                openMenu();
+                openMenu("stick held");
                 updateHighlight(in);
             }
             return took;
@@ -489,9 +517,15 @@ int xrRadialUpdate(const XrRadialInput *in)
         else LOGI("radial: released at the centre, menu stays open");
     }
     if (state == R_OPEN && backPress) goBack();
-    if (state == R_OPEN && triggerPress && in->rayOnMenu && xrRadialRayOnDisc(in->rayX, in->rayY))
+    if (state == R_OPEN && in->handClose)
+    {
+        closeMenu("palm turned down");
+        tutEvent("", "close");
+        return took;
+    }
+    if (state == R_OPEN && (triggerPress || in->pokePress) && in->rayOnMenu && xrRadialRayOnDisc(in->rayX, in->rayY))
     {   // (not on the transparent corners: the laser goes on past them)
-        took |= XRR_TOOK_TRIGGER;
+        if (triggerPress) took |= XRR_TOOK_TRIGGER;
         if (hover >= 0) activate(hover);
         else if (hover == XRR_CENTRE) activateCentre();
     }
@@ -671,11 +705,15 @@ static void drawCentre(void)
     const float c = XRR_SIZE * 0.5f;
     sdword h = fontHeight(" ");
     const char *title = rings[ring].title, *hint;
+    static char next[32];
     if (ring == RING_GROUPS)
     {
-        title = focusMode ? "FOCUS" : last.ctrl ? "ASSIGN" : last.shift ? "ADD" : "SELECT";
-        hint = focusMode ? "PRESS: SELECT" : "PRESS: FOCUS";
+        title = groupMode != GM_SELECT ? groupModeName[groupMode] : last.ctrl ? "ASSIGN" : last.shift ? "ADD" : "SELECT";
+        snprintf(next, sizeof(next), "%s: %s", last.pointerBare || last.modifierBare ? "CENTRE" : "PRESS",
+                 groupModeName[last.modifierBare ? (groupMode + 1) % GM_COUNT : groupMode == GM_FOCUS ? GM_SELECT : GM_FOCUS]);
+        hint = next;
     }
+    else if (last.pointerBare) hint = ring == RING_MAIN ? "CENTRE: CLOSE" : "CENTRE: BACK";   // (or a thumb swipe back)
     else if (xrLeftHanded()) hint = ring == RING_MAIN ? "Y: CLOSE" : "Y: BACK";   // the pointer hand's back button
     else hint = ring == RING_MAIN ? "B: CLOSE" : "B: BACK";
     if (ring != RING_MAIN && ring != RING_GROUPS)

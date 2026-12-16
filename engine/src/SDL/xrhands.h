@@ -38,6 +38,14 @@ typedef struct
     const char *cmdFrom[XRHANDS_MAX_CMDS];  // the input that fired it ("pointer.micro.tap"), for the log
     int cmdTap[XRHANDS_MAX_CMDS];   // 1: a tap input (microgesture or quick pinch): feedback sound in xr.c
     int menu;                       // system menu gesture (left palm facing the head + pinch): held
+                                    // (the runtime's bit, or the pinch that raised it still closed, H5)
+    // The command disc on the modifier palm (H5, modifier.palm_up = disc:commands)
+    int palmOpen;                   // this frame: the palm was turned up and held palm_up_ms: open it
+    int palmClose;                  // this frame: the (tracked) palm turned down again: close it
+    int palmValid[2];               // per physical hand: palm position tracked this frame
+    HtVec3 palm[2];                 // ... LOCAL space
+    int tipValid[2];                // per physical hand: index fingertip tracked (poking the disc)
+    HtVec3 tip[2];
     // The fist (H3, H4; Docs/hand-gesture-design.md section 15)
     int grabbing[2];                // per physical hand: its fist grabs the world (camera:grab); its
                                     // ray is frozen (aim[] holds the pose at the grab's start)
@@ -73,6 +81,16 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out);
 void xrHandsMaskHeld(const char *why);
 // Logcat line describing the hands' state (for debug.hw.xrcmd state etc.).
 const char *xrHandsDeviceName(int device);
+
+#endif
+
+// Help text from the live binding table (the options' CONTROLLER page, xrctlpage.c): row i of a
+// role's (0 pointer, 1 modifier) bindings as "what the hand does" and "what it does in the game",
+// upper case, no parentheses. Returns 0 past the last row. Built on every platform (without
+// HW_ENABLE_XR: the default bindings).
+int xrHandsHelpRow(int role, int i, char *part, int partSize, char *action, int actionSize);
+
+#ifdef HW_ENABLE_XR
 
 #endif
 

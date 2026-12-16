@@ -85,13 +85,13 @@ static xrfepatch xrfePatches[] =
     // and the buttons' hotkeys all went through the list or these buttons).
     {"Front_end.fib", "Keyboard", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER"},
     {"Front_end.fib", "Keyboard", "OP_KeyBindingsList", NULL, XRFE_Region, NULL, NULL, XRCTL_REGION_NAME, {20, 55, 440, 287}},
-    {"Front_end.fib", "Keyboard", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS"},
+    {"Front_end.fib", "Keyboard", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS / HANDS"},
     {"Front_end.fib", "Keyboard", NULL, "&LIST KEY POOL",     XRFE_Text, "RADIAL MENU"},
     {"Front_end.fib", "Keyboard", "OP_KeyResetToDefault",           NULL, XRFE_Function, NULL, xrfeControllerPage0},
     {"Front_end.fib", "Keyboard", "Keyboard-TO-List_Mappable_Keys", NULL, XRFE_Function, NULL, xrfeControllerPage1},
     {"In_game_ESC_menu.fib", "Keys", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER"},
     {"In_game_ESC_menu.fib", "Keys", "OP_KeyBindingsList", NULL, XRFE_Region, NULL, NULL, XRCTL_REGION_NAME, {101, 69, 440, 281}},
-    {"In_game_ESC_menu.fib", "Keys", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS"},
+    {"In_game_ESC_menu.fib", "Keys", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS / HANDS"},
     {"In_game_ESC_menu.fib", "Keys", NULL, "&LIST KEY POOL",     XRFE_Text, "RADIAL MENU"},
     {"In_game_ESC_menu.fib", "Keys", "OP_KeyResetToDefault",     NULL, XRFE_Function, NULL, xrfeControllerPage0},
     {"In_game_ESC_menu.fib", "Keys", "Keys-TO-In_Game_Key_Pool", NULL, XRFE_Function, NULL, xrfeControllerPage1},
@@ -446,9 +446,10 @@ static void xrfeControllerEntry(char *name, featom *atom)
     xrfeFollowLink(atom);
 }
 
+// (H5) the first tab toggles the controllers' page and the bare hands' page
 static void xrfeControllerPage0(char *name, featom *atom)
 {
-    xrCtlPageShow(XRCTL_PAGE_CONTROLLERS);
+    xrCtlPageShow(xrCtlPageCurrent() == XRCTL_PAGE_CONTROLLERS ? XRCTL_PAGE_HANDS : XRCTL_PAGE_CONTROLLERS);
 }
 
 static void xrfeControllerPage1(char *name, featom *atom)

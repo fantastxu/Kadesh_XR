@@ -30,6 +30,9 @@
 #include "render.h"
 #include "xrglyph.h"
 #include "xrradial.h"
+#ifdef HW_ENABLE_XR
+#include "xrhands.h"
+#endif
 
 extern fonthandle kbKeyListFont;        // KeyBindings.c: the key binding list's font
 extern bool32 feRenderEverything;       // FEFlow.c
@@ -428,7 +431,131 @@ static sdword drawRadial(sdword x, sdword y, sdword w, sdword hgt)
     return max(ty, y + hgt);
 }
 
-static sdword pageHeight[XRCTL_PAGE_COUNT] = {300, 230};   // as last drawn (before that: about)
+/*-----------------------------------------------------------------------------
+    Page 2 (H5): bare hands. One column per hand, the left hand on the left (as
+    for the controllers), each with the bindings loaded now (xrHandsHelpRow;
+    without the XR build the defaults); the system menu gesture under the left
+    hand (fixed there whatever the handedness); then the radial menu by hand.
+-----------------------------------------------------------------------------*/
+#ifndef HW_ENABLE_XR
+// the default bindings of <data>/xr-hands.cfg (xrhands.c defaultCfg), for the Mac preview
+static const ctlrow defaultHandRows[2][12] =
+{
+    {
+        {"RAY",              "CURSOR, POINT AT SHIPS"},
+        {"INDEX PINCH",      "CLICK, DRAG TO SELECT"},
+        {"MIDDLE PINCH",     "ORDERS MENU = RIGHT CLICK"},
+        {"FIST + MOVE",      "ROTATE CAMERA"},
+        {"THUMB TAP",        "MOVE"},
+        {"THUMB SWIPE FWD",  "FOCUS ON SELECTION"},
+        {"THUMB SWIPE BACK", "BACK / CANCEL / GAME MENU"},
+        {NULL}
+    },
+    {
+        {"INDEX PINCH",       "HOLD = SHIFT: ADD, HEIGHT"},
+        {"FIST + MOVE",       "MODIFIER DISC: ATTACK, FORCE ATTACK, FOCUS ON, GUARD, SPECIAL"},
+        {"FIST PUSH / PULL",  "ZOOM"},
+        {"THUMB TAP",         "SENSORS MANAGER"},
+        {"THUMB SWIPE FWD",   "FOCUS FORWARD"},
+        {"THUMB SWIPE BACK",  "FOCUS BACK"},
+        {"THUMB SWIPE LEFT",  "PREVIOUS FORMATION"},
+        {"THUMB SWIPE RIGHT", "NEXT FORMATION"},
+        {"PALM UP",           "RADIAL MENU"},
+        {NULL}
+    },
+};
+#endif
+
+#define HAND_ROWS_MAX 16
+static void handRows(int role, ctlrow *rows)
+{
+    static char text[2][HAND_ROWS_MAX][2][96];
+    int n = 0;
+#ifdef HW_ENABLE_XR
+    while (n < HAND_ROWS_MAX - 1 &&
+           xrHandsHelpRow(role, n, text[role][n][0], sizeof(text[0][0][0]), text[role][n][1], sizeof(text[0][0][1])))
+    {
+        rows[n].part = text[role][n][0];
+        rows[n].action = text[role][n][1];
+        n++;
+    }
+#else
+    for (; defaultHandRows[role][n].part != NULL; n++) rows[n] = defaultHandRows[role][n];
+    (void)text;
+#endif
+    rows[n].part = NULL;
+    rows[n].action = NULL;
+}
+
+// the system menu gesture: the left hand's, whatever the handedness (the right one is Meta home)
+static const ctlrow handMenuRows[] =
+{
+    {"PALM TO FACE + PINCH", "PAUSE / RESUME"},
+    {"... HELD", "XR SETTINGS"},
+    {NULL}
+};
+
+static const ctlrow handRadialRows[] =
+{
+    {"OPEN",   "> PALM UP, HOLD IT"},
+    {"PICK",   "< RAY + PINCH, OR TOUCH IT WITH THE < INDEX TIP"},
+    {"BACK",   "< THUMB SWIPE BACK, OR PINCH THE CENTRE"},
+    {"CLOSE",  "> PALM DOWN"},
+    {"GROUPS", "PINCH THE CENTRE: SELECT, ASSIGN, ADD, FOCUS"},
+    {NULL}
+};
+
+static sdword drawHand(sdword x, sdword y, sdword w, bool32 leftHand)
+{
+    const bool32 pointer = leftHand == (bool32)xrGlyphLeftHanded();
+    const char *role = pointer ? "POINTER HAND" : "MODIFIER HAND";
+    const char *side = leftHand ? "LEFT HAND" : "RIGHT HAND";
+    ctlrow rows[HAND_ROWS_MAX];
+    sdword h = fontHeight(" "), lw;
+
+    handRows(pointer ? 0 : 1, rows);
+    lw = partWidth(rows, leftHand);
+    if (leftHand) lw = max(lw, partWidth(handMenuRows, leftHand));
+    bar(x, y, x + w, y + h + 3);
+    fontPrint(x + 4, y + 2, COL_HEAD, (char *)role);
+    fontPrint(x + w - 4 - fontWidth((char *)side), y + 2, COL_ROLE, (char *)side);
+    y += h + 5;
+    y = drawRows(rows, x + 4, y, w - 4, lw, leftHand);
+    if (leftHand)
+    {   // the system menu gesture, a little apart: it is neither hand's role
+        y += 4;
+        y = drawRows(handMenuRows, x + 4, y, w - 4, lw, leftHand);
+    }
+    return y;
+}
+
+// The radial menu block goes under the shorter column (it is the pointer hand's with the
+// default bindings), so the page fits the options screen's region.
+static sdword drawHands(sdword x, sdword y, sdword w)
+{
+    sdword cw = (w - COLUMN_GAP) / 2, h = fontHeight(" ");
+    sdword lb, rb, bx, bw, by;
+    lb = drawHand(x, y, cw, TRUE);
+    rb = drawHand(x + cw + COLUMN_GAP, y, w - cw - COLUMN_GAP, FALSE);
+    bx = lb <= rb ? x : x + cw + COLUMN_GAP;
+    bw = lb <= rb ? cw : w - cw - COLUMN_GAP;
+    by = min(lb, rb) + 8;
+    bar(bx, by, bx + bw, by + h + 3);
+    fontPrint(bx + 4, by + 2, COL_HEAD, "RADIAL MENU BY HAND");
+    by += h + 5;
+    by = drawRows(handRadialRows, bx + 4, by, bw - 4, partWidth(handRadialRows, FALSE), FALSE);
+    // under the other column: the rule for mixing hands and controllers
+    {
+        sdword nx = lb <= rb ? x + cw + COLUMN_GAP : x, nw = lb <= rb ? w - cw - COLUMN_GAP : cw;
+        sdword ny = max(lb, rb) + 8;
+        ny += (h + rowGap) * printWrapped(nx + 4, ny, nw - 4, COL_ROLE,
+                                          "A HAND THAT HOLDS A CONTROLLER USES THE CONTROLLER.");
+        by = max(by, ny);
+    }
+    return by;
+}
+
+static sdword pageHeight[XRCTL_PAGE_COUNT] = {300, 230, 290};   // as last drawn (before that: about)
 
 sdword xrCtlPageDrawArea(int p, sdword x, sdword y, sdword w, sdword h)
 {
@@ -446,6 +573,10 @@ sdword xrCtlPageDrawArea(int p, sdword x, sdword y, sdword w, sdword h)
     {
         bottom = drawRadial(x, y, w, h);
     }
+    else if (p == XRCTL_PAGE_HANDS)
+    {
+        bottom = drawHands(x, y, w);
+    }
     else
     {
         sdword cw = (w - COLUMN_GAP) / 2;
@@ -457,6 +588,11 @@ sdword xrCtlPageDrawArea(int p, sdword x, sdword y, sdword w, sdword h)
     fontMakeCurrent(oldFont);
     pageHeight[p] = bottom - y;
     return pageHeight[p];
+}
+
+int xrCtlPageCurrent(void)
+{
+    return page;
 }
 
 sdword xrCtlPageHeight(int p)
@@ -490,7 +626,7 @@ void xrCtlPageShow(int p)
     sdword i;
 
     page = p >= 0 && p < XRCTL_PAGE_COUNT ? p : XRCTL_PAGE_CONTROLLERS;
-    dbgMessagef("xrctlpage: page %d (%s)", page, page == XRCTL_PAGE_RADIAL ? "radial menu" : "controllers");
+    dbgMessagef("xrctlpage: page %d (%s)", page, page == XRCTL_PAGE_RADIAL ? "radial menu" : page == XRCTL_PAGE_HANDS ? "hands" : "controllers");
     feRenderEverything = TRUE;
     if (feStackIndex < 0 || (screen = feStack[feStackIndex].screen) == NULL)
     {

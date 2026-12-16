@@ -58,7 +58,7 @@
 #include "xrhands.h"
 
 #define CFG_NAME "xr-hands.cfg"
-#define IMPLEMENTED_STEP 4          // inputs / actions of later steps are parsed but do nothing
+#define IMPLEMENTED_STEP 5          // inputs / actions of later steps are parsed but do nothing
 #define CFG_VERSION 4              // 4: H3/H4 (fist parameters); 3: H2 (micro_after_fist_ms 500); 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
 
 /*-----------------------------------------------------------------------------
@@ -917,7 +917,21 @@ typedef struct
     HtPose frozenRay;               // grab: the ray at its start
     float discAlpha;                // disc drawing, fading
     unsigned discFadeTicks;
+    // palm up (H5): the command disc on the modifier palm
+    int palmRaw;                    // palm-up recognizer with hysteresis (tracked frames only)
+    int palmState;                  // PALM_*
+    unsigned palmTicks;             // RISING: since; FALLING: since
+    int prevPalmHold;               // palm_up bound to a held key / button / command
+    // the system menu gesture (H5): left hand only
+    int menuPinch;                  // an index pinch closed while the system gesture was on, still closed
+    int menuRawPrev;
+    int menuOut;                    // out->menu as last given
+    unsigned menuOnTicks, menuLastOn;
+    int menuBitFrames;              // frames the runtime's MENU_PRESSED bit was on during this press
 } HandState;
+
+enum { PALM_DOWN, PALM_RISING, PALM_HELD, PALM_FALLING, PALM_WAIT };
+static const char *palmStateName[] = {"down", "rising", "held", "falling", "wait"};
 
 enum { FIST_NONE, FIST_ARMED, FIST_DISC, FIST_ZOOM, FIST_GRAB, FIST_IGNORED };
 static const char *fistModeName[] = {"none", "armed", "disc", "zoom", "grab", "ignored"};
@@ -960,6 +974,8 @@ static void masksSet(const char *why)
             hand[h].fistMode = FIST_IGNORED;
         }
         else if (hand[h].fist) hand[h].fistMode = FIST_IGNORED;
+        if (hand[h].palmState == PALM_HELD || hand[h].palmState == PALM_FALLING || hand[h].palmState == PALM_RISING)
+            hand[h].palmState = PALM_WAIT;      // palm up counts again after it went down
     }
     if (before[0] != hand[0].masked || before[1] != hand[1].masked) LOGI("hands: %s: pinches held now count after release (left 0x%x right 0x%x)", why,
                   hand[0].masked, hand[1].masked);
@@ -1525,6 +1541,163 @@ disc:
     }
 }
 
+/*-----------------------------------------------------------------------------
+    Palm up (H5; Docs/hand-gesture-design.md sections 5 and 16): the modifier
+    hand's palm turned up and held palm_up_ms. Bound to disc:commands (default) it
+    asks xr.c to open the radial menu above the palm (palmOpen, once); the tracked
+    palm turned down again for PALM_CLOSE_MS asks to close it (palmClose). Toggle
+    edges, not a level: after it opened, the palm has to go down before it can open
+    the menu again (a command that closed the menu while the palm is still up
+    doesn't reopen it). Tracking loss keeps the state (the pointer hand reaching
+    over the palm to poke the disc hides it from the cameras); a controller in the
+    hand forgets it. Bound to a key, button or command it is a plain hold input.
+
+    "Palm up" is the palm's normal against world up (H0: dot on > 0.70, off <
+    0.59), not "palm facing the head", so on the right hand (left-handed mode) it
+    stays clear of the system gesture as far as the pose allows. A fist or a pinch
+    on that hand doesn't start it (a pinch with the palm facing the head is the
+    system menu gesture on the left hand, Meta home on the right).
+-----------------------------------------------------------------------------*/
+#define PALM_UP_ON     0.70f
+#define PALM_UP_OFF    0.59f
+#define PALM_CLOSE_MS  300
+
+static float palmUpDot(const HtHand *s)
+{   // the palm faces the joint's -Y: n = q * (0, -1, 0), its world y
+    HtQuat q = s->joint[HT_J_PALM].q;
+    return -(1.0f - 2.0f * (q.x * q.x + q.z * q.z));
+}
+
+static void palmUpdate(int role, HandState *h, int bare, XrHandsOutput *out, unsigned now)
+{
+    const Action *a = &binding[role][IN_PALM_UP];
+    int disc = a->type == ACT_DISC && a->disc == DISC_COMMANDS;
+    int held;
+    if (a->type == ACT_NONE || !bare)
+    {
+        if (h->palmState != PALM_DOWN) LOGI("hands: %s palm up forgotten (%s)", roleName[role], bare ? "unbound" : "controller");
+        h->palmState = PALM_DOWN;
+        h->palmRaw = 0;
+        holdAction(a, 0, &h->prevPalmHold, out);
+        return;
+    }
+    if (h->tracked)
+    {
+        float up = palmUpDot(&h->src);
+        h->palmRaw = h->palmRaw ? up > PALM_UP_OFF : up > PALM_UP_ON;
+    }
+    switch (h->palmState)
+    {
+        case PALM_DOWN:
+            if (h->tracked && h->palmRaw && !h->fist && !h->raw[RAW_INDEX] && !h->raw[RAW_MIDDLE] &&
+                (h->fistMode == FIST_NONE || h->fistMode == FIST_IGNORED))
+            {
+                h->palmState = PALM_RISING;
+                h->palmTicks = now ? now : 1;
+            }
+            break;
+        case PALM_RISING:
+            if (!h->tracked || !h->palmRaw || h->fist || h->raw[RAW_INDEX] || h->raw[RAW_MIDDLE]) h->palmState = PALM_DOWN;
+            else if (now - h->palmTicks >= (unsigned)PARAM(P_PALM_UP_MS))
+            {
+                h->palmState = PALM_HELD;
+                LOGI("hands: %s palm up %u ms -> %s", roleName[role], now - h->palmTicks, a->text);
+                if (disc) out->palmOpen = 1;
+            }
+            break;
+        case PALM_HELD:
+            if (h->tracked && !h->palmRaw)
+            {
+                h->palmState = PALM_FALLING;
+                h->palmTicks = now ? now : 1;
+            }
+            break;
+        case PALM_FALLING:
+            if (!h->tracked) break;
+            if (h->palmRaw) h->palmState = PALM_HELD;
+            else if (now - h->palmTicks >= PALM_CLOSE_MS)
+            {
+                h->palmState = PALM_DOWN;
+                LOGI("hands: %s palm turned down (%u ms)", roleName[role], now - h->palmTicks);
+                if (disc) out->palmClose = 1;
+            }
+            break;
+        case PALM_WAIT:     // (masked while up: counts again once it went down)
+            if (h->tracked && !h->palmRaw) h->palmState = PALM_DOWN;
+            break;
+    }
+    held = h->palmState == PALM_HELD || h->palmState == PALM_FALLING;
+    if (!disc) holdAction(a, held, &h->prevPalmHold, out);
+}
+
+/*-----------------------------------------------------------------------------
+    The system menu gesture (H5): left palm facing the head + index pinch, which
+    Meta reports as XR_FB_hand_tracking_aim's MENU_PRESSED bit; it is the left
+    controller's menu button (xr.c: short = pause, long = XR settings menu).
+    Whether the runtime keeps the bit on while the pinch is held or gives a short
+    pulse (at the press or at the release) is not documented, so the press is
+    taken as: the bit, or an index pinch that closed while the system gesture was
+    on (the pinch the system reads as the menu press), as long as it stays closed,
+    with MENU_HOLDOVER_MS to bridge a pulse that comes right after the pinch opens.
+    Every way gives one press of the pinch's real length. Logged with how the bit
+    behaved, to settle the open question (design section 12).
+-----------------------------------------------------------------------------*/
+#define MENU_HOLDOVER_MS 150
+static unsigned debugMenuUntil;     // debug.hw.handmenu: the bit simulated until then
+
+static void menuGesture(HandState *h, XrHandsOutput *out, unsigned now)
+{
+    int bit = (h->src.sys & HT_SYS_MENU_PRESSED) != 0 || (debugMenuUntil && (int)(debugMenuUntil - now) > 0);
+    int on, rawIndex = h->tracked && h->raw[RAW_INDEX];
+    if (rawIndex && !h->menuRawPrev) h->menuPinch = h->systemGesture;   // closed in the system gesture
+    if (!rawIndex) h->menuPinch = 0;
+    h->menuRawPrev = rawIndex;
+    on = bit || h->menuPinch;
+    if (on) h->menuLastOn = now ? now : 1;
+    if (bit) h->menuBitFrames++;
+    if (!h->menuOut && on)
+    {
+        h->menuOut = 1;
+        h->menuOnTicks = now;
+        h->menuBitFrames = bit ? 1 : 0;
+        LOGI("hands: menu gesture down (%s)", bit && h->menuPinch ? "runtime bit + pinch" : bit ? "runtime bit" : "pinch in the system gesture");
+    }
+    else if (h->menuOut && !on && now - h->menuLastOn >= MENU_HOLDOVER_MS)
+    {
+        h->menuOut = 0;
+        LOGI("hands: menu gesture up after %u ms (runtime bit on %d frame(s) of it)", h->menuLastOn - h->menuOnTicks,
+             h->menuBitFrames);
+    }
+    if (h->menuOut) out->menu = 1;
+}
+
+// Debug: debug.hw.handmenu "<ms>" simulates the runtime's menu bit on the left hand for that long
+// (20 = a pulse, 800 = a long press); runs when the value changes, "#n" to repeat. XR Operator
+// can't inject the system menu gesture (its hand tools only shape the joints).
+static void pollDebugMenu(void)
+{
+#ifdef __ANDROID__
+    static char last[PROP_VALUE_MAX];
+    static int first = 1;
+    char value[PROP_VALUE_MAX] = "";
+    int ms;
+    __system_property_get("debug.hw.handmenu", value);
+    if (first)
+    {
+        first = 0;
+        strcpy(last, value);
+        return;
+    }
+    if (!strcmp(value, last)) return;
+    strcpy(last, value);
+    ms = atoi(value);
+    if (ms <= 0) return;
+    debugMenuUntil = SDL_GetTicks() + (unsigned)ms;
+    if (!debugMenuUntil) debugMenuUntil = 1;
+    LOGI("hands: debug: menu gesture bit for %d ms injected", ms);
+#endif
+}
+
 void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
 {
     static unsigned bindingPoll;
@@ -1534,6 +1707,7 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
     memset(out, 0, sizeof(*out));
     readSwitches();
     pollDebugMicro(pointerHand);
+    pollDebugMenu();
     if (now - bindingPoll >= 500 || bindingPoll == 0)
     {
         bindingPoll = now ? now : 1;
@@ -1564,6 +1738,11 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
             if (device == XRHANDS_HANDS && !htSourceStart()) LOGI("hands: hand trackers unavailable");
         }
         out->device[i] = device;
+        if (h->menuOut && (device != XRHANDS_HANDS || !frameFresh || !lastFrame.hand[i].tracked))
+        {   // (a held menu gesture ends with the hand: no stuck menu button)
+            LOGI("hands: menu gesture up (%s)", device != XRHANDS_HANDS ? "controller" : "tracking lost");
+            h->menuOut = h->menuPinch = h->menuRawPrev = 0;
+        }
         if (device != XRHANDS_HANDS)
         {
             memset(h->raw, 0, sizeof(h->raw));
@@ -1664,7 +1843,11 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
             h->usableSince = 0;
         }
         // The system menu gesture (left hand only; the right one belongs to the system).
-        if (i == 0 && (h->src.sys & HT_SYS_MENU_PRESSED) && !testing) out->menu = 1;
+        if (i == 0 && !testing) menuGesture(h, out, now);
+        out->palmValid[i] = 1;
+        out->palm[i] = h->src.joint[HT_J_PALM].p;
+        out->tipValid[i] = 1;
+        out->tip[i] = h->src.joint[HT_J_INDEX_TIP].p;
     }
     frameFresh = 0;
 
@@ -1749,6 +1932,7 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
             }
             fistUpdate(role, phys[role], h, live[role], fistAllowed, &lastFrame, out, now);
             microgestures(role, h, live[role], out, now);
+            palmUpdate(role, h, h->device == XRHANDS_HANDS, out, now);
         }
     }
 
@@ -1769,6 +1953,106 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
             LOGI("hands: %s", now2);
         }
     }
+}
+
+/*-----------------------------------------------------------------------------
+    Help text (the options' CONTROLLER page and the XR menu's CONTROLS page,
+    xrctlpage.c): the bindings as they are loaded now, so the help never goes
+    stale. Upper case, no parentheses (the options font draws '(' as a bar).
+-----------------------------------------------------------------------------*/
+static const char *inputHelp[IN_COUNT] = {
+    [IN_INDEX_HOLD]          = "INDEX PINCH",
+    [IN_INDEX_TAP]           = "QUICK INDEX PINCH",
+    [IN_MIDDLE_HOLD]         = "MIDDLE PINCH",
+    [IN_MIDDLE_TAP]          = "QUICK MIDDLE PINCH",
+    [IN_FIST_DRAG]           = "FIST + MOVE",
+    [IN_FIST_DEPTH]          = "FIST PUSH / PULL",
+    [IN_PALM_UP]             = "PALM UP",
+    [IN_MICRO_TAP]           = "THUMB TAP",
+    [IN_MICRO_SWIPE_LEFT]    = "THUMB SWIPE LEFT",
+    [IN_MICRO_SWIPE_RIGHT]   = "THUMB SWIPE RIGHT",
+    [IN_MICRO_SWIPE_FORWARD] = "THUMB SWIPE FWD",
+    [IN_MICRO_SWIPE_BACK]    = "THUMB SWIPE BACK",
+};
+// the order rows are listed in: what the controller page lists first comes first
+static const int helpOrder[IN_COUNT] = {IN_INDEX_HOLD, IN_MIDDLE_HOLD, IN_FIST_DRAG, IN_FIST_DEPTH, IN_MICRO_TAP,
+                                        IN_MICRO_SWIPE_FORWARD, IN_MICRO_SWIPE_BACK, IN_MICRO_SWIPE_LEFT,
+                                        IN_MICRO_SWIPE_RIGHT, IN_INDEX_TAP, IN_MIDDLE_TAP, IN_PALM_UP};
+
+static void actionHelp(const Action *a, int held, char *out, int size)
+{
+    switch (a->type)
+    {
+        case ACT_BUTTON:
+            snprintf(out, size, "%s", a->button ? "ORDERS MENU = RIGHT CLICK" : "CLICK, DRAG TO SELECT");
+            return;
+        case ACT_KEY:
+        {
+            const char *l = actionLabel(a);
+            if (hasKeys(a, KEYBIT(XRK_SHIFT))) snprintf(out, size, "%s", held ? "HOLD = SHIFT: ADD, HEIGHT" : "SHIFT");
+            else snprintf(out, size, "%s%s", held ? "HOLD = " : "", l);
+            return;
+        }
+        case ACT_CMD:
+            switch (a->cmd)
+            {
+                case XRCMD_FOCUS: snprintf(out, size, "FOCUS ON SELECTION"); return;
+                case XRCMD_ESC: snprintf(out, size, "BACK / CANCEL / GAME MENU"); return;
+                case XRCMD_FORMATION_NEXT: snprintf(out, size, "NEXT FORMATION"); return;
+                case XRCMD_FORMATION_PREVIOUS: snprintf(out, size, "PREVIOUS FORMATION"); return;
+                default: snprintf(out, size, "%s", xrcmdLabel(a->cmd)); return;
+            }
+        case ACT_DISC:
+            if (a->disc == DISC_COMMANDS)
+            {
+                snprintf(out, size, "RADIAL MENU");
+                return;
+            }
+            {   // the modifier disc: its sectors' names
+                int n = snprintf(out, size, "MODIFIER DISC:");
+                for (int i = 0; i < SECTOR_COUNT && n < size; i++)
+                {
+                    static const int order[SECTOR_COUNT] = {5, 4, 0, 7, 1, 2, 3, 6};   // attack first
+                    const Action *sct = &sector[order[i]];
+                    if (sct->type == ACT_NONE) continue;
+                    n += snprintf(out + n, size - n, "%s %s", n > 15 ? "," : "", actionLabel(sct));
+                }
+            }
+            return;
+        case ACT_CAMERA:
+            snprintf(out, size, "%s", a->camera == CAMERA_GRAB ? "ROTATE CAMERA" : "ZOOM");
+            return;
+    }
+    out[0] = 0;
+}
+
+int xrHandsHelpRow(int role, int i, char *part, int partSize, char *action, int actionSize)
+{
+    int k = 0;
+    if (cfgStamp == -1) loadBindings();     // (the page may be up before the first hand frame)
+    role = role ? ROLE_MODIFIER : ROLE_POINTER;
+    if (role == ROLE_POINTER)
+    {   // fixed: the ray
+        if (i == k++)
+        {
+            snprintf(part, partSize, "RAY");
+            snprintf(action, actionSize, "CURSOR, POINT AT SHIPS");
+            return 1;
+        }
+    }
+    for (int o = 0; o < IN_COUNT; o++)
+    {
+        int in = helpOrder[o];
+        const Action *a = &binding[role][in];
+        if (a->type == ACT_NONE || a->step > IMPLEMENTED_STEP) continue;
+        if (i == k++)
+        {
+            snprintf(part, partSize, "%s", inputHelp[in]);
+            actionHelp(a, inputInfo[in].kind == KIND_HOLD, action, actionSize);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 #endif

@@ -25,7 +25,12 @@
 
 #define XRCTL_REGION_NAME "XR_ControllerPage"
 
-enum { XRCTL_PAGE_CONTROLLERS, XRCTL_PAGE_RADIAL, XRCTL_PAGE_COUNT };
+// XRCTL_PAGE_HANDS (H5): both bare hands' mapping, read from the hand binding table (xrhands.c,
+// <data>/xr-hands.cfg) so it never goes stale, the system menu gesture and the radial menu by hand.
+enum { XRCTL_PAGE_CONTROLLERS, XRCTL_PAGE_RADIAL, XRCTL_PAGE_HANDS, XRCTL_PAGE_COUNT };
+
+// the page shown now (the options' first tab toggles CONTROLLERS / HANDS)
+int xrCtlPageCurrent(void);
 
 // register the region's draw callback with the front end (once; before its screen starts)
 void xrCtlPageRegister(void);

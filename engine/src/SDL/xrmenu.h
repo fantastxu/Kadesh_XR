@@ -21,7 +21,7 @@ typedef struct
 } XrMenuItem;
 
 // Panel content items: the controller page's pages (xrctlpage.c), live in the current handedness.
-enum { XRMENU_CONTENT_NONE, XRMENU_CONTENT_CONTROLLERS, XRMENU_CONTENT_RADIAL };
+enum { XRMENU_CONTENT_NONE, XRMENU_CONTENT_CONTROLLERS, XRMENU_CONTENT_RADIAL, XRMENU_CONTENT_HANDS };
 
 void xrMenuDraw(void);                  // full render pass, before the mouse cursor
 int xrMenuHitTest(int x, int y);        // item index, XRMENU_HIT_CLOSE or XRMENU_HIT_NONE

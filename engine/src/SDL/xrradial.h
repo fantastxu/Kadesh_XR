@@ -39,7 +39,15 @@ typedef struct
     int back;               // pointer hand: B held
     int trigger;            // pointer hand: trigger held
     int rayOnMenu;          // pointer ray on the menu's quad, at menu pixel rayX, rayY
-    float rayX, rayY;
+    float rayX, rayY;       // (a bare pointer hand's index fingertip near the disc takes the ray's place)
+    // bare hands (H5, Docs/hand-gesture-design.md section 16)
+    int handOpen;           // this frame: the modifier palm asks to open the menu (palm up held)
+    int handClose;          // this frame: ... to close it (palm turned down)
+    int pokePress;          // this frame: the pointer fingertip poked the disc at rayX, rayY
+    int modifierBare;       // the modifier hand is a bare hand: no trigger / grip for the group
+                            // modifiers, so the groups ring's centre cycles SELECT/ASSIGN/ADD/FOCUS
+    int pointerBare;        // the pointer hand is a bare hand: hints name its gestures
+    int sounds;             // feedback by sound (a bare hand has no haptics)
 } XrRadialInput;
 
 // What the menu took this frame (xr.c must not also use it).
