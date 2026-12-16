@@ -226,6 +226,13 @@ static XrHandsOutput handsOut;
 static int handDevice[2];           // XRHANDS_* as last seen (switch detection)
 static unsigned controllerUsableSince[2];   // switched to the controller at (ticks), 0 = logged
 static int pointerLost;             // the pointer hand is bare and not tracked (or in a system gesture)
+static int pointerGrabbing;         // the pointer hand's fist grabs the world (H4): ray frozen, no hover, no clicks
+// Hand camera motion (H3 zoom, H4 orbit) not yet given to the game: camJoy* holds at most 0.15 rad
+// and x0.8..1.2 a frame, so a fast hand's rest goes in the next frames (1:1 overall).
+static float handOrbitPending, handPitchPending, handZoomPending;
+// The modifier disc (H3) is drawn on the radial menu's quad (never both: the disc doesn't start
+// while the radial menu is open); radialSizeM is that quad's size for the one shown.
+static int discOnQuad;
 static unsigned char handOnlyKeys[XRK_COUNT];   // keys held only by hand bindings last frame
 static int modifierStickEngaged;    // last frame: the modifier controller's stick pressed or pushed
 static int pointerTrigger, pointerGrip, modifierTrigger, modifierGrip;  // with hysteresis
@@ -315,6 +322,8 @@ static Uint32 captionTicks;
 // modifier hand, facing the head. The pointer ray picks on it too.
 #define RADIAL_SIZE_M   0.20f       // the quad's width and height
 #define RADIAL_ABOVE_M  0.11f       // its centre above the modifier hand's aim pose
+#define DISC_MARGIN_M   0.06f       // modifier disc: its quad reaches this far past the selection circle
+static float radialSizeM = RADIAL_SIZE_M;
 static PassTarget radialTarget;
 static int radialDrawn;             // this frame's image is in radialTarget
 static int radialPlaced;            // radialCentre etc. are valid
@@ -1659,6 +1668,11 @@ static void releaseAll(void)
     pointerOnRadial = pointerBlocked = 0;
     pointerTrigger = pointerGrip = modifierTrigger = modifierGrip = 0;
     camJoyZoom = camJoyDeclination = camJoyRightAscension = 0;
+    handOrbitPending = handPitchPending = handZoomPending = 0.0f;
+    pointerGrabbing = 0;
+    discOnQuad = 0;                     // (the modifier disc: xrHandsMaskHeld below ends its fist)
+    xrModDiscSet(NULL);
+    xrHandLabelSet(NULL, 0, 0);
     memset(handOnlyKeys, 0, sizeof(handOnlyKeys));
     xrHandsMaskHeld("everything released");
 }
@@ -2163,6 +2177,37 @@ static void updateMenuInput(const HandInput *p)
 static void placeRadial(XrTime time)
 {
     XrPosef hand;
+    discOnQuad = 0;
+    if (!xrRadialIsOpen() && handsOut.discShown)
+    {   // the modifier disc (H3): fixed where the fist closed, facing the head as it was then
+        radialCentre = v3(handsOut.discCentre.x, handsOut.discCentre.y, handsOut.discCentre.z);
+        radialRight = v3(handsOut.discRight.x, handsOut.discRight.y, handsOut.discRight.z);
+        radialUp = v3(handsOut.discUp.x, handsOut.discUp.y, handsOut.discUp.z);
+        radialNormal = v3(handsOut.discNormal.x, handsOut.discNormal.y, handsOut.discNormal.z);
+        radialOrientation = quatFromBasis(radialRight, radialUp, radialNormal);
+        radialSizeM = 2.0f * (handsOut.discRadiusM + DISC_MARGIN_M);
+        radialPlaced = discOnQuad = 1;
+        {
+            XrModDisc md;
+            float ppm = XRR_SIZE / radialSizeM;
+            memset(&md, 0, sizeof(md));
+            md.shown = 1;
+            md.alpha = handsOut.discAlpha;
+            md.sector = handsOut.discSector;
+            md.handX = XRR_SIZE * 0.5f + handsOut.discHandX * ppm;
+            md.handY = XRR_SIZE * 0.5f - handsOut.discHandY * ppm;
+            md.innerPx = handsOut.discRadiusM * ppm;
+            for (int i = 0; i < 8; i++)
+            {
+                md.label[i] = handsOut.discLabel[i];
+                md.keys[i] = handsOut.discKeys[i];
+            }
+            xrModDiscSet(&md);
+        }
+        return;
+    }
+    xrModDiscSet(NULL);
+    radialSizeM = RADIAL_SIZE_M;
     if (!eyeViewsValid || !handAim(modifierHand, time, &hand))
     {   // an open menu stays where it was while the modifier hand has no pose (a bare hand out
         // of tracking, a controller just put down): the pointer can still pick or close it
@@ -2186,7 +2231,7 @@ static void placeRadial(XrTime time)
 int xrRadialBegin(void)
 {
     if (!inFrame || !frameState.shouldRender || !stereoFrame || !eyeSceneDrawn || !radialPlaced ||
-        !xrRadialIsOpen()) return 0;
+        (!xrRadialIsOpen() && !discOnQuad)) return 0;
     xrPassEnd(passCount - 1);           // the HUD (and panels) first: the menu goes over its pixels
     GLfloat clear[4];
     GLboolean mask[4];
@@ -2425,9 +2470,15 @@ static void updateInput(XrTime time, XrDuration period)
     if (!XR_SUCCEEDED(pxrSyncActions(session, &si))) return;
     // Hand data (joints, ray, pinch) for the test and the game's bare hands (xrhands.c)
     if (xrHandTestMode() || xrHandsWanted()) xrHandUpdate(time);
-    xrHandsUpdate(pointerHand, &handsOut);  // nothing to the game while the hand test runs
+    // (a fist may start a drag, zoom or the modifier disc unless a menu has the input)
+    xrHandsUpdate(pointerHand, !menuOpen && !xrRadialIsOpen(), &handsOut);  // nothing to the game while the hand test runs
     htSourceSimultaneous(mixHands);     // MIX HANDS AND CONTROLLERS: calls the runtime only on a change
     updateDevices(time);
+    if (handsOut.sounds)
+    {   // the fist's feedback (no haptics on bare hands): grab / zoom start and end, disc pick
+        if (handsOut.sounds & XRHANDS_SOUND_PICK) soundEvent(NULL, UI_ClickAccept);
+        else soundEvent(NULL, UI_Click);
+    }
     if (handTestControllers())
     {   // a guided hand test round has the controllers (xrhand.c): nothing goes to the game
         return;
@@ -2493,6 +2544,12 @@ static void updateInput(XrTime time, XrDuration period)
     // cursor (it centres it and measures drags), so the ray must leave it alone then.
     aimValid = handAim(pointerHand, time, &aimPose);
     pointerLost = handsOut.device[pointerHand] == XRHANDS_HANDS && !aimValid;
+    {   // the pointer fist grabbing the world (H4): its ray is frozen (xrhands.c), the cursor stays,
+        // nothing hovers (xrPointerBlocked), no clicks (the fist masks the pinches)
+        int g = handsOut.device[pointerHand] == XRHANDS_HANDS && handsOut.grabbing[pointerHand];
+        if (g != pointerGrabbing) LOGI("pointer: %s", g ? "grabbing the world: ray frozen" : "grab ended: ray live");
+        pointerGrabbing = g;
+    }
     // The pointer ray on the radial menu's quad (in menu pixels), before the cursor is placed:
     // on its disc the game must not get the pointer at all.
     XrRadialInput ri;
@@ -2518,9 +2575,15 @@ static void updateInput(XrTime time, XrDuration period)
         }
     }
     updatePointerOwner(xrRadialIsOpen() && ri.rayOnMenu && xrRadialRayOnDisc(ri.rayX, ri.rayY));
-    if (!rightButtonDown)
+    if (!rightButtonDown && !pointerGrabbing)
     {
         updatePointer();
+    }
+    {   // the held modifier of the hands (disc pick, Shift pinch) next to the cursor (design section 7):
+        // at the ray's spot on the HUD in 3D, else at the cursor
+        int lx = cursorX, ly = cursorY;
+        if (handsOut.label && !menuOpen && (xrPointerHudPixel(&lx, &ly) || cursorX >= 0)) xrHandLabelSet(handsOut.label, lx, ly);
+        else xrHandLabelSet(NULL, 0, 0);
     }
 
     // Menu button (either hand; only the left controller has one): short press = P (pause),
@@ -2665,8 +2728,22 @@ static void updateInput(XrTime time, XrDuration period)
     // Speed scales with CAMERA SENSITIVITY (x0.5 .. x2).
     float rx = deadzone(p.stick.x), ry = deadzone(p.stick.y);
     float rotate = ROTATE_MAX_RAD_S * CAMERA_MOUSE_SENS * dt / CAM_JOY_ROT_SENS;
-    camJoyRightAscension = toCamJoy(-rx * rotate);
-    camJoyDeclination = toCamJoy(ry * rotate);
+    // A grabbing fist (H4, xrhands.c): the world follows it around the head, 1:1 times CAMERA
+    // SENSITIVITY. Its angle change is the camera's: fist right (yaw down) = camera angle down,
+    // as the stick pushed right; fist up = declination up, as the stick pushed up.
+    handOrbitPending += handsOut.orbitYaw * CAMERA_MOUSE_SENS;
+    handPitchPending += handsOut.orbitPitch * CAMERA_MOUSE_SENS;
+    {
+        float a = -rx * rotate + handOrbitPending / CAM_JOY_ROT_SENS;
+        float e = ry * rotate + handPitchPending / CAM_JOY_ROT_SENS;
+        camJoyRightAscension = toCamJoy(a);
+        camJoyDeclination = toCamJoy(e);
+        // what didn't fit this frame (more than 0.15 rad) goes next frame; the stick's part is a speed
+        handOrbitPending = (a - camJoyRightAscension / 32767.0f) * CAM_JOY_ROT_SENS;
+        handPitchPending = (e - camJoyDeclination / 32767.0f) * CAM_JOY_ROT_SENS;
+        if (fabsf(handOrbitPending) > 1.0f || fabsf(handPitchPending) > 1.0f || (rx != 0.0f || ry != 0.0f))
+            handOrbitPending = handPitchPending = 0.0f;
+    }
 
     // --- Modifier hand: keyboard modifiers, held (not while the radial menu has them: there
     // they only modify group picks). The stick press (sensors manager) is the radial menu's.
@@ -2683,9 +2760,14 @@ static void updateInput(XrTime time, XrDuration period)
         if (handsOut.key[k] || handOnlyKeys[k]) xrcmdKeyHold((XrKey)k, handsOut.key[k]);
         handOnlyKeys[k] = handsOut.key[k];
     }
+    // A zooming fist (H3, xrhands.c): ln(distance multiplier), CAMERA SENSITIVITY in log space as
+    // for the stick; what doesn't fit in camJoyZoom's x0.8..1.2 goes in the next frames.
+    handZoomPending += handsOut.zoomLog * CAMERA_MOUSE_SENS;
+    if (fabsf(handZoomPending) > 5.0f) handZoomPending = 0.0f;
     if (radialTook & XRR_TOOK_STICK)
     {   // the radial menu (or the press that may open it) has the stick: no zoom, no flicks
         camJoyZoom = 0;
+        handZoomPending = 0.0f;
         flickArmed = 0;
         flickHolding = 0;
         return;
@@ -2694,8 +2776,14 @@ static void updateInput(XrTime time, XrDuration period)
     // Zoom: push forward to zoom in. camJoyZoom > 0 zooms out (multiplier 1 + 0.2 * v).
     float mz = deadzone(m.stick.y);
     // CAMERA SENSITIVITY scales the speed in log space: x3^sens per second (x1.7 .. x9).
-    float factor = powf(ZOOM_MAX_PER_S, -mz * dt * CAMERA_MOUSE_SENS);
+    float factor = powf(ZOOM_MAX_PER_S, -mz * dt * CAMERA_MOUSE_SENS) * expf(handZoomPending);
     camJoyZoom = toCamJoy((factor - 1.0f) / CAM_JOY_ZOOM_SENS);
+    if (handZoomPending != 0.0f)
+    {   // keep the part camJoyZoom couldn't take
+        float sent = 1.0f + CAM_JOY_ZOOM_SENS * camJoyZoom / 32767.0f;
+        handZoomPending = mz != 0.0f ? 0.0f : logf(factor / sent);
+        if (fabsf(handZoomPending) < 1e-5f) handZoomPending = 0.0f;
+    }
     {   // log zoom gestures (one line each way), to check nothing zooms on its own
         static int zooming;
         if ((mz != 0.0f) != zooming)
@@ -3115,7 +3203,7 @@ int xrPickAxisRay(float unitsPerMetre, float origin[3], float direction[3])
 
 int xrPointerBlocked(void)
 {
-    return xrActive && (menuOpen || (pointerBlocked && xrRadialIsOpen()) || pointerLost);
+    return xrActive && (menuOpen || (pointerBlocked && xrRadialIsOpen()) || pointerLost || pointerGrabbing);
 }
 
 float xrPointerMenuHit(void)
@@ -3454,8 +3542,8 @@ static void endFrame(void)
         radialQuad.subImage.imageRect.extent.height = XRR_SIZE;
         radialQuad.pose.orientation = radialOrientation;
         radialQuad.pose.position = radialCentre;
-        radialQuad.size.width = RADIAL_SIZE_M;
-        radialQuad.size.height = RADIAL_SIZE_M;
+        radialQuad.size.width = radialSizeM;
+        radialQuad.size.height = radialSizeM;
         layers[layerCount++] = (const XrCompositionLayerBaseHeader *)&radialQuad;
     }
 

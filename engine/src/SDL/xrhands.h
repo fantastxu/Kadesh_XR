@@ -38,14 +38,36 @@ typedef struct
     const char *cmdFrom[XRHANDS_MAX_CMDS];  // the input that fired it ("pointer.micro.tap"), for the log
     int cmdTap[XRHANDS_MAX_CMDS];   // 1: a tap input (microgesture or quick pinch): feedback sound in xr.c
     int menu;                       // system menu gesture (left palm facing the head + pinch): held
+    // The fist (H3, H4; Docs/hand-gesture-design.md section 15)
+    int grabbing[2];                // per physical hand: its fist grabs the world (camera:grab); its
+                                    // ray is frozen (aim[] holds the pose at the grab's start)
+    float orbitYaw, orbitPitch;     // camera:grab this frame: the fist's angle change around the head
+                                    // (radians; yaw left positive, pitch up positive)
+    float zoomLog;                  // camera:zoom this frame: ln(camera distance multiplier), < 0 closer
+    int zooming;                    // camera:zoom is active
+    // modifier disc (disc:modifiers)
+    int discShown;                  // the disc is drawn (fading in or out included)
+    float discAlpha;                // 0..1
+    HtVec3 discCentre, discRight, discUp, discNormal;   // LOCAL space; normal towards the head
+    float discRadiusM;              // selection distance (disc_drag_cm)
+    float discHandX, discHandY;     // the fist's offset from the centre in the disc plane, metres
+    int discSector;                 // the locked sector (clockwise from up), -1 none yet
+    const char *discLabel[8];       // per sector: what it does ("ATTACK"), NULL unbound
+    const char *discKeys[8];        // per sector: its keys ("CTRL+SHIFT")
+    const char *label;              // label next to the cursor: active held modifier ("ATTACK", "SHIFT"), NULL none
+    unsigned sounds;                // XRHANDS_SOUND_* this frame
 } XrHandsOutput;
+
+enum { XRHANDS_SOUND_START = 1, XRHANDS_SOUND_END = 2, XRHANDS_SOUND_PICK = 4 };
 
 // The data source should read the hands this frame (a hand is bare, or the test runs).
 int xrHandsWanted(void);
 // Once per focused frame, after the source handed over its frame (xrHandsFrame). pointerHand:
 // 0 left, 1 right. Everything off for a hand that is not bare, not tracked, or while the
 // hand recognition test (debug.hw.handtest) runs.
-void xrHandsUpdate(int pointerHand, XrHandsOutput *out);
+// fistAllowed: a fist may start a drag, zoom or the modifier disc now (no XR menu, no radial menu);
+// one already going on continues.
+void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out);
 // Every gesture held now counts only after it was released (focus lost, handedness switched,
 // XR menu, ...). why: for the log.
 void xrHandsMaskHeld(const char *why);

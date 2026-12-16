@@ -5817,6 +5817,10 @@ DEFINE_TASK(rndRenderTask)
                 fontPrint(fpsX, fpsY, colRGB(255, 255, 0), fpsText);
                 fontMakeCurrent(fpsFontSave);
             }
+            if (xrIsActive())
+            {   // the hands' held modifier next to the cursor (xrhands.c: disc pick, Shift pinch)
+                xrHandLabelDraw();
+            }
             if (xrIsActive() && xrHandTestMode())
             {   // hand tracking test readout (debug.hw.handtest, xrhand.c)
                 xrHandTestDraw();

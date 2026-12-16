@@ -60,8 +60,32 @@ int xrRadialRayOnDisc(float rayX, float rayY);
 int xrRadialGameReady(void);
 
 // render.c, after the UI pass: draw the menu into the window's top-left XRR_SIZE square (2D
-// mode, cleared to transparent by xr.c beforehand).
+// mode, cleared to transparent by xr.c beforehand). While the radial menu is closed it draws the
+// hands' modifier disc there instead, if one is shown (xrModDiscSet).
 void xrRadialDraw(void);
+
+/*-----------------------------------------------------------------------------
+    The hands' modifier disc (H3, Docs/hand-gesture-design.md sections 3 and 15):
+    a fist on the modifier hand dragged in the plane facing the head. Picked by
+    xrhands.c, placed by xr.c on the radial menu's quad layer (fixed where the
+    fist closed, facing the head; the two are never shown together), drawn here.
+-----------------------------------------------------------------------------*/
+typedef struct
+{
+    int shown;
+    float alpha;                // 0..1 (fading in / out)
+    int sector;                 // locked sector, clockwise from up; -1 none yet
+    float handX, handY;         // the fist on the image, pixels
+    float innerPx;              // the selection circle's radius, pixels
+    const char *label[8];       // per sector: what it does, NULL unbound
+    const char *keys[8];        // per sector: its keys
+} XrModDisc;
+void xrModDiscSet(const XrModDisc *disc);   // NULL: none
+
+// The hands' held modifier ("ATTACK", "SHIFT") next to the cursor: xr.c sets it every frame (text
+// NULL: none), render.c draws it on the HUD in the full pass.
+void xrHandLabelSet(const char *text, int x, int y);
+void xrHandLabelDraw(void);
 
 #endif
 

@@ -103,6 +103,7 @@ const char *xrRadialItemLabel(int r, int sector, int *subRing)
 
 #ifdef HW_ENABLE_XR
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -689,8 +690,140 @@ static void drawCentre(void)
     printCentred(c, c + h + 2, COL_HINT, hint, 1000);
 }
 
+/*-----------------------------------------------------------------------------
+    The hands' modifier disc (H3) and the held-modifier label (design section 7)
+-----------------------------------------------------------------------------*/
+static XrModDisc modDisc;
+
+void xrModDiscSet(const XrModDisc *disc)
+{
+    if (disc != NULL) modDisc = *disc;
+    else modDisc.shown = 0;
+}
+
+#define COL_MD_DISC     colRGBA(10, 12, 20, 255)
+#define COL_MD_PICK     colRGB(40, 80, 170)
+#define COL_MD_NEAR     colRGB(28, 55, 110)     // the sector the fist is heading for
+#define COL_MD_HAND     colRGB(255, 200, 60)
+
+// A ring of sectors around the selection circle (inside: nothing is picked yet), the fist as a dot.
+// Fades with modDisc.alpha (primAlphaScale scales every 2D primitive and the text).
+static void modDiscDraw(void)
+{
+    const float c = XRR_SIZE * 0.5f, w = 2.0f * (float)M_PI / 8.0f, gap = 0.015f;
+    float inner = modDisc.innerPx, outer = XRR_SIZE * 0.5f - 6.0f;
+    float labelR = (inner + outer) * 0.5f;
+    float hx = modDisc.handX - c, hy = c - modDisc.handY, hr = sqrtf(hx * hx + hy * hy);
+    int near = -1;
+    ubyte oldScale = primAlphaScale;
+    fonthandle oldFont = fontMakeCurrent(ghDefaultFont);
+    bool32 cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
+    sdword fh = fontHeight(" ");
+
+    if (inner > outer - 30.0f) inner = outer - 30.0f;
+    if (modDisc.sector < 0 && hr > inner * 0.35f)
+    {   // where the fist is heading
+        float a = atan2f(hx, hy);
+        if (a < 0.0f) a += 2.0f * (float)M_PI;
+        near = (int)floorf(a / w + 0.5f) % 8;
+    }
+    primAlphaScale = (ubyte)(modDisc.alpha < 0.0f ? 0 : modDisc.alpha > 1.0f ? 255 : modDisc.alpha * 255.0f);
+    glDisable(GL_CULL_FACE);
+    rndTextureEnable(FALSE);
+    glEnable(GL_BLEND);
+    rndBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    primCircleSolid2((sdword)c, (sdword)c, (sdword)outer, 72, COL_MD_DISC);
+    for (int i = 0; i < 8; i++)
+    {
+        float a0 = i * w - w * 0.5f + gap, a1 = i * w + w * 0.5f - gap;
+        if (modDisc.label[i] == NULL) continue;
+        if (i == modDisc.sector) wedge(inner + 3, outer - 3, a0, a1, COL_MD_PICK);
+        else if (i == near) wedge(inner + 3, outer - 3, a0, a1, COL_MD_NEAR);
+    }
+    for (int i = 0; i < 8; i++)
+    {   // separators
+        float x0, y0, x1, y1, a = i * w - w * 0.5f;
+        polar(inner, a, &x0, &y0);
+        polar(outer, a, &x1, &y1);
+        primLine2((sdword)x0, (sdword)y0, (sdword)x1, (sdword)y1, COL_SEPARATOR);
+    }
+    circleOutline(inner, 1, COL_SEPARATOR);
+    circleOutline(outer, 2, COL_BORDER);
+    for (int i = 0; i < 8; i++)
+    {   // what each sector does, and its keys
+        float x, y;
+        if (modDisc.label[i] == NULL) continue;
+        polar(labelR, i * w, &x, &y);
+        printCentred(x, y - fh * 0.5f, i == modDisc.sector ? COL_TEXT_ON : COL_TEXT, modDisc.label[i],
+                     (sdword)(2.0f * labelR * sinf(w * 0.5f)) - 4);
+        if (modDisc.keys[i] != NULL)
+        {
+            char k[24];
+            size_t n = 0;
+            for (const char *t = modDisc.keys[i]; *t && n + 1 < sizeof(k); t++) k[n++] = (char)toupper((unsigned char)*t);
+            k[n] = 0;
+            printCentred(x, y + fh * 0.5f + 1, COL_SUB, k, 1000);
+        }
+    }
+    if (modDisc.sector < 0)
+    {   // the fist
+        float x = modDisc.handX, y = modDisc.handY;
+        if (x < 6.0f) x = 6.0f;
+        if (y < 6.0f) y = 6.0f;
+        if (x > XRR_SIZE - 6.0f) x = XRR_SIZE - 6.0f;
+        if (y > XRR_SIZE - 6.0f) y = XRR_SIZE - 6.0f;
+        primCircleSolid2((sdword)x, (sdword)y, 7, 12, COL_MD_HAND);
+        primCircleSolid2((sdword)x, (sdword)y, 3, 10, COL_TEXT);
+    }
+    primAlphaScale = oldScale;
+    if (cull) glEnable(GL_CULL_FACE);
+    if (!blend) glDisable(GL_BLEND);
+    fontMakeCurrent(oldFont);
+}
+
+static char labelText[32];
+static int labelShown, labelX, labelY;
+
+void xrHandLabelSet(const char *text, int x, int y)
+{
+    labelShown = text != NULL;
+    if (text != NULL) snprintf(labelText, sizeof(labelText), "%s", text);
+    labelX = x;
+    labelY = y;
+}
+
+// Next to the cursor (the ray's spot on the HUD), below right of it, on a dark box.
+void xrHandLabelDraw(void)
+{
+    extern fonthandle selGroupFont2;
+    fonthandle old;
+    rectangle r;
+    sdword x, y, w, h;
+    if (!labelShown) return;
+    old = fontMakeCurrent(selGroupFont2 ? selGroupFont2 : ghDefaultFont);
+    w = fontWidth(labelText);
+    h = fontHeight(" ");
+    x = labelX + 18;
+    y = labelY + 14;
+    if (x + w + 4 > MAIN_WindowWidth) x = labelX - 18 - w;
+    if (y + h + 2 > MAIN_WindowHeight) y = labelY - 14 - h;
+    r.x0 = x - 4;
+    r.y0 = y - 2;
+    r.x1 = x + w + 4;
+    r.y1 = y + h + 2;
+    rndTextureEnable(FALSE);
+    primRectTranslucent2(&r, colRGBA(0, 0, 0, 170));
+    fontPrint(x, y, colRGB(255, 200, 60), labelText);
+    fontMakeCurrent(old);
+}
+
 void xrRadialDraw(void)
 {
+    if (state != R_OPEN)
+    {
+        if (modDisc.shown) modDiscDraw();
+        return;
+    }
     const Ring *rg = &rings[ring];
     const int n = rg->sectors;
     const float w = 2.0f * (float)M_PI / (float)n, gap = 0.012f;
