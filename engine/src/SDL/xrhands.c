@@ -59,7 +59,7 @@
 
 #define CFG_NAME "xr-hands.cfg"
 #define IMPLEMENTED_STEP 5          // inputs / actions of later steps are parsed but do nothing
-#define CFG_VERSION 4              // 4: H3/H4 (fist parameters); 3: H2 (micro_after_fist_ms 500); 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
+#define CFG_VERSION 5              // 5: disc on the middle pinch, fist = zoom only (after the tutorial run); 4: H3/H4 (fist parameters); 3: H2 (micro_after_fist_ms 500); 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
 
 /*-----------------------------------------------------------------------------
     Inputs, actions, parameters
@@ -72,7 +72,8 @@ static const char *kindName[] = {"hold", "tap", "drag", "depth"};
 
 enum
 {
-    IN_INDEX_HOLD, IN_INDEX_TAP, IN_MIDDLE_HOLD, IN_MIDDLE_TAP, IN_FIST_DRAG, IN_FIST_DEPTH, IN_PALM_UP,
+    IN_INDEX_HOLD, IN_INDEX_TAP, IN_MIDDLE_HOLD, IN_MIDDLE_TAP, IN_INDEX_DRAG, IN_MIDDLE_DRAG, IN_FIST_DRAG,
+    IN_FIST_DEPTH, IN_PALM_UP,
     IN_MICRO_TAP, IN_MICRO_SWIPE_LEFT, IN_MICRO_SWIPE_RIGHT, IN_MICRO_SWIPE_FORWARD, IN_MICRO_SWIPE_BACK,
     IN_COUNT
 };
@@ -81,9 +82,16 @@ static const struct { const char *name; int kind; int step; } inputInfo[IN_COUNT
     [IN_INDEX_TAP]           = {"index.tap",           KIND_TAP,  2},   // quick pinch
     [IN_MIDDLE_HOLD]         = {"middle.hold",         KIND_HOLD, 1},
     [IN_MIDDLE_TAP]          = {"middle.tap",          KIND_TAP,  2},
+    // A pinch held and moved in the plane facing the head (2026-12-15, after the tutorial run):
+    // takes only disc:modifiers; the plane is fixed when the pinch closes, the disc ends when it
+    // opens. A pinch without a drag does nothing.
+    [IN_INDEX_DRAG]          = {"index.drag",          KIND_DRAG,  3},
+    [IN_MIDDLE_DRAG]         = {"middle.drag",         KIND_DRAG,  3},
     // A fist moved in the plane facing the head (fist.drag) or toward / away from the body
     // (fist.depth). With both bound on one hand, the fist's first clear movement direction
-    // picks one of them, locked until the fist opens (H3).
+    // picks one of them, locked until the fist opens (H3); with only fist.depth bound (the
+    // modifier default since format 5) only the depth component counts, in-plane motion does
+    // nothing.
     [IN_FIST_DRAG]           = {"fist.drag",           KIND_DRAG,  3},
     [IN_FIST_DEPTH]          = {"fist.depth",          KIND_DEPTH, 3},
     [IN_PALM_UP]             = {"palm_up",             KIND_HOLD, 5},
@@ -143,7 +151,8 @@ enum
     P_QUICK_PINCH_MS, P_DISC_DRAG_CM, P_PALM_UP_MS, P_MICRO_AFTER_FIST_MS,
     P_INDEX_ON, P_INDEX_OFF, P_MIDDLE_ON, P_MIDDLE_OFF, P_INDEX_ON_CM, P_INDEX_OFF_CM, P_MIDDLE_ON_CM,
     P_MIDDLE_OFF_CM, P_PINCH_STEADY_MS, P_TRACK_SETTLE_MS,
-    P_FIST_DECIDE_CM, P_GRAB_DEADZONE_CM, P_ZOOM_CM_PER_DOUBLE, P_DISC_SHOW_MS, P_COUNT
+    P_FIST_DECIDE_CM, P_GRAB_DEADZONE_CM, P_ZOOM_CM_PER_DOUBLE, P_DISC_SHOW_MS, P_MICRO_REPEAT_MS,
+    P_INDEX_OFF_DRAG, P_MIDDLE_OFF_DRAG, P_COUNT
 };
 static Param param[P_COUNT] = {
     [P_QUICK_PINCH_MS]      = {"quick_pinch_ms", 370, 370},     // H0: p90 305 ms, max 334 ms
@@ -163,11 +172,90 @@ static Param param[P_COUNT] = {
     [P_FIST_DECIDE_CM]      = {"fist_decide_cm", 3, 3},         // modifier fist: disc (in plane) or zoom (depth) decided here
     [P_GRAB_DEADZONE_CM]    = {"grab_deadzone_cm", 2, 2},       // pointer fist: no camera motion within this
     [P_ZOOM_CM_PER_DOUBLE]  = {"zoom_cm_per_double", 10, 10},   // zoom: this much toward the head = x2 closer
-    [P_DISC_SHOW_MS]        = {"disc_show_ms", 300, 300},       // disc shown after the fist was held this long (0: when moved)
+    [P_DISC_SHOW_MS]        = {"disc_show_ms", 300, 300},       // disc shown after the fist / pinch was held this long (0: when moved)
+    [P_MICRO_REPEAT_MS]     = {"micro_repeat_ms", 350, 350},    // the same microgesture again this soon: taken as one (tutorial run: a 188 ms double)
+    [P_INDEX_OFF_DRAG]      = {"index_pinch_off_drag", 0.60f, 0.60f},   // off threshold while that pinch drives a disc
+    [P_MIDDLE_OFF_DRAG]     = {"middle_pinch_off_drag", 0.45f, 0.45f},  // (the hand moves: keep the pinch through the drag)
 };
 #define PARAM(p) (param[p].value)
 
 static const char defaultCfg[] =
+    "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
+    "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
+    "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
+    "# does what the pointer controller does, the modifier hand what the modifier controller does.\n"
+    "#\n"
+    "# Inputs, by role (pointer = right hand, modifier = left hand; swapped when left-handed):\n"
+    "#   hold: index.hold middle.hold palm_up            tap: index.tap middle.tap\n"
+    "#   tap (microgestures): micro.tap micro.swipe_left micro.swipe_right micro.swipe_forward\n"
+    "#   micro.swipe_back\n"
+    "#   drag (in the plane facing the head): index.drag middle.drag (pinch held), fist.drag\n"
+    "#   depth: fist.depth (fist pushed / pulled; with fist.drag also bound the first clear\n"
+    "#   movement picks one, else in-plane motion does nothing)\n"
+    "# Actions:\n"
+    "#   key:<k>[+<k>...]  held while the input is held (shift ctrl alt esc space tab f m z e p\n"
+    "#                     left right 0-9 f2-f11 i j comma period capslock home s k backquote\n"
+    "#                     rbracket lbracket; tab f m z e capslock home s k backquote rbracket\n"
+    "#                     lbracket send the key the game command is bound to)\n"
+    "#   button:left|right held while the input is held\n"
+    "#   cmd:<name>        once (on press for a hold input): any xrcmd command, e.g. move focus esc\n"
+    "#                     sensors formation_next formation_previous focus_back focus_forward\n"
+    "#   disc:modifiers|commands, camera:grab (orbit), camera:zoom\n"
+    "# Rules: hold: key, button, command or disc; tap: command; index/middle.drag: disc:modifiers\n"
+    "# (that finger's hold then ignored); fist.drag: camera:grab or disc:modifiers; fist.depth:\n"
+    "# camera:zoom; disc sectors: keys or buttons. Index + middle pinch at once: the first counts.\n"
+    "# Fixed: the pointer ray, the menu gesture (left palm facing the head + pinch).\n"
+    "\n"
+    "version = 5\n"
+    "\n"
+    "# pointer hand = pointer controller\n"
+    "pointer.index.hold           = button:left           # trigger\n"
+    "pointer.middle.hold          = button:right          # grip\n"
+    "pointer.fist.drag            = camera:grab           # stick: orbit\n"
+    "pointer.micro.tap            = cmd:move              # stick press\n"
+    "pointer.micro.swipe_forward  = cmd:focus             # A\n"
+    "pointer.micro.swipe_back     = cmd:esc               # B\n"
+    "\n"
+    "# modifier hand = modifier controller\n"
+    "modifier.index.hold          = key:shift             # grip\n"
+    "modifier.middle.drag         = disc:modifiers        # trigger, X, Y and their combinations\n"
+    "modifier.fist.depth          = camera:zoom           # stick up / down\n"
+    "modifier.micro.swipe_left    = cmd:formation_previous  # stick flick left\n"
+    "modifier.micro.swipe_right   = cmd:formation_next      # stick flick right\n"
+    "modifier.micro.swipe_back    = cmd:focus_back          # X + flick\n"
+    "modifier.micro.swipe_forward = cmd:focus_forward       # X + flick\n"
+    "modifier.micro.tap           = cmd:sensors           # stick short press\n"
+    "modifier.palm_up             = disc:commands         # stick held: radial menu\n"
+    "\n"
+    "# modifier disc (modifier.middle.drag), its sectors\n"
+    "disc.modifiers.up            = key:alt\n"
+    "disc.modifiers.up_right      = key:z\n"
+    "disc.modifiers.down          = key:ctrl+shift\n"
+    "disc.modifiers.down_left     = key:ctrl\n"
+    "disc.modifiers.up_left       = key:ctrl+alt\n"
+    "\n"
+    "# tuning\n"
+    "param.quick_pinch_ms         = 370\n"
+    "param.disc_drag_cm           = 8\n"
+    "param.palm_up_ms             = 200\n"
+    "param.micro_after_fist_ms    = 500   # ignored while the hand is open and this long after\n"
+    "param.micro_repeat_ms        = 350   # the same one again within this: taken as one\n"
+    "param.index_pinch_on         = 0.83\n"
+    "param.index_pinch_off        = 0.75\n"
+    "param.middle_pinch_on        = 0.61\n"
+    "param.middle_pinch_off       = 0.58\n"
+    "param.index_pinch_off_drag   = 0.60  # off while that pinch drives the disc\n"
+    "param.middle_pinch_off_drag  = 0.45\n"
+    "param.pinch_steady_ms        = 100\n"
+    "param.track_settle_ms        = 150\n"
+    "param.fist_decide_cm         = 3\n"
+    "param.grab_deadzone_cm       = 2\n"
+    "param.zoom_cm_per_double     = 10\n"
+    "param.disc_show_ms           = 300\n";
+
+// The H3/H4 defaults (format 4), exactly as written then: a file equal to this was never edited and
+// is replaced by the current defaults (format 5: the modifier disc moved to the middle pinch).
+static const char defaultCfgV4[] =
     "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
     "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
     "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
@@ -664,7 +752,8 @@ static void parseLine(char *raw, int line)
             return;
         }
         if (!parseAction(rhs, &a, line)) { loadErrors++; return; }
-        if (!compatible(inputInfo[in].kind, &a))
+        if (!compatible(inputInfo[in].kind, &a) ||
+            ((in == IN_INDEX_DRAG || in == IN_MIDDLE_DRAG) && !(a.type == ACT_DISC && a.disc == DISC_MODIFIERS)))
         {
             lineLog(line, "'%s' is a %s input and can't take '%s', line ignored", lhs, kindName[inputInfo[in].kind], rhs);
             loadErrors++;
@@ -685,11 +774,26 @@ static void parseLine(char *raw, int line)
 // that finger's hold action (whatever its kind) starts only once the pinch was held for
 // quick_pinch_ms; a pinch released sooner is the tap and the hold never fires. Logged once per
 // load so the added latency is visible.
+// A drag (the modifier disc) and a hold on the same finger can't both act: the hold would go
+// down at once and stay down through the disc. The hold is dropped, with a log line.
 static void checkConflicts(void)
 {
     static const int pairs[][2] = {{IN_INDEX_HOLD, IN_INDEX_TAP}, {IN_MIDDLE_HOLD, IN_MIDDLE_TAP}};
+    static const int dragPairs[][2] = {{IN_INDEX_HOLD, IN_INDEX_DRAG}, {IN_MIDDLE_HOLD, IN_MIDDLE_DRAG}};
     for (int role = 0; role < ROLE_COUNT; role++)
     {
+        for (unsigned i = 0; i < sizeof(dragPairs) / sizeof(dragPairs[0]); i++)
+        {
+            Action *hold = &binding[role][dragPairs[i][0]], *drag = &binding[role][dragPairs[i][1]];
+            if (hold->type != ACT_NONE && drag->type != ACT_NONE)
+            {
+                lineLog(hold->line, "conflict: %s.%s = %s and %s.%s = %s (line %d) on one finger: the hold is ignored",
+                        roleName[role], inputInfo[dragPairs[i][0]].name, hold->text, roleName[role],
+                        inputInfo[dragPairs[i][1]].name, drag->text, drag->line);
+                memset(hold, 0, sizeof(*hold));
+                loadErrors++;
+            }
+        }
         for (unsigned i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++)
         {
             Action *hold = &binding[role][pairs[i][0]], *tap = &binding[role][pairs[i][1]];
@@ -761,10 +865,12 @@ static void listBindings(const char *from)
     }
     LOGI("hands: bindings from %s (format %d): %d active, %d for later steps, %d line(s) ignored; quick_pinch_ms %.0f"
          " disc_drag_cm %.1f index pinch %.2f/%.2f middle %.2f/%.2f steady %.0f ms; fist: decide %.1f cm,"
-         " grab dead zone %.1f cm, zoom x2 per %.1f cm, disc shown after %.0f ms",
+         " grab dead zone %.1f cm, zoom x2 per %.1f cm, disc shown after %.0f ms; drag off index %.2f middle %.2f;"
+         " micro repeat %.0f ms",
          from, cfgVersion, active, later, loadErrors, PARAM(P_QUICK_PINCH_MS), PARAM(P_DISC_DRAG_CM), PARAM(P_INDEX_ON),
          PARAM(P_INDEX_OFF), PARAM(P_MIDDLE_ON), PARAM(P_MIDDLE_OFF), PARAM(P_PINCH_STEADY_MS), PARAM(P_FIST_DECIDE_CM),
-         PARAM(P_GRAB_DEADZONE_CM), PARAM(P_ZOOM_CM_PER_DOUBLE), PARAM(P_DISC_SHOW_MS));
+         PARAM(P_GRAB_DEADZONE_CM), PARAM(P_ZOOM_CM_PER_DOUBLE), PARAM(P_DISC_SHOW_MS), PARAM(P_INDEX_OFF_DRAG),
+         PARAM(P_MIDDLE_OFF_DRAG), PARAM(P_MICRO_REPEAT_MS));
 }
 
 static void parseText(char *text)
@@ -840,7 +946,8 @@ static void loadBindings(void)
         int unmodifiedV1;
         text[n] = 0;
         fclose(f);
-        unmodifiedV1 = !strcmp(text, defaultCfgV1) || !strcmp(text, defaultCfgV2) || !strcmp(text, defaultCfgV3);   // (an old format's defaults)
+        unmodifiedV1 = !strcmp(text, defaultCfgV1) || !strcmp(text, defaultCfgV2) || !strcmp(text, defaultCfgV3) ||
+                       !strcmp(text, defaultCfgV4);   // (an old format's defaults)
         parseText(text);
         if (cfgVersion < CFG_VERSION && unmodifiedV1)
         {   // the old defaults, never edited: replace them with the per-hand defaults
@@ -860,7 +967,8 @@ static void loadBindings(void)
         else if (cfgVersion < CFG_VERSION)
         {
             LOGI("hands: WARNING: %s is format %d and was edited, so it is kept: it predates the per-hand defaults "
-                 "(each hand = its own controller, 2026-12-15) or H2's (micro_after_fist_ms 500). Delete it to get them, or add 'version = %d'.",
+                 "(each hand = its own controller, 2026-12-15), H2's (micro_after_fist_ms 500) or format 5's (modifier disc on "
+                 "the middle pinch, the modifier fist zooms only). Delete it to get them, or add 'version = %d'.",
                  cfgPath, cfgVersion, CFG_VERSION);
         }
     }
@@ -882,6 +990,7 @@ typedef struct
     unsigned trackedSince;          // ticks of the first tracked frame (pinches closed before settling are masked)
     unsigned usableSince;           // switch to bare hand: ticks of the profile change, 0 = logged
     int raw[RAW_COUNT];             // recognizer state with hysteresis (whatever the bindings)
+    int rawPrev[RAW_COUNT];         // raw last tracked frame (which pinch closed first)
     float strength[RAW_COUNT];      // 0..1 (runtime strength, or from the tip distance)
     unsigned masked;                // bit per RAW_*: on when masked, counts again after release
     int systemGesture;
@@ -911,6 +1020,11 @@ typedef struct
     float grabYaw, grabPitch;       // grab: angles last applied
     float grabTotalYaw, grabTotalPitch;     // grab: summed, for the log
     float zoomApplied;              // zoom: ln(distance multiplier) given so far
+    // the modifier disc (fist.drag or a pinch drag): its plane, fixed when it started
+    HtVec3 discOrigin, discRight, discUp, discNormal;
+    int pdFinger;                   // pinch disc (index.drag / middle.drag): RAW_* of the pinch driving it, -1 none
+    unsigned pdTicks;               // when that pinch closed
+    float pdMinStrength;            // lowest pinch strength during it (log: tunes *_pinch_off_drag)
     int discSector;                 // disc: locked sector, -1 none
     int discEmptyLogged;            // disc: a drag into an unbound sector was logged
     int prevSector;                 // the sector's hold action, last frame (for ACT_CMD)
@@ -936,7 +1050,7 @@ static const char *palmStateName[] = {"down", "rising", "held", "falling", "wait
 enum { FIST_NONE, FIST_ARMED, FIST_DISC, FIST_ZOOM, FIST_GRAB, FIST_IGNORED };
 static const char *fistModeName[] = {"none", "armed", "disc", "zoom", "grab", "ignored"};
 
-static HandState hand[2];
+static HandState hand[2] = {{.pdFinger = -1}, {.pdFinger = -1}};
 static unsigned debugMicro[2];      // debug.hw.handmicro: injected microgestures per physical hand
 static HtFrame lastFrame;
 static int frameFresh;
@@ -1011,7 +1125,6 @@ static float fingerCurl(const HtHand *s, int first)
 // while the fingers closed; real ones came >= 1 s after it. (A held fist can't be told from the
 // microgesture pose by the curls: the pose reads as the test's "fist" in 79-100% of its frames.)
 #define OPEN_CURL 0.5f
-#define MICRO_REPEAT_MS 150         // the same microgesture again this soon: taken as one
 
 static float dist(HtVec3 a, HtVec3 b)
 {
@@ -1041,22 +1154,57 @@ static HtPose poseLerp(HtPose a, HtPose b, float t)
 // One pinch with hysteresis: the runtime's strength when it gives one (XR_FB_hand_tracking_aim),
 // else the thumb-tip distance (H0: the joint distance misfired during microgesture swipes, the
 // runtime strength didn't).
-static void pinch(HandState *h, int r, int finger, int pOn, int pOff, int pOnCm, int pOffCm)
+// While the pinch drives the modifier disc (pdFinger) it is released only below pOffDrag (the
+// hand moves during the drag, and a pinch dropping for a frame would end the disc); with the
+// joint-distance fallback the off distance grows by DRAG_OFF_EXTRA_CM.
+#define DRAG_OFF_EXTRA_CM 1.0f
+static void pinch(HandState *h, int r, int finger, int pOn, int pOff, int pOffDrag, int pOnCm, int pOffCm)
 {
     const HtHand *s = &h->src;
+    int dragging = h->pdFinger == r;
     if (s->sys & HT_SYS_AIM_VALID)
     {
         float v = s->pinch[finger];
         h->strength[r] = v;
-        h->raw[r] = h->raw[r] ? v > PARAM(pOff) : v > PARAM(pOn);
+        h->raw[r] = h->raw[r] ? v > PARAM(dragging ? pOffDrag : pOff) : v > PARAM(pOn);
     }
     else
     {
         float d = dist(s->joint[HT_J_THUMB_TIP].p, s->joint[finger ? HT_J_MIDDLE_TIP : HT_J_INDEX_TIP].p) * 100.0f;
         float v = (5.0f - d) / (5.0f - 1.5f);
         h->strength[r] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-        h->raw[r] = h->raw[r] ? d < PARAM(pOffCm) : d < PARAM(pOnCm);
+        h->raw[r] = h->raw[r] ? d < PARAM(pOffCm) + (dragging ? DRAG_OFF_EXTRA_CM : 0.0f) : d < PARAM(pOnCm);
     }
+}
+
+// One thumb, two pinches (2026-12-15): the thumb touching index and middle at once must not give
+// both (the modifier hand's index is Shift, its middle the disc; the pointer's index the left
+// button, its middle the right). The pinch that closed first keeps counting and the other one is
+// masked until released; if both close in the same frame, the one further above its on threshold
+// wins (strength minus threshold; with the joint-distance fallback, the closer fingertip).
+static void pinchExclusive(HandState *h, int phys)
+{
+    int both = h->raw[RAW_INDEX] && h->raw[RAW_MIDDLE];
+    if (both)
+    {
+        int roseI = !h->rawPrev[RAW_INDEX], roseM = !h->rawPrev[RAW_MIDDLE], loser = -1;
+        int aim = (h->src.sys & HT_SYS_AIM_VALID) != 0;
+        float mi = h->strength[RAW_INDEX] - (aim ? PARAM(P_INDEX_ON) : 0.0f);
+        float mm = h->strength[RAW_MIDDLE] - (aim ? PARAM(P_MIDDLE_ON) : 0.0f);
+        if (roseI && roseM) loser = mi >= mm ? RAW_MIDDLE : RAW_INDEX;
+        else if (roseI) loser = RAW_INDEX;
+        else if (roseM) loser = RAW_MIDDLE;
+        if (loser >= 0 && !(h->masked & (1u << loser)))
+        {
+            h->masked |= 1u << loser;
+            LOGI("hands: %s hand index and middle pinch both closed (strength %.2f / %.2f): the %s pinch counts, "
+                 "the %s one is ignored until released (%s)", phys ? "right" : "left", h->strength[RAW_INDEX],
+                 h->strength[RAW_MIDDLE], loser == RAW_INDEX ? "middle" : "index", loser == RAW_INDEX ? "index" : "middle",
+                 roseI && roseM ? "same frame: the stronger" : "the first one");
+        }
+    }
+    h->rawPrev[RAW_INDEX] = h->raw[RAW_INDEX];
+    h->rawPrev[RAW_MIDDLE] = h->raw[RAW_MIDDLE];
 }
 
 // The ray: the runtime's aim (XR_FB_hand_tracking_aim), else the profile's aim pose. While the
@@ -1177,7 +1325,8 @@ static const int microInput[HT_MICRO_COUNT] = {IN_MICRO_TAP, IN_MICRO_SWIPE_LEFT
 // (one sync's rising edge; bits collected in microPending, so none is lost or taken twice). Ignored,
 // with a log line, while the hand can't mean one: tracking lost or settling, system gesture, an
 // index or middle pinch held, the hand open or opened within micro_after_fist_ms (the fingers
-// closing into a fist gave false taps in H0), or the same one again within MICRO_REPEAT_MS.
+// closing into a fist gave false taps in H0), or the same one again within micro_repeat_ms (350;
+// was 150 until the tutorial run, where one modifier tap fired twice 188 ms apart).
 static void microgestures(int role, HandState *h, int live, XrHandsOutput *out, unsigned now)
 {
     unsigned pending = h->microPending;
@@ -1193,12 +1342,14 @@ static void microgestures(int role, HandState *h, int live, XrHandsOutput *out, 
             snprintf(why, sizeof(why), "tracking started %u ms ago", now - h->trackedSince);
         else if (h->fistMode == FIST_GRAB || h->fistMode == FIST_ZOOM || h->fistMode == FIST_DISC)
             snprintf(why, sizeof(why), "fist %s", fistModeName[h->fistMode]);
+        else if (h->pdFinger >= 0)
+            snprintf(why, sizeof(why), "%s disc", h->pdFinger == RAW_INDEX ? "index pinch" : "middle pinch");
         else if (h->raw[RAW_INDEX] || h->raw[RAW_MIDDLE])
             snprintf(why, sizeof(why), "pinch held: %s", h->raw[RAW_INDEX] ? "index" : "middle");
         else if (h->open) snprintf(why, sizeof(why), "fist: hand open");
         else if (h->lastOpen && now - h->lastOpen < (unsigned)PARAM(P_MICRO_AFTER_FIST_MS))
             snprintf(why, sizeof(why), "fist: hand open %u ms ago", now - h->lastOpen);
-        else if (h->microLast[m] && now - h->microLast[m] < MICRO_REPEAT_MS)
+        else if (h->microLast[m] && now - h->microLast[m] < (unsigned)PARAM(P_MICRO_REPEAT_MS))
             snprintf(why, sizeof(why), "repeat after %u ms", now - h->microLast[m]);
         else if (!live) snprintf(why, sizeof(why), "hand not usable");
         if (why[0])
@@ -1277,7 +1428,10 @@ static void pollDebugMicro(int pointerHand)
     movement does, and what it does is decided once and kept until it opens:
     - fist.drag = camera:grab (pointer hand): past grab_deadzone_cm the world follows
       the fist around the head (orbit, 1:1 times CAMERA SENSITIVITY); its ray freezes.
-    - fist.drag = disc:modifiers and fist.depth = camera:zoom (modifier hand): once
+    - fist.depth = camera:zoom alone (modifier hand, default since format 5): once
+      the fist has moved fist_decide_cm toward / away from the head = zoom; in-plane
+      motion does nothing.
+    - fist.drag = disc:modifiers and fist.depth = camera:zoom (formats 1-4): once
       the fist has moved fist_decide_cm, mostly toward / away from the head = zoom,
       mostly in the plane facing the head = the modifier disc; on the disc, past
       disc_drag_cm the sector in that direction is locked and its keys held.
@@ -1330,6 +1484,62 @@ static int discSectorOf(float x, float y)
     return (int)floorf(a / w + 0.5f) % SECTOR_COUNT;
 }
 
+// Sets the disc plane at a hand position: normal from there to the head, right = up x normal.
+static void planeAt(HtVec3 palm, const HtFrame *fr, HtVec3 *pivot, HtVec3 *right, HtVec3 *up, HtVec3 *normal)
+{
+    *pivot = fr->headValid ? fr->head.p : hv(palm.x, palm.y + 0.25f, palm.z + 0.35f);
+    *normal = hnorm(hsub(*pivot, palm));
+    *right = hnorm(hcross(hv(0.0f, 1.0f, 0.0f), *normal));
+    if (hdot(*right, *right) < 0.5f) *right = hv(1.0f, 0.0f, 0.0f);   // straight below the head
+    *up = hcross(*normal, *right);
+}
+
+static const char *pinchName[RAW_COUNT] = {"index pinch", "middle pinch"};
+
+// The modifier disc's selection (fist.drag or a pinch drag), one frame: the hand's offset from
+// the disc's centre in its plane, metres. Past disc_drag_cm the sector in that direction is locked
+// and its keys held until the disc ends. Returns whether the disc is to be shown (not after a pick).
+static int discStep(int role, HandState *h, const char *who, unsigned since, XrHandsOutput *out, unsigned now)
+{
+    HtVec3 d = hsub(h->src.joint[HT_J_PALM].p, h->discOrigin);
+    float x = hdot(d, h->discRight), y = hdot(d, h->discUp);
+    if (h->discSector < 0 && sqrtf(x * x + y * y) * 100.0f >= PARAM(P_DISC_DRAG_CM))
+    {
+        int sct = discSectorOf(x, y);
+        if (sector[sct].type != ACT_NONE)
+        {
+            h->discSector = sct;
+            h->prevSector = 0;
+            out->sounds |= XRHANDS_SOUND_PICK;
+            LOGI("hands: %s %s -> disc %s (%s, sector %s, %.1f cm, %u ms after closing)", who, roleName[role],
+                 sector[sct].text, actionLabel(&sector[sct]), sectorName[sct], sqrtf(x * x + y * y) * 100.0f, now - since);
+        }
+        else if (!h->discEmptyLogged)
+        {
+            h->discEmptyLogged = 1;
+            LOGI("hands: %s %s disc: sector %s is unbound, nothing picked", who, roleName[role], sectorName[sct]);
+        }
+    }
+    if (h->discSector >= 0)
+    {
+        holdAction(&sector[h->discSector], 1, &h->prevSector, out);
+        out->label = actionLabel(&sector[h->discSector]);
+        return 0;
+    }
+    return 1;
+}
+
+static void discRelease(int role, HandState *h, const char *who, const char *why, XrHandsOutput *out)
+{
+    if (h->discSector >= 0)
+    {
+        LOGI("hands: %s %s disc %s released (%s)", roleName[role], who, actionLabel(&sector[h->discSector]), why);
+        out->sounds |= XRHANDS_SOUND_END;
+    }
+    else LOGI("hands: %s %s disc closed without a pick (%s)", roleName[role], who, why);
+    h->discSector = -1;
+}
+
 static void fistEnd(int role, HandState *h, const char *why, XrHandsOutput *out)
 {
     switch (h->fistMode)
@@ -1349,28 +1559,23 @@ static void fistEnd(int role, HandState *h, const char *why, XrHandsOutput *out)
             out->sounds |= XRHANDS_SOUND_END;
             break;
         case FIST_DISC:
-            if (h->discSector >= 0)
-            {
-                LOGI("hands: %s fist disc %s released (%s)", roleName[role], actionLabel(&sector[h->discSector]), why);
-                out->sounds |= XRHANDS_SOUND_END;
-            }
-            else LOGI("hands: %s fist disc closed without a pick (%s)", roleName[role], why);
+            discRelease(role, h, "fist", why, out);
             break;
     }
     h->fistMode = FIST_NONE;
     h->discSector = -1;
 }
 
-// One role's fist this frame. live: a bare hand, tracked, no system gesture.
-static void fistUpdate(int role, int phys, HandState *h, int live, int fistAllowed, const HtFrame *fr,
-                       XrHandsOutput *out, unsigned now)
+// One role's fist this frame. live: a bare hand, tracked, no system gesture. Returns whether the
+// modifier disc of fist.drag is to be shown.
+static int fistUpdate(int role, int phys, HandState *h, int live, int fistAllowed, const HtFrame *fr,
+                      XrHandsOutput *out, unsigned now)
 {
     const Action *drag = &binding[role][IN_FIST_DRAG], *depth = &binding[role][IN_FIST_DEPTH];
     int grabBound = drag->type == ACT_CAMERA && drag->camera == CAMERA_GRAB;
     int discBound = drag->type == ACT_DISC && drag->disc == DISC_MODIFIERS;
     int zoomBound = depth->type == ACT_CAMERA && depth->camera == CAMERA_ZOOM;
     HtVec3 palm = h->src.joint[HT_J_PALM].p, d;
-    int showDisc = 0;
 
     if (!live || !h->fist || (!grabBound && !discBound && !zoomBound))
     {
@@ -1378,8 +1583,8 @@ static void fistUpdate(int role, int phys, HandState *h, int live, int fistAllow
                                 : !h->fist ? "fist opened" : "unbound";
         if (h->fistMode != FIST_NONE && h->fistMode != FIST_ARMED && h->fistMode != FIST_IGNORED) fistEnd(role, h, why, out);
         h->fistMode = FIST_NONE;
-        h->discSector = -1;
-        goto disc;
+        if (h->pdFinger < 0) h->discSector = -1;
+        return 0;
     }
     if (h->fistMode == FIST_NONE)
     {   // it just closed (or tracking found it closed: xrHandsUpdate made it FIST_IGNORED)
@@ -1387,20 +1592,23 @@ static void fistUpdate(int role, int phys, HandState *h, int live, int fistAllow
         {
             h->fistMode = FIST_IGNORED;
             LOGI("hands: %s fist closed while the XR or radial menu has the input: ignored until it opens", roleName[role]);
-            goto disc;
+            return 0;
         }
         h->fistMode = FIST_ARMED;
         h->fistTicks = now ? now : 1;
         h->fistStart = palm;
-        h->fistPivot = fr->headValid ? fr->head.p : hv(palm.x, palm.y + 0.25f, palm.z + 0.35f);
-        h->fistNormal = hnorm(hsub(h->fistPivot, palm));
-        h->fistRight = hnorm(hcross(hv(0.0f, 1.0f, 0.0f), h->fistNormal));
-        if (hdot(h->fistRight, h->fistRight) < 0.5f) h->fistRight = hv(1.0f, 0.0f, 0.0f);   // straight below the head
-        h->fistUp = hcross(h->fistNormal, h->fistRight);
-        h->discSector = -1;
-        h->discEmptyLogged = 0;
+        planeAt(palm, fr, &h->fistPivot, &h->fistRight, &h->fistUp, &h->fistNormal);
+        if (discBound)
+        {   // (no pinch disc now: the fist masked the pinches, which ended it)
+            h->discOrigin = palm;
+            h->discRight = h->fistRight;
+            h->discUp = h->fistUp;
+            h->discNormal = h->fistNormal;
+            h->discSector = -1;
+            h->discEmptyLogged = 0;
+        }
     }
-    if (h->fistMode == FIST_IGNORED) goto disc;
+    if (h->fistMode == FIST_IGNORED) return 0;
     d = hsub(palm, h->fistStart);
 
     if (h->fistMode == FIST_ARMED)
@@ -1408,19 +1616,22 @@ static void fistUpdate(int role, int phys, HandState *h, int live, int fistAllow
         float inPlaneX = hdot(d, h->fistRight), inPlaneY = hdot(d, h->fistUp);
         float inPlane = sqrtf(inPlaneX * inPlaneX + inPlaneY * inPlaneY), towards = hdot(d, h->fistNormal);
         float moved = sqrtf(hdot(d, d)) * 100.0f;
+        int depthOnly = zoomBound && !grabBound && !discBound;
         float decideCm = grabBound && !zoomBound ? PARAM(P_GRAB_DEADZONE_CM) : PARAM(P_FIST_DECIDE_CM);
-        if (moved >= decideCm)
+        // depth only (the modifier default since format 5): only the depth component counts, so a
+        // fist drifting sideways or up doesn't start anything
+        if (depthOnly ? fabsf(towards) * 100.0f >= decideCm : moved >= decideCm)
         {
-            int depthWins = zoomBound && (fabsf(towards) > inPlane || (!grabBound && !discBound));
+            int depthWins = zoomBound && (depthOnly || fabsf(towards) > inPlane);
             if (depthWins)
             {
                 h->fistMode = FIST_ZOOM;
                 h->fistRef = palm;
                 h->zoomApplied = 0.0f;
                 out->sounds |= XRHANDS_SOUND_START;
-                LOGI("hands: fist %s -> zoom (moved %.1f cm: %.1f cm %s, %.1f cm in the plane, %u ms after closing)",
+                LOGI("hands: fist %s -> zoom (moved %.1f cm: %.1f cm %s, %.1f cm in the plane%s, %u ms after closing)",
                      roleName[role], moved, fabsf(towards) * 100.0f, towards > 0.0f ? "toward the head" : "away",
-                     inPlane * 100.0f, now - h->fistTicks);
+                     inPlane * 100.0f, depthOnly ? " (ignored: depth only)" : "", now - h->fistTicks);
             }
             else if (grabBound)
             {
@@ -1442,8 +1653,7 @@ static void fistUpdate(int role, int phys, HandState *h, int live, int fistAllow
         }
         if (h->fistMode == FIST_ARMED)
         {   // not decided yet: the disc may show as a reminder (no keys)
-            showDisc = discBound && PARAM(P_DISC_SHOW_MS) > 0.0f && now - h->fistTicks >= (unsigned)PARAM(P_DISC_SHOW_MS);
-            goto disc;
+            return discBound && PARAM(P_DISC_SHOW_MS) > 0.0f && now - h->fistTicks >= (unsigned)PARAM(P_DISC_SHOW_MS);
         }
     }
 
@@ -1476,68 +1686,108 @@ static void fistUpdate(int role, int phys, HandState *h, int live, int fistAllow
             break;
         }
         case FIST_DISC:
-        {
-            float x = hdot(d, h->fistRight), y = hdot(d, h->fistUp);
-            if (h->discSector < 0 && sqrtf(x * x + y * y) * 100.0f >= PARAM(P_DISC_DRAG_CM))
-            {
-                int sct = discSectorOf(x, y);
-                if (sector[sct].type != ACT_NONE)
-                {
-                    h->discSector = sct;
-                    h->prevSector = 0;
-                    out->sounds |= XRHANDS_SOUND_PICK;
-                    LOGI("hands: fist %s -> disc %s (%s, sector %s, %.1f cm, %u ms after closing)", roleName[role],
-                         sector[sct].text, actionLabel(&sector[sct]), sectorName[sct], sqrtf(x * x + y * y) * 100.0f,
-                         now - h->fistTicks);
-                }
-                else if (!h->discEmptyLogged)
-                {
-                    h->discEmptyLogged = 1;
-                    LOGI("hands: fist %s disc: sector %s is unbound, nothing picked", roleName[role], sectorName[sct]);
-                }
-            }
-            if (h->discSector >= 0)
-            {
-                holdAction(&sector[h->discSector], 1, &h->prevSector, out);
-                out->label = actionLabel(&sector[h->discSector]);
-            }
-            else showDisc = 1;
-            break;
-        }
+            return discStep(role, h, "fist", h->fistTicks, out, now);
     }
+    return 0;
+}
 
-disc:
-    if (!discBound) return;
-    {   // the disc's picture (xr.c draws it through xrradial.c): fades in while shown, out after a pick
-        float ms = h->discFadeTicks ? (float)(now - h->discFadeTicks) : 0.0f;
-        h->discFadeTicks = now ? now : 1;
-        if (ms > 100.0f) ms = 100.0f;
-        h->discAlpha += showDisc ? ms / DISC_FADE_IN_MS : -ms / DISC_FADE_OUT_MS;
-        if (h->discAlpha > 1.0f) h->discAlpha = 1.0f;
-        if (h->discAlpha <= 0.0f)
+/*-----------------------------------------------------------------------------
+    The pinch disc (index.drag / middle.drag = disc:modifiers; the modifier
+    default since format 5 is the middle pinch, 2026-12-15 after the tutorial
+    run, where the fist's disc and zoom kept being mistaken for each other).
+    The pinch closing fixes the disc (centre at the palm, plane facing the head);
+    the hand dragged disc_drag_cm in that plane picks the sector there, locked
+    until the pinch opens. A pinch without a drag does nothing (the disc shows as
+    a reminder after disc_show_ms, or once the hand moved fist_decide_cm in the
+    plane). While it goes on, that pinch is released only below its
+    *_pinch_off_drag threshold. Ends: the pinch opens, tracking loss, a controller,
+    a system gesture, a mask (xrHandsMaskHeld) or a fist (it masks the pinches).
+    Not started while the XR or radial menu has the input (fistAllowed).
+-----------------------------------------------------------------------------*/
+static int pinchDisc(int role, HandState *h, int r, int down, int live, int fistAllowed, const HtFrame *fr,
+                     XrHandsOutput *out, unsigned now)
+{
+    const Action *a = &binding[role][r == RAW_INDEX ? IN_INDEX_DRAG : IN_MIDDLE_DRAG];
+    int bound = a->type == ACT_DISC && a->disc == DISC_MODIFIERS && a->step <= IMPLEMENTED_STEP;
+    if (h->pdFinger == r && (!down || !bound))
+    {
+        const char *why = !bound ? "unbound" : !live ? (h->device != XRHANDS_HANDS ? "controller" : !h->tracked ? "tracking lost" :
+                                                         "system gesture")
+                        : h->fist ? "fist" : h->raw[r] ? "masked" : "pinch opened";
+        discRelease(role, h, pinchName[r], why, out);
+        LOGI("hands: %s %s disc: held %u ms, lowest strength while held %.2f (off threshold %.2f)", roleName[role],
+             pinchName[r], now - h->pdTicks, h->pdMinStrength, PARAM(r == RAW_INDEX ? P_INDEX_OFF_DRAG : P_MIDDLE_OFF_DRAG));
+        h->pdFinger = -1;
+        return 0;
+    }
+    if (!bound) return 0;
+    if (h->pdFinger < 0 && down && !h->pressed[r])
+    {   // the pinch just closed
+        if (!fistAllowed)
         {
-            h->discAlpha = 0.0f;
-            return;
+            LOGI("hands: %s %s closed while the XR or radial menu has the input: no disc", roleName[role], pinchName[r]);
+            return 0;
         }
-        out->discShown = 1;
-        out->discAlpha = h->discAlpha;
-        out->discCentre = h->fistStart;
-        out->discRight = h->fistRight;
-        out->discUp = h->fistUp;
-        out->discNormal = h->fistNormal;
-        out->discRadiusM = PARAM(P_DISC_DRAG_CM) * 0.01f;
-        if (h->tracked)
+        if (h->fistMode != FIST_NONE && h->fistMode != FIST_IGNORED) return 0;
+        h->pdFinger = r;
+        h->pdTicks = now ? now : 1;
+        h->pdMinStrength = h->strength[r];
+        h->discOrigin = h->src.joint[HT_J_PALM].p;
         {
-            HtVec3 dd = hsub(h->src.joint[HT_J_PALM].p, h->fistStart);
-            out->discHandX = hdot(dd, h->fistRight);
-            out->discHandY = hdot(dd, h->fistUp);
+            HtVec3 pivot;
+            planeAt(h->discOrigin, fr, &pivot, &h->discRight, &h->discUp, &h->discNormal);
         }
-        out->discSector = h->discSector;
-        for (int i = 0; i < SECTOR_COUNT; i++)
-        {
-            out->discLabel[i] = sector[i].type != ACT_NONE ? actionLabel(&sector[i]) : NULL;
-            out->discKeys[i] = sector[i].type != ACT_NONE ? strchr(sector[i].text, ':') + 1 : NULL;
+        h->discSector = -1;
+        h->discEmptyLogged = 0;
+        LOGI("hands: %s %s closed (strength %.2f): modifier disc armed", roleName[role], pinchName[r], h->strength[r]);
+    }
+    if (h->pdFinger != r) return 0;
+    if (h->strength[r] < h->pdMinStrength) h->pdMinStrength = h->strength[r];
+    {
+        int show = discStep(role, h, pinchName[r], h->pdTicks, out, now);
+        if (h->discSector >= 0) h->tapOk[r] = 0;   // a drag that picked is not a tap
+        if (show && h->discSector < 0)
+        {   // before a pick: shown after disc_show_ms, or once the hand moved in the plane
+            HtVec3 d = hsub(h->src.joint[HT_J_PALM].p, h->discOrigin);
+            float x = hdot(d, h->discRight), y = hdot(d, h->discUp);
+            show = (PARAM(P_DISC_SHOW_MS) > 0.0f && now - h->pdTicks >= (unsigned)PARAM(P_DISC_SHOW_MS)) ||
+                   sqrtf(x * x + y * y) * 100.0f >= PARAM(P_FIST_DECIDE_CM);
         }
+        return show;
+    }
+}
+
+// The disc's picture (xr.c draws it through xrradial.c): fades in while shown, out after a pick or end.
+static void discDraw(HandState *h, int show, XrHandsOutput *out, unsigned now)
+{
+    float ms = h->discFadeTicks ? (float)(now - h->discFadeTicks) : 0.0f;
+    h->discFadeTicks = now ? now : 1;
+    if (ms > 100.0f) ms = 100.0f;
+    h->discAlpha += show ? ms / DISC_FADE_IN_MS : -ms / DISC_FADE_OUT_MS;
+    if (h->discAlpha > 1.0f) h->discAlpha = 1.0f;
+    if (h->discAlpha <= 0.0f)
+    {
+        h->discAlpha = 0.0f;
+        return;
+    }
+    out->discShown = 1;
+    out->discAlpha = h->discAlpha;
+    out->discCentre = h->discOrigin;
+    out->discRight = h->discRight;
+    out->discUp = h->discUp;
+    out->discNormal = h->discNormal;
+    out->discRadiusM = PARAM(P_DISC_DRAG_CM) * 0.01f;
+    if (h->tracked)
+    {
+        HtVec3 dd = hsub(h->src.joint[HT_J_PALM].p, h->discOrigin);
+        out->discHandX = hdot(dd, h->discRight);
+        out->discHandY = hdot(dd, h->discUp);
+    }
+    out->discSector = h->discSector;
+    for (int i = 0; i < SECTOR_COUNT; i++)
+    {
+        out->discLabel[i] = sector[i].type != ACT_NONE ? actionLabel(&sector[i]) : NULL;
+        out->discKeys[i] = sector[i].type != ACT_NONE ? strchr(sector[i].text, ':') + 1 : NULL;
     }
 }
 
@@ -1781,8 +2031,9 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
             h->open = c < OPEN_CURL;
             if (h->open) h->lastOpen = now ? now : 1;
         }
-        pinch(h, RAW_INDEX, 0, P_INDEX_ON, P_INDEX_OFF, P_INDEX_ON_CM, P_INDEX_OFF_CM);
-        pinch(h, RAW_MIDDLE, 1, P_MIDDLE_ON, P_MIDDLE_OFF, P_MIDDLE_ON_CM, P_MIDDLE_OFF_CM);
+        pinch(h, RAW_INDEX, 0, P_INDEX_ON, P_INDEX_OFF, P_INDEX_OFF_DRAG, P_INDEX_ON_CM, P_INDEX_OFF_CM);
+        pinch(h, RAW_MIDDLE, 1, P_MIDDLE_ON, P_MIDDLE_OFF, P_MIDDLE_OFF_DRAG, P_MIDDLE_ON_CM, P_MIDDLE_OFF_CM);
+        pinchExclusive(h, i);
         fistShape(h);
         if (h->fist)
         {   // fist and pinch never both act: a pinch held as the fist closes, or seen while it is
@@ -1857,6 +2108,8 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
         {
             out->aimValid[i] = 0;
             hand[i].microPending = 0;   // (the test counts them)
+            hand[i].pdFinger = -1;      // (a pinch disc ends: the binding loop doesn't run)
+            hand[i].discSector = -1;
             memset(hand[i].pressed, 0, sizeof(hand[i].pressed));
         }
         masksSet("hand test");
@@ -1881,6 +2134,7 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
         for (int role = 0; role < ROLE_COUNT; role++)
         {
             HandState *h = &hand[phys[role]];
+            int showDisc = 0, discBound;
             static const int holdIn[RAW_COUNT] = {IN_INDEX_HOLD, IN_MIDDLE_HOLD};
             static const int tapIn[RAW_COUNT] = {IN_INDEX_TAP, IN_MIDDLE_TAP};
             for (int r = 0; r < RAW_COUNT; r++)
@@ -1923,6 +2177,7 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
                              inputInfo[tapIn[r]].name, ms, PARAM(P_QUICK_PINCH_MS));
                     h->tapOk[r] = 0;
                 }
+                if (pinchDisc(role, h, r, down, live[role], fistAllowed, &lastFrame, out, now)) showDisc = 1;
                 h->pressed[r] = down;
                 // the hold: with a tap bound on this finger it starts only after quick_pinch_ms
                 held = down && (!tapBound || now - h->pressTicks[r] >= (unsigned)PARAM(P_QUICK_PINCH_MS));
@@ -1930,7 +2185,11 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
                 if (held && binding[role][holdIn[r]].type == ACT_KEY && !out->label)
                     out->label = actionLabel(&binding[role][holdIn[r]]);   // e.g. SHIFT next to the cursor
             }
-            fistUpdate(role, phys[role], h, live[role], fistAllowed, &lastFrame, out, now);
+            if (fistUpdate(role, phys[role], h, live[role], fistAllowed, &lastFrame, out, now)) showDisc = 1;
+            discBound = 0;
+            for (int in = IN_INDEX_DRAG; in <= IN_FIST_DRAG; in++)
+                if (binding[role][in].type == ACT_DISC && binding[role][in].disc == DISC_MODIFIERS) discBound = 1;
+            if (discBound) discDraw(h, showDisc, out, now);
             microgestures(role, h, live[role], out, now);
             palmUpdate(role, h, h->device == XRHANDS_HANDS, out, now);
         }
@@ -1965,6 +2224,8 @@ static const char *inputHelp[IN_COUNT] = {
     [IN_INDEX_TAP]           = "QUICK INDEX PINCH",
     [IN_MIDDLE_HOLD]         = "MIDDLE PINCH",
     [IN_MIDDLE_TAP]          = "QUICK MIDDLE PINCH",
+    [IN_INDEX_DRAG]          = "INDEX PINCH + MOVE",
+    [IN_MIDDLE_DRAG]         = "MIDDLE PINCH + MOVE",
     [IN_FIST_DRAG]           = "FIST + MOVE",
     [IN_FIST_DEPTH]          = "FIST PUSH / PULL",
     [IN_PALM_UP]             = "PALM UP",
@@ -1975,7 +2236,8 @@ static const char *inputHelp[IN_COUNT] = {
     [IN_MICRO_SWIPE_BACK]    = "THUMB SWIPE BACK",
 };
 // the order rows are listed in: what the controller page lists first comes first
-static const int helpOrder[IN_COUNT] = {IN_INDEX_HOLD, IN_MIDDLE_HOLD, IN_FIST_DRAG, IN_FIST_DEPTH, IN_MICRO_TAP,
+static const int helpOrder[IN_COUNT] = {IN_INDEX_HOLD, IN_MIDDLE_HOLD, IN_INDEX_DRAG, IN_MIDDLE_DRAG, IN_FIST_DRAG,
+                                        IN_FIST_DEPTH, IN_MICRO_TAP,
                                         IN_MICRO_SWIPE_FORWARD, IN_MICRO_SWIPE_BACK, IN_MICRO_SWIPE_LEFT,
                                         IN_MICRO_SWIPE_RIGHT, IN_INDEX_TAP, IN_MIDDLE_TAP, IN_PALM_UP};
 

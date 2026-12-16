@@ -453,7 +453,7 @@ static const ctlrow defaultHandRows[2][12] =
     },
     {
         {"INDEX PINCH",       "HOLD = SHIFT: ADD, HEIGHT"},
-        {"FIST + MOVE",       "MODIFIER DISC: ATTACK, FORCE ATTACK, FOCUS ON, GUARD, SPECIAL"},
+        {"MIDDLE PINCH + MOVE", "MODIFIER DISC: ATTACK, FORCE ATTACK, FOCUS ON, GUARD, SPECIAL"},
         {"FIST PUSH / PULL",  "ZOOM"},
         {"THUMB TAP",         "SENSORS MANAGER"},
         {"THUMB SWIPE FWD",   "FOCUS FORWARD"},

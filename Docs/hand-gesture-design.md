@@ -35,16 +35,18 @@ Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 
 | Controller | Hand input | Action |
 |---|---|---|
 | Grip (Shift) | `modifier.index.hold` (index pinch held) | `key:shift` |
-| Trigger / X / Y and their combinations | `modifier.fist.drag` in the plane facing the head | `disc:modifiers` (section 3): Ctrl, Ctrl+Shift, Alt, Ctrl+Alt, Z |
-| Stick up / down (zoom) | `modifier.fist.depth`: fist pushed forward / pulled back | `camera:zoom` |
+| Trigger / X / Y and their combinations | `modifier.middle.drag`: middle pinch held and dragged in the plane facing the head | `disc:modifiers` (section 3): Ctrl, Ctrl+Shift, Alt, Ctrl+Alt, Z |
+| Stick up / down (zoom) | `modifier.fist.depth`: fist pushed forward / pulled back (in-plane motion does nothing) | `camera:zoom` |
 | Stick flick left / right | `modifier.micro.swipe_left/right` | Previous / next formation (`Shift+Tab` / `Tab`) |
 | X + flick | `modifier.micro.swipe_back/forward` | Focus back / forward (`Alt+←` / `Alt+→`) |
 | Stick short press | `modifier.micro.tap` | Sensors manager (`Space`) |
 | Stick held | `modifier.palm_up` | `disc:commands` (the radial menu, section 5) |
 | ☰ short / long | Palm facing the head + pinch (system gesture, fixed) | Pause / XR settings menu |
-| — | `modifier.middle.*`, `modifier.index.tap` | Unbound (free slots) |
+| — | `modifier.middle.hold/tap`, `modifier.index.tap`, `modifier.fist.drag` | Unbound (free slots) |
 
-**Fist on the modifier hand: disc or zoom.** `modifier.fist.drag` and `modifier.fist.depth` share the fist. The fist's first clear movement decides: mostly in the plane facing the head = the modifier disc, mostly toward / away from the head = zoom. The choice is locked until the fist opens, as with the controller (a stick pushed up zooms, a trigger pulled holds Ctrl, the two never mix within one gesture).
+**Modifier fist = zoom only; the disc is on the middle pinch** (changed 2026-12-15 after the maintainer's tutorial run with real hands). Until then the modifier fist did both: its first clear movement picked the disc (in the plane facing the head) or zoom (toward / away from the head). In play a push away drifts up and sideways about as much as it goes forward (logged: 2.6 cm in the plane vs 1.4 cm away, 3.2 vs 2.4, 3.4 vs 1.6), so zoom attempts were taken as the disc and even picked Z (up-right); an idle fist drifting 3 cm also opened the disc. The two are now separate gestures: `modifier.fist.depth = camera:zoom` with `modifier.fist.drag` unbound (the fist then counts only its depth component: 3 cm toward / away starts zoom, in-plane motion does nothing), and `modifier.middle.drag = disc:modifiers` (section 3). The direction decision is kept for a hand with both `fist.drag` and `fist.depth` bound.
+
+**Index and middle pinch from one thumb.** A thumb touching both fingers must not give Shift (index) and the disc (middle) at once: the pinch that closed first keeps counting and the other is masked until released; if both close in the same frame, the one further above its on threshold wins (strength minus threshold; with the joint-distance fallback, the closer fingertip). Logged `index and middle pinch both closed ...`. It applies to both hands (on the pointer hand: left vs right button). Limitation: if the index strength crosses 0.83 a frame before the middle crosses 0.61, Shift wins and the disc doesn't start.
 
 **Microgestures** are ignored on a hand while it is open and for 500 ms after (`param.micro_after_fist_ms`; H0: closing a fist gave false taps 306-376 ms after the hand was open; a held fist can't be told from the microgesture pose, section 14).
 
@@ -54,14 +56,15 @@ Move command flow with hands: select ships → pointer microgesture tap (move mo
 
 Shift keeps its own direct gesture because its three held uses are all frequent: add/remove a ship from the selection (Shift+click), add a box to the selection (Shift+box), and height in the move command (Shift + vertical pointer motion), which every non-planar move needs and lesson 5 of the tutorial requires. Its other uses (Shift+number, Shift+Tab, Shift+F6/F7) are not held modifiers in the controller mapping either.
 
-## 3. Modifier disc (left fist + drag)
+## 3. Modifier disc (left middle pinch + drag)
 
-A marking menu for the held modifiers other than Shift.
+A marking menu for the held modifiers other than Shift. Since 2026-12-15 (after the tutorial run, section 2) it is the modifier hand's middle pinch (`modifier.middle.drag`); it was the fist dragged in the plane facing the head (`modifier.fist.drag`, still bindable).
 
-- **Open**: make a fist with the left hand (no extra "wrist forward" condition for now, maintainer 2026-12-15: idle hands often read as a fist in H0, so only the drag threshold guards against false modifiers; add the condition later if false triggers or discomfort show up). The disc appears (once the fist's first movement is in the plane facing the head, see section 2) at the position of the hand at that moment, fixed in space there (not following the hand, since moving the hand is the selection), facing the head.
-- **Select**: drag the fist from that point in a direction. Past a threshold (8 cm, maintainer 2026-12-15; in H0 the maintainer naturally moved 20-27 cm) the sector in that direction becomes the active modifier, and its key(s) go down.
-- **Lock**: once selected, the choice is locked; drifting hand movement while the right hand works does not switch it. To pick another, release the fist and start again. (Alternative to try: dragging back to the centre cancels.)
-- **Release**: opening the fist releases the modifier keys. A fist without a drag sends nothing.
+- **Open**: close the left middle pinch (thumb on the middle fingertip; H0: 100% held, 10/10 quick, never on idle hands). The disc's centre is the palm at that moment, its plane faces the head as it was then, fixed in space (moving the hand is the selection). It shows after the pinch was held `disc_show_ms` (300 ms) or once the hand moved 3 cm in the plane.
+- **Select**: drag the hand from that point in a direction. Past a threshold (8 cm, maintainer 2026-12-15; in H0 the maintainer naturally moved 20-27 cm) the sector in that direction becomes the active modifier, and its key(s) go down.
+- **Lock**: once selected, the choice is locked; drifting hand movement while the right hand works does not switch it. To pick another, open the pinch and start again.
+- **Release**: opening the pinch releases the modifier keys. So do tracking loss, a controller in that hand, a system gesture, a fist (it masks the pinches) and `xrHandsMaskHeld` (XR menu, bindings re-read, ...). A pinch without a drag sends nothing. It doesn't start while the XR or radial menu has the input.
+- **Pinch hysteresis during the drag**: the hand moves while the fingers hold the pinch, so while a pinch drives the disc it is released only below `param.middle_pinch_off_drag` (0.45; normal off 0.58) or `param.index_pinch_off_drag` (0.60; normal 0.75), and with the joint-distance fallback 1 cm further than its normal off distance. There is no real-hand data of the middle strength during a drag yet: every disc logs `lowest strength while held N` at its end to tune it. (Injected pinch drags with XR Operator dipped to 0.62 on the index while moving, below the normal 0.75.)
 - After a selection the disc fades out; a label next to the cursor shows the active modifier (section 7).
 - Experts can flick without looking; the disc is the reminder for everyone else.
 
@@ -124,8 +127,8 @@ Requirement from the maintainer (2026-12-15): any gesture can later be moved to 
 |---|---|---|
 | Hold | `index.hold`, `middle.hold`, `palm_up` | Active while the gesture is held |
 | Tap | `index.tap`, `middle.tap`, microgesture `micro.tap`, `micro.swipe_left/right/forward/back` | Fires once (quick pinch: released within the threshold, no click on the other hand meanwhile) |
-| Drag | `fist.drag` | Fist moved in the plane facing the head: a start point and a 2D offset while held |
-| Depth | `fist.depth` | Fist pushed forward / pulled back: a 1D offset while held. With `fist.drag` and `fist.depth` both bound on one hand, the fist's first clear movement picks one, locked until the fist opens |
+| Drag | `fist.drag`, `index.drag`, `middle.drag` | Fist, or pinch held, moved in the plane facing the head: a start point and a 2D offset while held (the pinch drags take only `disc:modifiers`) |
+| Depth | `fist.depth` | Fist pushed forward / pulled back: a 1D offset while held. With `fist.drag` and `fist.depth` both bound on one hand, the fist's first clear movement picks one, locked until the fist opens; with only `fist.depth` bound, only the depth component counts |
 
 **Actions**:
 
@@ -136,12 +139,12 @@ Requirement from the maintainer (2026-12-15): any gesture can later be moved to 
 | Disc | `disc:modifiers`, `disc:commands` | Opens a disc; the modifier disc's sectors are themselves bindings (`held key` actions) |
 | Continuous | `camera:grab` (orbit), `camera:zoom` | Uses a drag (grab) or depth (zoom) input's offset |
 
-**Compatibility rules** (checked when loading, invalid lines logged and ignored): a hold input takes a held key, a command (fires on press) or a disc; a tap input takes only a command; a drag input takes `camera:grab` or a disc that is picked by direction (`disc:modifiers`); a depth input takes `camera:zoom`. Fixed, not bindable: the pointer aim ray, the system menu gesture (palm facing head + pinch on the left hand) and anything on the system's right-hand gesture. Two bindings on one input are reported as conflicts. A tap and a hold on the same finger can both be bound: the hold then starts only after `quick_pinch_ms` (section 14).
+**Compatibility rules** (checked when loading, invalid lines logged and ignored): a hold input takes a held key, a command (fires on press) or a disc; a tap input takes only a command; `fist.drag` takes `camera:grab` or a disc that is picked by direction (`disc:modifiers`), `index.drag` / `middle.drag` only `disc:modifiers` (with that finger's hold also bound, the hold is ignored and logged as a conflict); a depth input takes `camera:zoom`. Fixed, not bindable: the pointer aim ray, the system menu gesture (palm facing head + pinch on the left hand) and anything on the system's right-hand gesture. Two bindings on one input are reported as conflicts. A tap and a hold on the same finger can both be bound: the hold then starts only after `quick_pinch_ms` (section 14).
 
-**Config file** `<data>/xr-hands.cfg` (plain text, the defaults of section 2 written out on first run, re-read when changed, like `xrcmd`; `version = 2` since the per-hand defaults, `3` since H2, `4` since H3/H4). Defaults:
+**Config file** `<data>/xr-hands.cfg` (plain text, the defaults of section 2 written out on first run, re-read when changed, like `xrcmd`; `version = 2` since the per-hand defaults, `3` since H2, `4` since H3/H4, `5` since the disc moved to the middle pinch, 2026-12-15; an unmodified older default file is replaced, an edited one kept with a warning). Defaults:
 
 ```
-version = 4
+version = 5
 # pointer hand = pointer controller
 pointer.index.hold           = button:left       # trigger
 pointer.middle.hold          = button:right      # grip
@@ -151,7 +154,7 @@ pointer.micro.swipe_forward  = cmd:focus         # A
 pointer.micro.swipe_back     = cmd:esc           # B
 # modifier hand = modifier controller
 modifier.index.hold          = key:shift         # grip
-modifier.fist.drag           = disc:modifiers    # trigger, X, Y and their combinations
+modifier.middle.drag         = disc:modifiers    # trigger, X, Y and their combinations
 modifier.fist.depth          = camera:zoom       # stick up / down
 modifier.micro.swipe_left    = cmd:formation_previous
 modifier.micro.swipe_right   = cmd:formation_next
@@ -169,6 +172,9 @@ param.quick_pinch_ms         = 370
 param.disc_drag_cm           = 8
 param.palm_up_ms             = 200
 param.micro_after_fist_ms    = 500
+param.micro_repeat_ms        = 350     # same microgesture again within this: one (was 150)
+param.index_pinch_off_drag   = 0.60    # off thresholds while that pinch drives the disc
+param.middle_pinch_off_drag  = 0.45
 param.fist_decide_cm         = 3       # H3/H4, section 15
 param.grab_deadzone_cm       = 2
 param.zoom_cm_per_double     = 10
@@ -311,7 +317,7 @@ Observations:
 
 **Code.** `src/SDL/xrhands.c` (`microgestures`, the pinch part of the binding loop in `xrHandsUpdate`, `pollDebugMicro`), `xrhand_openxr.c` (microgesture bits), `xr.c` (dispatch and sounds). All tap inputs go out as `cmd:` actions through the same `xrcmdRun` the controller buttons, stick flicks and radial menu use; no new xrcmd commands were needed (`move`, `focus`, `esc`, `sensors`, `formation_next`, `formation_previous` = Shift+Tab, `focus_back` / `focus_forward` = Alt+Left / Alt+Right already existed).
 
-**Microgesture events.** The five `*_meta/click` paths are true "for a very short duration" at the end of the motion (Meta's page). The source takes the rising edge (`changedSinceLastSync && currentState`) once per `xrSyncActions`, so one gesture can't fire twice, and keeps a bit per microgesture (`HtHand.microMask`), so two in one sync aren't lost; xrhands.c collects them until a fresh frame handles them. A sub-sync pulse the runtime never reports at a sync would be lost, but H0 counted 5/5 for every gesture with this read. A guard ignores the same microgesture within 150 ms (`MICRO_REPEAT_MS`, logged `repeat`).
+**Microgesture events.** The five `*_meta/click` paths are true "for a very short duration" at the end of the motion (Meta's page). The source takes the rising edge (`changedSinceLastSync && currentState`) once per `xrSyncActions`, so one gesture can't fire twice, and keeps a bit per microgesture (`HtHand.microMask`), so two in one sync aren't lost; xrhands.c collects them until a fresh frame handles them. A sub-sync pulse the runtime never reports at a sync would be lost, but H0 counted 5/5 for every gesture with this read. A guard ignores the same microgesture within 150 ms (`MICRO_REPEAT_MS`, logged `repeat`); raised to 350 ms on 2026-12-15 (`param.micro_repeat_ms`, format 5) after one modifier tap fired twice 188 ms apart in the tutorial run (the sensors manager opened and closed at once).
 
 **Gating** (a hand's microgestures are ignored, logged `hands: micro <role>.micro.<name> ignored (<reason>)`):
 - `tracking lost`, `system gesture`, `tracking started N ms ago` (within `track_settle_ms`);
@@ -362,6 +368,8 @@ The plane is fixed when the fist closes: its normal points from the fist to the 
 
 **Checked (XR Operator hands with `debug.hw.handinput 2`, Quest 3, 2026-12-15).** Mission 16 (`Warp.script`): right fist held still: nothing (`pinch 0 while a fist: ignored`); dragged right, left, up: `-> grab (moved 2.1 cm)`, `pointer: grabbing the world: ray frozen`, the camera orbited the way the fist moved (captures), the laser stayed still; open: `grab ended`, ray live; tracking lost mid-grab: `grab ended (tracking lost)`. Left fist held: disc shown (capture: FOCUS ON, GUARD, SPECIAL, the fist dot); dragged down-left: `-> disc key:ctrl (ATTACK ...)`, Left Ctrl down (`HWInput`), the disc faded, `ATTACK` next to the cursor (capture); open: Ctrl up. Up = Alt, up-right = Z, down = Ctrl+Shift, up-left = Ctrl+Alt, each down and up in `HWInput`; down-right: `sector down_right is unbound, nothing picked`. Left fist pulled 15 cm toward the head: `-> zoom (2.7 cm toward the head ...)`, the view zoomed in (captures), pushed back 10 cm: out again; tracking lost: `zoom ended (tracking lost), x0.89`. Ctrl held through the disc, then the binding file touched (re-read = `xrHandsMaskHeld`): `fist disc ended (bindings re-read)`, Ctrl up. Tutorial (`debug.hw.autostart tutorial`): lesson 1's "rotate 180 degrees" step advanced after five right-fist sweeps (about 50 degrees each), "view from above" after one downward sweep, and the view went below after upward sweeps. Main menu: a 25 cm sweep logged `turned 29 deg`. Mac build compiles (the hand code is XR-only).
 
+**Changed 2026-12-15 after the tutorial run** (format 5, section 2): the modifier fist only zooms (depth component past `fist_decide_cm`, in-plane motion ignored), and the modifier disc is the middle pinch dragged (section 3), because pushes away drifted in the plane and were taken as the disc. Checked with XR Operator hands in the main menu (`debug.hw.handinput 2`): left fist dragged 16 cm exactly in the plane: no zoom, disc or key; pulled toward the head: `-> zoom (3.0 cm toward the head, 0.2 cm in the plane (ignored: depth only))`, x0.52 at ~10 cm. The disc path with the device file temporarily set to `modifier.index.drag = disc:modifiers` (XR Operator can't make a middle pinch; the conflict rule dropped `index.hold` with a log line): drag down-left 8.1 cm = Left Ctrl down, pinch opened = up; drag up = Left Alt down / up. The disc picture is drawn only in the stereo UI pass (not on the front end), as before. `debug.hw.handmicro`: a repeat after 223 ms ignored, the next after 736 ms taken. Not checked: a real middle pinch's strength while dragging, the index / middle exclusivity (needs both pinches at once).
+
 **Needs real hands.** Whether real fists pass the 0.92 / 0.85 curl bars and idle hands stay below them (`hands: fist ... ->` lines show what happened); whether the 3 cm decision splits disc and zoom cleanly (a forward push drifts sideways; logged with both components) and the 2 cm grab dead zone keeps idle fists from nudging the camera; the orbit and zoom gains (1:1, x2 per 10 cm) and the 300 ms disc reminder in play; the sounds as the only confirmation; left-handed mode with fists (same role code, not run).
 
 ## 16. H5 as implemented (2026-12-15)
@@ -397,7 +405,7 @@ The plane is fixed when the fist closes: its normal points from the fist to the 
 | 5 Moving | right-click menu or M, Shift height | middle pinch or pointer thumb tap; modifier index pinch held | by mapping; middle pinch can't be injected |
 | 6 Sensors manager | Space, box, M, F | modifier thumb tap; pinch drag; pointer tap / swipe forward | injected: modifier tap opened the sensors manager and the step advanced |
 | 7 Formations | Tab | modifier swipe right / left | by mapping (H2 dispatch check) |
-| 8 Combat | Ctrl + click / box | modifier fist disc ATTACK + pointer pinch | by mapping (H3 Ctrl down / up check) |
+| 8 Combat | Ctrl + click / box | modifier middle pinch disc ATTACK (fist disc until format 5) + pointer pinch | by mapping (H3 Ctrl down / up check) |
 | 9 Alt-focus, pause | Alt + click, P | disc FOCUS ON + pinch; menu gesture short | by mapping; menu via `debug.hw.handmenu` only |
 | 10 Docking, 11 Cancelling | right-click menu | middle pinch | by mapping; middle pinch can't be injected |
 | 12 Practice (XR radial menu) | open, overlay, sub-ring, close | palm up; poke or ray + pinch; palm down or swipe back | injected, left-handed: open, TACTICAL OVERLAY, FORMATION ring, close each advanced the lesson |
