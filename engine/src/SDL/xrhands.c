@@ -1,6 +1,6 @@
 /*=============================================================================
     XRHANDS.C: game input from bare hands (Docs/hand-gesture-design.md,
-    sections 2 and 8; step H1). See xrhands.h for the layers.
+    sections 2, 8, 13 and 14; steps H1, H2). See xrhands.h for the layers.
 
     Platform-neutral (no OpenXR types): the hand data comes from the data
     source (xrhandsrc.h, xrhand_openxr.c on Quest), the same one the H0
@@ -27,6 +27,7 @@
     profile, not on tracking.
 
     Switches (Android system properties, re-read twice a second):
+      debug.hw.handmicro "<hand> <name>"  inject a microgesture (pollDebugMicro)
       debug.hw.handinput 0   bare hands never drive the game
                          1   automatic, from the profile (default)
                          2   both hands treated as bare whatever the profile
@@ -57,7 +58,8 @@
 #include "xrhands.h"
 
 #define CFG_NAME "xr-hands.cfg"
-#define CFG_VERSION 2              // 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
+#define IMPLEMENTED_STEP 2          // inputs / actions of later steps are parsed but do nothing
+#define CFG_VERSION 3              // 3: H2 (micro_after_fist_ms 500); 2: per-hand defaults (2026-12-15); 1: H1 (no version line)
 
 /*-----------------------------------------------------------------------------
     Inputs, actions, parameters
@@ -146,7 +148,7 @@ static Param param[P_COUNT] = {
     [P_QUICK_PINCH_MS]      = {"quick_pinch_ms", 370, 370},     // H0: p90 305 ms, max 334 ms
     [P_DISC_DRAG_CM]        = {"disc_drag_cm", 8, 8},
     [P_PALM_UP_MS]          = {"palm_up_ms", 200, 200},
-    [P_MICRO_AFTER_FIST_MS] = {"micro_after_fist_ms", 300, 300},
+    [P_MICRO_AFTER_FIST_MS] = {"micro_after_fist_ms", 500, 500}, // after the hand was open (H0: false taps 306-376 ms)
     [P_INDEX_ON]            = {"index_pinch_on", 0.83f, 0.83f}, // runtime pinch strength (H0)
     [P_INDEX_OFF]           = {"index_pinch_off", 0.75f, 0.75f},
     [P_MIDDLE_ON]           = {"middle_pinch_on", 0.61f, 0.61f},
@@ -161,6 +163,76 @@ static Param param[P_COUNT] = {
 #define PARAM(p) (param[p].value)
 
 static const char defaultCfg[] =
+    "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
+    "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
+    "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
+    "# does what the pointer controller does, the modifier hand what the modifier controller does.\n"
+    "#\n"
+    "# Inputs, by role (pointer = right hand, modifier = left hand; swapped when left-handed):\n"
+    "#   hold: index.hold middle.hold palm_up            tap: index.tap middle.tap\n"
+    "#   tap (microgestures): micro.tap micro.swipe_left micro.swipe_right micro.swipe_forward\n"
+    "#   micro.swipe_back\n"
+    "#   drag: fist.drag (fist moved in the plane facing the head)\n"
+    "#   depth: fist.depth (fist pushed forward / pulled back). With fist.drag and fist.depth both\n"
+    "#   bound on one hand, the fist's first clear movement picks one, kept until the fist opens.\n"
+    "# Actions:\n"
+    "#   key:<k>[+<k>...]  held while the input is held (shift ctrl alt esc space tab f m z e p\n"
+    "#                     left right 0-9 f2-f11 i j comma period capslock home s k backquote\n"
+    "#                     rbracket lbracket; tab f m z e capslock home s k backquote rbracket\n"
+    "#                     lbracket send the key the game command is bound to)\n"
+    "#   button:left|right held while the input is held\n"
+    "#   cmd:<name>        once (on press for a hold input): any xrcmd command, e.g. move focus esc\n"
+    "#                     sensors formation_next formation_previous focus_back focus_forward\n"
+    "#   disc:modifiers|commands, camera:grab (orbit), camera:zoom\n"
+    "# Rules: a hold input takes a key, button, command or disc; a tap input only a command;\n"
+    "# fist.drag camera:grab or disc:modifiers; fist.depth camera:zoom; the disc's sectors only\n"
+    "# keys or buttons. Fixed, not bindable: the pointer ray, the system menu gesture (left palm\n"
+    "# facing the head + pinch). Mixing hands and controllers: XR menu > CONTROLS.\n"
+    "\n"
+    "version = 3\n"
+    "\n"
+    "# pointer hand = pointer controller\n"
+    "pointer.index.hold           = button:left           # trigger\n"
+    "pointer.middle.hold          = button:right          # grip\n"
+    "pointer.fist.drag            = camera:grab           # stick: orbit\n"
+    "pointer.micro.tap            = cmd:move              # stick press\n"
+    "pointer.micro.swipe_forward  = cmd:focus             # A\n"
+    "pointer.micro.swipe_back     = cmd:esc               # B\n"
+    "\n"
+    "# modifier hand = modifier controller\n"
+    "modifier.index.hold          = key:shift             # grip\n"
+    "modifier.fist.drag           = disc:modifiers        # trigger, X, Y and their combinations\n"
+    "modifier.fist.depth          = camera:zoom           # stick up / down\n"
+    "modifier.micro.swipe_left    = cmd:formation_previous  # stick flick left\n"
+    "modifier.micro.swipe_right   = cmd:formation_next      # stick flick right\n"
+    "modifier.micro.swipe_back    = cmd:focus_back          # X + flick\n"
+    "modifier.micro.swipe_forward = cmd:focus_forward       # X + flick\n"
+    "modifier.micro.tap           = cmd:sensors           # stick short press\n"
+    "modifier.palm_up             = disc:commands         # stick held: radial menu\n"
+    "\n"
+    "# modifier disc (modifier.fist.drag), its sectors\n"
+    "disc.modifiers.up            = key:alt\n"
+    "disc.modifiers.up_right      = key:z\n"
+    "disc.modifiers.down          = key:ctrl+shift\n"
+    "disc.modifiers.down_left     = key:ctrl\n"
+    "disc.modifiers.up_left       = key:ctrl+alt\n"
+    "\n"
+    "# tuning (quick_pinch_ms: a pinch released sooner is a tap, index.tap / middle.tap; with a tap\n"
+    "# bound on a finger, that finger's hold starts only after quick_pinch_ms)\n"
+    "param.quick_pinch_ms         = 370\n"
+    "param.disc_drag_cm           = 8\n"
+    "param.palm_up_ms             = 200\n"
+    "param.micro_after_fist_ms    = 500   # microgestures ignored while the hand is open and this long after\n"
+    "param.index_pinch_on         = 0.83\n"
+    "param.index_pinch_off        = 0.75\n"
+    "param.middle_pinch_on        = 0.61\n"
+    "param.middle_pinch_off       = 0.58\n"
+    "param.pinch_steady_ms        = 100\n"
+    "param.track_settle_ms        = 150\n";
+
+// The per-hand defaults of format 2 (2026-12-15, H1), exactly as written then: a file equal to
+// this was never edited and is replaced by the current defaults (H2 changed micro_after_fist_ms).
+static const char defaultCfgV2[] =
     "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
     "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
     "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
@@ -528,9 +600,10 @@ static void parseLine(char *raw, int line)
     }
 }
 
-// A tap and a hold on the same finger the recognizer can't tell apart: a hold that fires at the
-// press (command, disc) and a tap of the same pinch would both fire. A held key or button on
-// the hold is fine (the key is held briefly, then the tap's command runs: Shift + quick pinch M).
+// A tap and a hold on the same finger (H2): no conflict any more. With a tap bound on a finger,
+// that finger's hold action (whatever its kind) starts only once the pinch was held for
+// quick_pinch_ms; a pinch released sooner is the tap and the hold never fires. Logged once per
+// load so the added latency is visible.
 static void checkConflicts(void)
 {
     static const int pairs[][2] = {{IN_INDEX_HOLD, IN_INDEX_TAP}, {IN_MIDDLE_HOLD, IN_MIDDLE_TAP}};
@@ -539,13 +612,11 @@ static void checkConflicts(void)
         for (unsigned i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++)
         {
             Action *hold = &binding[role][pairs[i][0]], *tap = &binding[role][pairs[i][1]];
-            if (tap->type != ACT_NONE && (hold->type == ACT_CMD || hold->type == ACT_DISC))
+            if (tap->type != ACT_NONE && hold->type != ACT_NONE)
             {
-                LOGI("hands: %s line %d: conflict: %s.%s = %s and %s.%s = %s can't be told apart, the tap is ignored",
-                     CFG_NAME, tap->line, roleName[role], inputInfo[pairs[i][0]].name, hold->text, roleName[role],
-                     inputInfo[pairs[i][1]].name, tap->text);
-                tap->type = ACT_NONE;
-                loadErrors++;
+                LOGI("hands: %s.%s = %s and %s.%s = %s: the hold starts only after %.0f ms (quick_pinch_ms), "
+                     "a quicker pinch is the tap", roleName[role], inputInfo[pairs[i][0]].name, hold->text,
+                     roleName[role], inputInfo[pairs[i][1]].name, tap->text, PARAM(P_QUICK_PINCH_MS));
             }
         }
     }
@@ -560,10 +631,10 @@ static void listBindings(const char *from)
         {
             const Action *a = &binding[role][in];
             if (a->type == ACT_NONE) continue;
-            if (a->step <= 1) active++;
+            if (a->step <= IMPLEMENTED_STEP) active++;
             else later++;
             char later_[40] = "";
-            if (a->step > 1) snprintf(later_, sizeof(later_), "  (not implemented yet (H%d))", a->step);
+            if (a->step > IMPLEMENTED_STEP) snprintf(later_, sizeof(later_), "  (not implemented yet (H%d))", a->step);
             LOGI("hands: binding %s.%s = %s%s", roleName[role], inputInfo[in].name, a->text, later_);
         }
     }
@@ -652,7 +723,7 @@ static void loadBindings(void)
         int unmodifiedV1;
         text[n] = 0;
         fclose(f);
-        unmodifiedV1 = !strcmp(text, defaultCfgV1);
+        unmodifiedV1 = !strcmp(text, defaultCfgV1) || !strcmp(text, defaultCfgV2);   // (an old format's defaults)
         parseText(text);
         if (cfgVersion < CFG_VERSION && unmodifiedV1)
         {   // the old defaults, never edited: replace them with the per-hand defaults
@@ -661,7 +732,7 @@ static void loadBindings(void)
             {
                 fputs(defaultCfg, f);
                 fclose(f);
-                LOGI("hands: %s held the unmodified format %d defaults: replaced with the per-hand defaults (format %d)",
+                LOGI("hands: %s held the unmodified format %d defaults: replaced with the current defaults (format %d)",
                      cfgPath, cfgVersion, CFG_VERSION);
                 stamp = fileStamp();
             }
@@ -672,7 +743,7 @@ static void loadBindings(void)
         else if (cfgVersion < CFG_VERSION)
         {
             LOGI("hands: WARNING: %s is format %d and was edited, so it is kept: it predates the per-hand defaults "
-                 "(each hand = its own controller, 2026-12-15). Delete it to get them, or add 'version = %d'.",
+                 "(each hand = its own controller, 2026-12-15) or H2's (micro_after_fist_ms 500). Delete it to get them, or add 'version = %d'.",
                  cfgPath, cfgVersion, CFG_VERSION);
         }
     }
@@ -703,9 +774,19 @@ typedef struct
     HtPose steadyPose, lastRay;
     unsigned steadyStart, steadyPress, blendStart;
     int blending;
+    unsigned steadyExtra;           // ms the ray stays held beyond pinch_steady_ms (a delayed hold, H2)
+    // microgestures and quick pinches (H2)
+    unsigned microPending;          // bit per HT_MICRO_*: reported by the source, not handled yet
+    unsigned microLast[HT_MICRO_COUNT];     // ticks of the last one taken (repeat guard)
+    int open;                       // middle/ring/little fingers straight-ish (mean curl < OPEN_CURL)
+    unsigned lastOpen;              // ticks of the last frame the hand was open (0: never seen)
+    int pressed[RAW_COUNT];         // the pinch as the bindings see it (live, not masked), last frame
+    unsigned pressTicks[RAW_COUNT]; // when it closed
+    int tapOk[RAW_COUNT];           // still a tap candidate (no click on the other hand meanwhile)
 } HandState;
 
 static HandState hand[2];
+static unsigned debugMicro[2];      // debug.hw.handmicro: injected microgestures per physical hand
 static HtFrame lastFrame;
 static int frameFresh;
 static int inputMode = 1;           // debug.hw.handinput
@@ -744,6 +825,33 @@ void xrHandsMaskHeld(const char *why)
 {
     masksSet(why);
 }
+
+// Finger curl 0 (straight) .. 1 (fully curled), as the H0 test computes it (xrhand.c): the bends
+// between consecutive bones over ~250 degrees.
+static float fingerCurl(const HtHand *s, int first)
+{
+    float sum = 0.0f, c;
+    for (int i = 0; i + 1 < 4; i++)
+    {
+        HtVec3 p0 = s->joint[first + i].p, p1 = s->joint[first + i + 1].p, p2 = s->joint[first + i + 2].p;
+        float ax = p1.x - p0.x, ay = p1.y - p0.y, az = p1.z - p0.z;
+        float bx = p2.x - p1.x, by = p2.y - p1.y, bz = p2.z - p1.z;
+        float la = sqrtf(ax * ax + ay * ay + az * az), lb = sqrtf(bx * bx + by * by + bz * bz), d;
+        if (la < 1e-6f || lb < 1e-6f) continue;
+        d = (ax * bx + ay * by + az * bz) / (la * lb);
+        sum += acosf(d < -1.0f ? -1.0f : d > 1.0f ? 1.0f : d);
+    }
+    c = sum / (250.0f * (float)M_PI / 180.0f);
+    return c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c;
+}
+
+// Open hand for microgesture gating (H0 data, runs 20261215-154722-r1 / -163016-r2): the
+// microgesture pose has middle/ring/little curled 0.66-0.96, a relaxed or pinching hand 0.1-0.45.
+// Every false microgesture of the fist open/close steps came 306-376 ms after the hand was open,
+// while the fingers closed; real ones came >= 1 s after it. (A held fist can't be told from the
+// microgesture pose by the curls: the pose reads as the test's "fist" in 79-100% of its frames.)
+#define OPEN_CURL 0.5f
+#define MICRO_REPEAT_MS 150         // the same microgesture again this soon: taken as one
 
 static float dist(HtVec3 a, HtVec3 b)
 {
@@ -826,7 +934,8 @@ static int handRay(HandState *h, HtPose *out)
     {
         int end;
         if (h->raw[RAW_INDEX] && !h->steadyPress) h->steadyPress = now ? now : 1;
-        end = h->steadyPress ? (now - h->steadyPress >= (unsigned)PARAM(P_PINCH_STEADY_MS) || !h->raw[RAW_INDEX])
+        end = h->steadyPress ? (now - h->steadyPress >= (unsigned)PARAM(P_PINCH_STEADY_MS) + h->steadyExtra ||
+                                !h->raw[RAW_INDEX])
                              : (h->strength[RAW_INDEX] < STEADY_START - 0.1f || now - h->steadyStart >= STEADY_GIVE_UP);
         if (end)
         {
@@ -875,7 +984,7 @@ static void readSwitches(void)
 
 static void holdAction(const Action *a, int held, int *prev, XrHandsOutput *out)
 {
-    if (a->type == ACT_NONE || a->step > 1) return;
+    if (a->type == ACT_NONE || a->step > IMPLEMENTED_STEP) return;
     switch (a->type)
     {
         case ACT_KEY:
@@ -892,6 +1001,100 @@ static void holdAction(const Action *a, int held, int *prev, XrHandsOutput *out)
     *prev = held;
 }
 
+static const char *microInputName[HT_MICRO_COUNT] = {"micro.tap", "micro.swipe_left", "micro.swipe_right",
+                                                     "micro.swipe_forward", "micro.swipe_back"};
+static const int microInput[HT_MICRO_COUNT] = {IN_MICRO_TAP, IN_MICRO_SWIPE_LEFT, IN_MICRO_SWIPE_RIGHT,
+                                               IN_MICRO_SWIPE_FORWARD, IN_MICRO_SWIPE_BACK};
+
+// Microgestures of one role's hand (H2). The source reports each at the end of the thumb motion
+// (one sync's rising edge; bits collected in microPending, so none is lost or taken twice). Ignored,
+// with a log line, while the hand can't mean one: tracking lost or settling, system gesture, an
+// index or middle pinch held, the hand open or opened within micro_after_fist_ms (the fingers
+// closing into a fist gave false taps in H0), or the same one again within MICRO_REPEAT_MS.
+static void microgestures(int role, HandState *h, int live, XrHandsOutput *out, unsigned now)
+{
+    unsigned pending = h->microPending;
+    h->microPending = 0;
+    for (int m = 0; pending && m < HT_MICRO_COUNT; m++)
+    {
+        char why[64] = "";
+        const Action *a = &binding[role][microInput[m]];
+        if (!(pending & (1u << m))) continue;
+        if (!h->tracked) snprintf(why, sizeof(why), "tracking lost");
+        else if (h->systemGesture) snprintf(why, sizeof(why), "system gesture");
+        else if (now - h->trackedSince < (unsigned)PARAM(P_TRACK_SETTLE_MS))
+            snprintf(why, sizeof(why), "tracking started %u ms ago", now - h->trackedSince);
+        else if (h->raw[RAW_INDEX] || h->raw[RAW_MIDDLE])
+            snprintf(why, sizeof(why), "pinch held: %s", h->raw[RAW_INDEX] ? "index" : "middle");
+        else if (h->open) snprintf(why, sizeof(why), "fist: hand open");
+        else if (h->lastOpen && now - h->lastOpen < (unsigned)PARAM(P_MICRO_AFTER_FIST_MS))
+            snprintf(why, sizeof(why), "fist: hand open %u ms ago", now - h->lastOpen);
+        else if (h->microLast[m] && now - h->microLast[m] < MICRO_REPEAT_MS)
+            snprintf(why, sizeof(why), "repeat after %u ms", now - h->microLast[m]);
+        else if (!live) snprintf(why, sizeof(why), "hand not usable");
+        if (why[0])
+        {
+            LOGI("hands: micro %s.%s ignored (%s)", roleName[role], microInputName[m], why);
+            continue;
+        }
+        h->microLast[m] = now ? now : 1;
+        if (a->type != ACT_CMD)
+        {
+            LOGI("hands: micro %s.%s: unbound", roleName[role], microInputName[m]);
+            continue;
+        }
+        LOGI("hands: micro %s.%s -> %s", roleName[role], microInputName[m], a->text);
+        if (out->cmdCount < XRHANDS_MAX_CMDS)
+        {
+            static char from[ROLE_COUNT][HT_MICRO_COUNT][32];
+            snprintf(from[role][m], sizeof(from[role][m]), "%s.%s", roleName[role], microInputName[m]);
+            out->cmdFrom[out->cmdCount] = from[role][m];
+            out->cmdTap[out->cmdCount] = 1;
+            out->cmd[out->cmdCount++] = a->cmd;
+        }
+    }
+}
+
+// Debug: debug.hw.handmicro "<left|right|pointer|modifier> <tap|swipe_left|swipe_right|
+// swipe_forward|swipe_back>" injects a microgesture as if the source reported it for that hand
+// (same gating and dispatch). Runs when the value changes; append "#n" to repeat. XR Operator
+// can inject hand shapes but not microgestures (2026-12-15).
+static void pollDebugMicro(int pointerHand)
+{
+#ifdef __ANDROID__
+    static char last[PROP_VALUE_MAX];
+    static int first = 1;
+    char value[PROP_VALUE_MAX] = "", who[16], what[32];
+    __system_property_get("debug.hw.handmicro", value);
+    if (first)
+    {   // a value left from before launch doesn't run
+        first = 0;
+        strcpy(last, value);
+        return;
+    }
+    if (!strcmp(value, last)) return;
+    strcpy(last, value);
+    if (sscanf(value, "%15s %31[a-z_]", who, what) != 2)
+    {
+        if (value[0]) LOGI("hands: debug.hw.handmicro '%s': want '<left|right|pointer|modifier> <tap|swipe_left|...>'", value);
+        return;
+    }
+    int h = !strcmp(who, "left") ? 0 : !strcmp(who, "right") ? 1 : !strcmp(who, "pointer") ? pointerHand :
+            !strcmp(who, "modifier") ? 1 - pointerHand : -1;
+    int m;
+    for (m = 0; m < HT_MICRO_COUNT && strcmp(what, microInputName[m] + 6); m++) {}
+    if (h < 0 || m == HT_MICRO_COUNT)
+    {
+        LOGI("hands: debug.hw.handmicro '%s': unknown hand or microgesture", value);
+        return;
+    }
+    LOGI("hands: debug: microgesture %s on the %s hand injected", what, h ? "right" : "left");
+    debugMicro[h] |= 1u << m;
+#else
+    (void)pointerHand;
+#endif
+}
+
 void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
 {
     static unsigned bindingPoll;
@@ -900,6 +1103,7 @@ void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
 
     memset(out, 0, sizeof(*out));
     readSwitches();
+    pollDebugMicro(pointerHand);
     if (now - bindingPoll >= 500 || bindingPoll == 0)
     {
         bindingPoll = now ? now : 1;
@@ -923,18 +1127,32 @@ void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
             h->usableSince = device == XRHANDS_HANDS ? (since ? since : now) : 0;
             h->wasTracked = 0;      // a bare hand's pinches count only after an open hand was seen
             memset(h->prevHold, 0, sizeof(h->prevHold));
+            memset(h->pressed, 0, sizeof(h->pressed));
+            memset(h->tapOk, 0, sizeof(h->tapOk));
+            h->microPending = 0;
             h->steadying = h->blending = 0;
             if (device == XRHANDS_HANDS && !htSourceStart()) LOGI("hands: hand trackers unavailable");
         }
         out->device[i] = device;
-        if (device != XRHANDS_HANDS || !frameFresh)
+        if (device != XRHANDS_HANDS)
         {
+            memset(h->raw, 0, sizeof(h->raw));
+            h->masked = 0;
+            h->tracked = 0;
+            h->microPending = 0;
+            continue;
+        }
+        h->microPending |= debugMicro[i];   // (debug.hw.handmicro: as if the source reported it)
+        debugMicro[i] = 0;
+        if (!frameFresh)
+        {   // (no new frame: nothing held; pending microgestures wait for one)
             memset(h->raw, 0, sizeof(h->raw));
             h->masked = 0;
             h->tracked = 0;
             continue;
         }
         h->src = lastFrame.hand[i];
+        h->microPending |= h->src.microMask;
         h->tracked = h->src.tracked;
         if (!h->tracked)
         {
@@ -944,6 +1162,12 @@ void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
             memset(h->prevHold, 0, sizeof(h->prevHold));
             h->steadying = h->blending = 0;
             continue;
+        }
+        {   // open hand (microgesture gating): middle, ring and little fingers mostly straight
+            float c = (fingerCurl(&h->src, HT_J_MIDDLE_METACARPAL) + fingerCurl(&h->src, HT_J_RING_METACARPAL) +
+                       fingerCurl(&h->src, HT_J_LITTLE_METACARPAL)) / 3.0f;
+            h->open = c < OPEN_CURL;
+            if (h->open) h->lastOpen = now ? now : 1;
         }
         pinch(h, RAW_INDEX, 0, P_INDEX_ON, P_INDEX_OFF, P_INDEX_ON_CM, P_INDEX_OFF_CM);
         pinch(h, RAW_MIDDLE, 1, P_MIDDLE_ON, P_MIDDLE_OFF, P_MIDDLE_ON_CM, P_MIDDLE_OFF_CM);
@@ -981,6 +1205,11 @@ void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
                     if (h->raw[r]) h->masked |= 1u << r;
         }
         out->tracked[i] = 1;
+        {   // a delayed index hold (a tap bound on the same finger): the ray stays held until it starts
+            int role = i == pointerHand ? ROLE_POINTER : ROLE_MODIFIER;
+            int tapBound = binding[role][IN_INDEX_TAP].type == ACT_CMD && binding[role][IN_INDEX_HOLD].type != ACT_NONE;
+            h->steadyExtra = tapBound ? (unsigned)PARAM(P_QUICK_PINCH_MS) : 0;
+        }
         out->aimValid[i] = !h->systemGesture && handRay(h, &out->aim[i]);
         if (h->usableSince && out->aimValid[i])
         {
@@ -994,21 +1223,83 @@ void xrHandsUpdate(int pointerHand, XrHandsOutput *out)
 
     if (testing)
     {   // the hand recognition test measures only: hands don't drive the game
-        for (int i = 0; i < 2; i++) out->aimValid[i] = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            out->aimValid[i] = 0;
+            hand[i].microPending = 0;   // (the test counts them)
+            memset(hand[i].pressed, 0, sizeof(hand[i].pressed));
+        }
         masksSet("hand test");
         return;
     }
 
     // Bindings: role -> physical hand.
-    for (int role = 0; role < ROLE_COUNT; role++)
     {
-        int i = role == ROLE_POINTER ? pointerHand : 1 - pointerHand;
-        HandState *h = &hand[i];
-        int live = h->device == XRHANDS_HANDS && h->tracked && !h->systemGesture;
-        int index = live && h->raw[RAW_INDEX] && !(h->masked & (1u << RAW_INDEX));
-        int middle = live && h->raw[RAW_MIDDLE] && !(h->masked & (1u << RAW_MIDDLE));
-        holdAction(&binding[role][IN_INDEX_HOLD], index, &h->prevHold[IN_INDEX_HOLD], out);
-        holdAction(&binding[role][IN_MIDDLE_HOLD], middle, &h->prevHold[IN_MIDDLE_HOLD], out);
+        int live[ROLE_COUNT], phys[ROLE_COUNT], pressedNow[ROLE_COUNT][RAW_COUNT], pressEdge[ROLE_COUNT];
+        for (int role = 0; role < ROLE_COUNT; role++)
+        {
+            int i = phys[role] = role == ROLE_POINTER ? pointerHand : 1 - pointerHand;
+            HandState *h = &hand[i];
+            live[role] = h->device == XRHANDS_HANDS && h->tracked && !h->systemGesture;
+            pressEdge[role] = 0;
+            for (int r = 0; r < RAW_COUNT; r++)
+            {
+                pressedNow[role][r] = live[role] && h->raw[r] && !(h->masked & (1u << r));
+                if (pressedNow[role][r] && !h->pressed[r]) pressEdge[role] = 1;
+            }
+        }
+        for (int role = 0; role < ROLE_COUNT; role++)
+        {
+            HandState *h = &hand[phys[role]];
+            static const int holdIn[RAW_COUNT] = {IN_INDEX_HOLD, IN_MIDDLE_HOLD};
+            static const int tapIn[RAW_COUNT] = {IN_INDEX_TAP, IN_MIDDLE_TAP};
+            for (int r = 0; r < RAW_COUNT; r++)
+            {
+                const Action *tap = &binding[role][tapIn[r]];
+                int tapBound = tap->type == ACT_CMD;
+                int down = pressedNow[role][r], held;
+                if (down && !h->pressed[r])
+                {
+                    h->pressTicks[r] = now;
+                    h->tapOk[r] = 1;
+                }
+                if (down && pressEdge[1 - role] && h->tapOk[r])
+                {   // a click on the other hand meanwhile: not a tap (e.g. Shift held for a click)
+                    h->tapOk[r] = 0;
+                    if (tapBound) LOGI("hands: %s.%s: other hand clicked meanwhile, not a tap", roleName[role],
+                                       inputInfo[tapIn[r]].name);
+                }
+                if (down && now - h->pressTicks[r] >= (unsigned)PARAM(P_QUICK_PINCH_MS)) h->tapOk[r] = 0;
+                if (!down && h->pressed[r])
+                {   // released: a tap only if the fingers opened (not tracking loss, system gesture,
+                    // a mask), quickly, with no click on the other hand meanwhile
+                    unsigned ms = now - h->pressTicks[r];
+                    int fingersOpened = live[role] && !h->raw[r];
+                    if (tapBound && h->tapOk[r] && fingersOpened && ms < (unsigned)PARAM(P_QUICK_PINCH_MS))
+                    {
+                        if (out->cmdCount < XRHANDS_MAX_CMDS)
+                        {
+                            static char from[ROLE_COUNT][RAW_COUNT][32];
+                            snprintf(from[role][r], sizeof(from[role][r]), "%s.%s", roleName[role], inputInfo[tapIn[r]].name);
+                            out->cmdFrom[out->cmdCount] = from[role][r];
+                            out->cmdTap[out->cmdCount] = 1;
+                            out->cmd[out->cmdCount++] = tap->cmd;
+                        }
+                        LOGI("hands: %s.%s: quick pinch %u ms -> %s", roleName[role], inputInfo[tapIn[r]].name, ms,
+                             tap->text);
+                    }
+                    else if (tapBound && fingersOpened && h->tapOk[r])
+                        LOGI("hands: %s.%s: pinch %u ms, not quick (limit %.0f ms)", roleName[role],
+                             inputInfo[tapIn[r]].name, ms, PARAM(P_QUICK_PINCH_MS));
+                    h->tapOk[r] = 0;
+                }
+                h->pressed[r] = down;
+                // the hold: with a tap bound on this finger it starts only after quick_pinch_ms
+                held = down && (!tapBound || now - h->pressTicks[r] >= (unsigned)PARAM(P_QUICK_PINCH_MS));
+                holdAction(&binding[role][holdIn[r]], held, &h->prevHold[holdIn[r]], out);
+            }
+            microgestures(role, h, live[role], out, now);
+        }
     }
 
     {   // a line per change of what the hands hold, for tests

@@ -492,8 +492,10 @@ static void readHand(int i, XrTime time, HtHand *h)
             int pressed;
             actionBool(microAction[m], i, &pressed);
             if (pressed)
-            {
+            {   // the path is true "for a very short duration" at the end of the motion (Meta):
+                // changedSinceLastSync && true is its rising edge, seen once per sync
                 h->micro = m;
+                h->microMask |= 1u << m;
                 LOGI("microgesture %s hand: %s", i ? "right" : "left", microName[m]);
             }
         }

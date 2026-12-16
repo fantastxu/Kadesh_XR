@@ -59,7 +59,8 @@ typedef struct
     int haveProfile;            // the runtime's hand interaction profile values below are active
     float profPinch, profGrasp, profAim;
     int ready[3];               // profile pinch / grasp / aim_activate "ready" flags
-    int micro;                  // HT_MICRO_* fired this frame, -1 none
+    int micro;                  // HT_MICRO_* fired this frame, -1 none (the last one if several)
+    unsigned microMask;         // bit per HT_MICRO_* fired this frame (none lost if two come in one sync)
 } HtHand;
 
 typedef struct

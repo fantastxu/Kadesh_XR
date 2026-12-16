@@ -23,7 +23,7 @@
 
 enum { XRHANDS_CONTROLLER, XRHANDS_HANDS };
 
-#define XRHANDS_MAX_CMDS 4
+#define XRHANDS_MAX_CMDS 8
 
 typedef struct
 {
@@ -35,6 +35,8 @@ typedef struct
     unsigned char key[XRK_COUNT];   // keys held by bindings
     int cmdCount;                   // commands fired this frame (bindings with cmd:)
     XrCmd cmd[XRHANDS_MAX_CMDS];
+    const char *cmdFrom[XRHANDS_MAX_CMDS];  // the input that fired it ("pointer.micro.tap"), for the log
+    int cmdTap[XRHANDS_MAX_CMDS];   // 1: a tap input (microgesture or quick pinch): feedback sound in xr.c
     int menu;                       // system menu gesture (left palm facing the head + pinch): held
 } XrHandsOutput;
 

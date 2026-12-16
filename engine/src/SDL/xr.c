@@ -56,6 +56,8 @@ void rlGl4esSitesLog(double frames);
 
 #include "xrhand.h"     // after openxr.h: its OpenXR part
 #include "xrhands.h"
+#include "SoundEvent.h"
+#include "SoundEventDefs.h"
 
 #define TAG "HWXR"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -2545,15 +2547,43 @@ static void updateInput(XrTime time, XrDuration period)
         }
     }
     if (menuOpen)
-    {
+    {   // hand commands: Esc is the menu's B (back / close), the rest wait for the game
+        for (int c = 0; c < handsOut.cmdCount; c++)
+        {
+            if (handsOut.cmd[c] == XRCMD_ESC)
+            {
+                LOGI("hands: %s: esc -> XR menu back", handsOut.cmdFrom[c] ? handsOut.cmdFrom[c] : "?");
+                menuBack();
+                if (handsOut.cmdTap[c]) soundEvent(NULL, UI_Click);
+            }
+            else LOGI("hands: %s: %s ignored (XR menu open)", handsOut.cmdFrom[c] ? handsOut.cmdFrom[c] : "?",
+                      xrcmdName(handsOut.cmd[c]));
+        }
         updateMenuInput(&p);
         return;
     }
-    // Commands of hand bindings (cmd:), not while the XR menu has the input.
+    // Commands of hand bindings (cmd:), not while the XR menu has the input. Run like the
+    // controller's buttons: sent whatever xrcmdAvailable says (the game has the last word, e.g. the
+    // tutorial's allowed keys). A tap input (microgesture, quick pinch) gets a sound instead of a
+    // haptic pulse: UI_Click when the command can do something now, UI_ClickCancel when it can't
+    // (e.g. focus with nothing selected, move on a front-end screen). Esc while the radial menu is
+    // open is the menu's back (B), as with the controller.
+    int handBack = 0;
     for (int c = 0; c < handsOut.cmdCount; c++)
     {
-        LOGI("hands: command %s", xrcmdName(handsOut.cmd[c]));
-        xrcmdRun(handsOut.cmd[c], 0);
+        XrCmd cmd = handsOut.cmd[c];
+        const char *from = handsOut.cmdFrom[c] ? handsOut.cmdFrom[c] : "hold";
+        if (cmd == XRCMD_ESC && xrRadialIsOpen())
+        {
+            LOGI("hands: %s: esc -> radial menu back", from);
+            handBack = 1;
+            if (handsOut.cmdTap[c]) soundEvent(NULL, UI_Click);
+            continue;
+        }
+        int available = xrcmdAvailable(cmd, 0);
+        LOGI("hands: %s: command %s (%s)", from, xrcmdName(cmd), available ? "available" : "not available now");
+        xrcmdRun(cmd, 0);
+        if (handsOut.cmdTap[c]) soundEvent(NULL, available ? UI_Click : UI_ClickCancel);
     }
     // A trigger / B press that closed the menu stays out of the game until released.
     if (swallowTrigger)
@@ -2587,7 +2617,7 @@ static void updateInput(XrTime time, XrDuration period)
     ri.stickY = m.stick.y;
     ri.ctrl = modifierTrigger || handsOut.key[XRK_CTRL];
     ri.shift = modifierGrip || handsOut.key[XRK_SHIFT];
-    ri.back = p.secondary;
+    ri.back = p.secondary || handBack;     // (handBack: one frame, the menu takes the edge)
     ri.trigger = analogPressed(p.trigger, pointerTrigger);
     int radialTook = xrRadialUpdate(&ri);
     // the laser stops at the disc (render.c), which is composited over the 3D view (the menu may
