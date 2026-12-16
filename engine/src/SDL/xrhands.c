@@ -28,6 +28,8 @@
 
     Switches (Android system properties, re-read twice a second):
       debug.hw.handmicro "<hand> <name>"  inject a microgesture (pollDebugMicro)
+      debug.hw.fistlog 1     log the fist recognizer's curls and palm orientation: near
+                             misses, closes, opens (fistDiag; HW_FIST_LOG=1 on the Mac)
       debug.hw.handinput 0   bare hands never drive the game
                          1   automatic, from the profile (default)
                          2   both hands treated as bare whatever the profile
@@ -1055,6 +1057,7 @@ static unsigned debugMicro[2];      // debug.hw.handmicro: injected microgesture
 static HtFrame lastFrame;
 static int frameFresh;
 static int inputMode = 1;           // debug.hw.handinput
+static int fistLog;                 // debug.hw.fistlog (HW_FIST_LOG on the Mac): fistDiag lines
 
 const char *xrHandsDeviceName(int device)
 {
@@ -1285,6 +1288,10 @@ static void readSwitches(void)
     if (frames++ % 36 == 0)
     {
         char value[PROP_VALUE_MAX] = "";
+        int fl = __system_property_get("debug.hw.fistlog", value) > 0 ? atoi(value) != 0 : 0;
+        if (fl != fistLog) LOGI("hands: debug.hw.fistlog %d -> %d", fistLog, fl);
+        fistLog = fl;
+        value[0] = 0;
         int m = __system_property_get("debug.hw.handinput", value) > 0 ? atoi(value) : 1;
         if (m < 0 || m > 2) m = 1;
         if (m != inputMode)
@@ -1293,6 +1300,14 @@ static void readSwitches(void)
                  m == 0 ? "bare hands never drive the game" : m == 1 ? "automatic" : "both hands forced bare");
             inputMode = m;
         }
+    }
+#else
+    static int once;
+    if (!once)
+    {
+        const char *e = getenv("HW_FIST_LOG");
+        once = 1;
+        fistLog = e && atoi(e) != 0;
     }
 #endif
 }
@@ -1445,12 +1460,148 @@ static void pollDebugMicro(int pointerHand)
 #define DISC_FADE_IN_MS  150
 #define DISC_FADE_OUT_MS 250
 
-static void fistShape(HandState *h)
+/*
+    Diagnostics (debug.hw.fistlog 1, HW_FIST_LOG=1 on the Mac; logging only, the recognizer
+    above is unchanged). Per physical hand:
+      hands: <side> fist closed: curl i/m/r/l ..., palm <label> (up .. head .. thumb ..), ...
+      hands: <side> fist opened: ...
+      hands: <side> fist near miss: ..., <ms> ms near, short: <fingers below the on bars>
+    A near miss is an approach: frames not a fist with the middle curl > FIST_NEAR_MIDDLE and
+    the mean of index / ring / little > FIST_NEAR_OTHERS. One line when it ends (open, tracking
+    lost, or the fist closed after >= FIST_NEAR_MIN_MS), with its frame closest to the on bars;
+    at most one near-miss line per FIST_NEAR_GAP_MS per hand.
+*/
+#define FIST_NEAR_MIDDLE  0.70f
+#define FIST_NEAR_OTHERS  0.60f
+#define FIST_NEAR_GAP_MS  300
+#define FIST_NEAR_MIN_MS  300
+
+typedef struct
+{
+    int active;
+    unsigned start, lastLog;
+    float score;                    // min over the fingers of curl - its on bar (>= 0 = a fist)
+    char text[384];                 // the closest frame, formatted
+} FistNear;
+static FistNear fistNear[2];
+
+static HtVec3 qrot(HtQuat q, HtVec3 v)
+{   // v + 2w (u x v) + 2 u x (u x v)
+    float ux = q.x, uy = q.y, uz = q.z;
+    float tx = 2.0f * (uy * v.z - uz * v.y), ty = 2.0f * (uz * v.x - ux * v.z), tz = 2.0f * (ux * v.y - uy * v.x);
+    HtVec3 r = {v.x + q.w * tx + (uy * tz - uz * ty), v.y + q.w * ty + (uz * tx - ux * tz), v.z + q.w * tz + (ux * ty - uy * tx)};
+    return r;
+}
+
+// One frame's curls, palm orientation and tracking flags, for the fist lines.
+static void fistDiagText(const HandState *h, int phys, const HtFrame *fr, const float c[4], char *buf, size_t size)
+{
+    HtQuat q = h->src.joint[HT_J_PALM].q;
+    HtVec3 palm = h->src.joint[HT_J_PALM].p;
+    HtVec3 n = qrot(q, (HtVec3){0.0f, -1.0f, 0.0f});                        // palm normal (out of the palm)
+    HtVec3 th = qrot(q, (HtVec3){phys ? -1.0f : 1.0f, 0.0f, 0.0f});         // toward the thumb side
+    HtVec3 fw = qrot(q, (HtVec3){0.0f, 0.0f, -1.0f});                       // wrist to knuckles
+    float up = n.y, head = 0.0f, thumb = th.y, knuck = fw.y;
+    const char *label, *facing = "";
+    unsigned tr = h->src.jointTracked, all = 0;
+    HtVec3 tt = h->src.joint[HT_J_THUMB_TIP].p, ip = h->src.joint[HT_J_INDEX_INTERMEDIATE].p;
+    float tdx = tt.x - ip.x, tdy = tt.y - ip.y, tdz = tt.z - ip.z;
+    if (fr->headValid)
+    {
+        float dx = fr->head.p.x - palm.x, dy = fr->head.p.y - palm.y, dz = fr->head.p.z - palm.z;
+        float l = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (l > 1e-4f) head = (n.x * dx + n.y * dy + n.z * dz) / l;
+    }
+    if (up < -0.6f) label = "back up";
+    else if (up > 0.6f) label = "palm up";
+    else if (thumb > 0.6f) label = "thumb up/vertical";
+    else if (thumb < -0.6f) label = "thumb down";
+    else if (knuck > 0.6f) label = "knuckles up";
+    else if (knuck < -0.6f) label = "knuckles down";
+    else label = "tilted";
+    if (head > 0.6f) facing = ", palm to head";
+    else if (head < -0.6f) facing = ", palm away from head";
+    for (int j = 0; j < HT_JOINT_COUNT; j++) all += (tr >> j) & 1u;
+    snprintf(buf, size, "curl i/m/r/l = %.2f %.2f %.2f %.2f, palm %s%s (up %+.2f head %+.2f thumb %+.2f knuckles %+.2f), "
+             "tips tracked i/m/r/l %u%u%u%u, joints tracked %u/%d, thumb tip-index %.1f cm%s%s",
+             c[0], c[1], c[2], c[3], label, facing, up, head, thumb, knuck,
+             (tr >> HT_J_INDEX_TIP) & 1u, (tr >> HT_J_MIDDLE_TIP) & 1u, (tr >> HT_J_RING_TIP) & 1u, (tr >> HT_J_LITTLE_TIP) & 1u,
+             all, HT_JOINT_COUNT, 100.0f * sqrtf(tdx * tdx + tdy * tdy + tdz * tdz),
+             h->raw[RAW_INDEX] ? ", index pinch" : "", h->raw[RAW_MIDDLE] ? ", middle pinch" : "");
+}
+
+static void fistNearEnd(int phys, unsigned now, const char *why)
+{
+    FistNear *f = &fistNear[phys];
+    if (!f->active) return;
+    f->active = 0;
+    if (now - f->lastLog < FIST_NEAR_GAP_MS) return;
+    f->lastLog = now;
+    LOGI("hands: %s fist near miss: %s; %u ms near, ended by %s", phys ? "right" : "left", f->text, now - f->start, why);
+}
+
+// Debug: called when a tracked hand's frame lost tracking (ends an approach).
+static void fistDiagLost(int phys, unsigned now)
+{
+    if (fistLog) fistNearEnd(phys, now, "tracking lost");
+    else fistNear[phys].active = 0;
+}
+
+static void fistDiag(const HandState *h, int phys, const HtFrame *fr, int was, const float c[4], unsigned now)
+{
+    FistNear *f = &fistNear[phys];
+    const char *side = phys ? "right" : "left";
+    char buf[384];
+    if (!fistLog) { f->active = 0; return; }
+    if (!was && h->fist)
+    {
+        unsigned nearMs = f->active ? now - f->start : 0;
+        if (f->active && nearMs >= FIST_NEAR_MIN_MS) fistNearEnd(phys, now, "the fist closing");
+        f->active = 0;
+        fistDiagText(h, phys, fr, c, buf, sizeof(buf));
+        LOGI("hands: %s fist closed: %s; %u ms near before", side, buf, nearMs);
+        return;
+    }
+    if (was && !h->fist)
+    {
+        fistDiagText(h, phys, fr, c, buf, sizeof(buf));
+        LOGI("hands: %s fist opened: %s", side, buf);
+    }
+    if (h->fist) return;
+    if (c[1] > FIST_NEAR_MIDDLE && (c[0] + c[2] + c[3]) / 3.0f > FIST_NEAR_OTHERS)
+    {
+        float score = c[1] - FIST_ON_MIDDLE;
+        if (c[0] - FIST_ON_OTHERS < score) score = c[0] - FIST_ON_OTHERS;
+        if (c[2] - FIST_ON_OTHERS < score) score = c[2] - FIST_ON_OTHERS;
+        if (c[3] - FIST_ON_OTHERS < score) score = c[3] - FIST_ON_OTHERS;
+        if (!f->active || score > f->score)
+        {
+            size_t n;
+            if (!f->active) f->start = now;
+            f->active = 1;
+            f->score = score;
+            fistDiagText(h, phys, fr, c, f->text, sizeof(f->text));
+            n = strlen(f->text);
+            snprintf(f->text + n, sizeof(f->text) - n, ", short:%s%s%s%s",
+                     c[0] > FIST_ON_OTHERS ? "" : " i", c[1] > FIST_ON_MIDDLE ? "" : " m",
+                     c[2] > FIST_ON_OTHERS ? "" : " r", c[3] > FIST_ON_OTHERS ? "" : " l");
+        }
+    }
+    else fistNearEnd(phys, now, "opening");
+}
+
+static void fistShape(HandState *h, int phys, const HtFrame *fr, unsigned now)
 {
     float ci = fingerCurl(&h->src, HT_J_INDEX_METACARPAL), cm = fingerCurl(&h->src, HT_J_MIDDLE_METACARPAL);
     float cr = fingerCurl(&h->src, HT_J_RING_METACARPAL), cl = fingerCurl(&h->src, HT_J_LITTLE_METACARPAL);
+    int was = h->fist;
     if (!h->fist) h->fist = cm > FIST_ON_MIDDLE && ci > FIST_ON_OTHERS && cr > FIST_ON_OTHERS && cl > FIST_ON_OTHERS;
     else h->fist = !(cm < FIST_OFF_MIDDLE || (ci + cr + cl) / 3.0f < FIST_OFF_OTHERS);
+    if (fistLog || fistNear[phys].active)
+    {
+        float c[4] = {ci, cm, cr, cl};
+        fistDiag(h, phys, fr, was, c, now);
+    }
 }
 
 static HtVec3 hv(float x, float y, float z) { HtVec3 v = {x, y, z}; return v; }
@@ -2018,6 +2169,7 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
         if (!h->tracked)
         {
             if (h->wasTracked) LOGI("hands: %s hand lost by tracking: everything it held is released", i ? "right" : "left");
+            fistDiagLost(i, now);
             h->wasTracked = 0;
             memset(h->raw, 0, sizeof(h->raw));
             memset(h->prevHold, 0, sizeof(h->prevHold));
@@ -2034,7 +2186,7 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out)
         pinch(h, RAW_INDEX, 0, P_INDEX_ON, P_INDEX_OFF, P_INDEX_OFF_DRAG, P_INDEX_ON_CM, P_INDEX_OFF_CM);
         pinch(h, RAW_MIDDLE, 1, P_MIDDLE_ON, P_MIDDLE_OFF, P_MIDDLE_OFF_DRAG, P_MIDDLE_ON_CM, P_MIDDLE_OFF_CM);
         pinchExclusive(h, i);
-        fistShape(h);
+        fistShape(h, i, &lastFrame, now);
         if (h->fist)
         {   // fist and pinch never both act: a pinch held as the fist closes, or seen while it is
             // closed (the thumb resting on the curled index), counts only after it was released

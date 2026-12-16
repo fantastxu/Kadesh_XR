@@ -452,6 +452,7 @@ static void readHand(int i, XrTime time, HtHand *h)
             {
                 h->joint[j] = pose(joints[j].pose);
                 h->radius[j] = joints[j].radius;
+                if (j < 32 && (joints[j].locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT)) h->jointTracked |= 1u << j;
             }
         }
         if (haveAim)

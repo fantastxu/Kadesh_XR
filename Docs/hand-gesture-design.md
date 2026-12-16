@@ -346,6 +346,8 @@ Why "open" and not "fist" (decided from the H0 runs, `scripts/handtest` data): t
 
 **Fist recognizer** (per physical hand, curls as in H0): on when the middle finger's curl > 0.92 and index, ring and little each > 0.85 (H0: fist frames' p10 0.952 middle, 0.919 index, 0.926 ring, 0.918 little; pointing and the three-finger curl, index straight, are not fists); off when the middle drops below 0.80 or the mean of the other three below 0.70. **Fist and pinch never both act**: while a fist is on, every pinch of that hand is masked until released (a Shift pinch held into a fist goes up; the synthetic fist passes through a pinch and produced no click). A fist already closed when tracking starts or within `track_settle_ms` is ignored until it opens, as a pinch.
 
+**Diagnostics** (logging only, added 2026-12-15): `debug.hw.fistlog 1` (`HW_FIST_LOG=1` on the Mac, default off) logs `hands: <left|right> fist closed|opened|near miss: curl i/m/r/l = ..., palm <back up|palm up|thumb up/vertical|thumb down|knuckles up|knuckles down|tilted>[, palm to head|, palm away from head] (up/head/thumb/knuckles dots), tips tracked i/m/r/l, joints tracked N/26, thumb tip-index cm, short: <fingers below the on bars>`; a near miss is an approach with middle > 0.70 and mean index/ring/little > 0.60 that never closed (closest frame, one line at its end, at most one per 300 ms per hand), to check whether back-up fists miss the bars.
+
 **Nothing happens on a fist alone** (H0: idle hands read as a fist). What a fist does is decided by its movement and then locked until it opens:
 
 | Hand (binding) | Rule | Then |

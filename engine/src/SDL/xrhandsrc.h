@@ -49,6 +49,7 @@ typedef struct
     int tracked;                // joints usable this frame (palm position and orientation valid)
     unsigned nativeJointFlags;  // diagnostic: the source's own palm joint flags
     unsigned nativeStatus;      // diagnostic: the source's own status bits (Meta: aim status)
+    unsigned jointTracked;      // diagnostic: bit per HT_J_*, position tracked (not only valid/inferred)
     HtPose joint[HT_JOINT_COUNT];
     float radius[HT_JOINT_COUNT];
     unsigned sys;               // HT_SYS_*
