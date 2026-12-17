@@ -2,6 +2,8 @@
 # Copy the hand recognition test's step list, cards and voice lines (scripts/handtest/out/, made by
 # gen-assets.py) to the headset: /sdcard/Android/data/<APP_ID>/files/handtest/.
 # Run results (handtest/runs/) are left alone. Usage: scripts/handtest/push-assets.sh
+# Bash (on Windows use Git Bash). Without it: adb push steps.txt, cards/ and audio/ into that folder,
+# or push nothing and the game shows its built-in English prompts as text on the HUD.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/../env.sh"

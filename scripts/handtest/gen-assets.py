@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Generate the prompt cards and voice lines of the hand recognition test (H0).
 
+Developer tool (debug.hw.handtest). Supported on macOS only for now: it uses the system fonts
+and the `say`/`afconvert` voices. The output is not in the repo, so on other platforms generate
+it yourself: Windows/Linux fall back to Arial/Segoe UI/DejaVu Sans (or pass --font) and skip the
+voice lines (the game runs without them; it logs "voice ...: no file").
+
 Reads scripts/handtest/steps.txt and writes, into scripts/handtest/out/ (gitignored: the
-output uses macOS system fonts and voices, never commit it):
+output uses system fonts and voices, never commit it):
 
   cards/<id>.png    1024x512 card per step: a schematic hand drawing (original, drawn here
                     from simple shapes), a coloured hand tag (from the step's hand field) and
@@ -13,12 +18,17 @@ output uses macOS system fonts and voices, never commit it):
   steps.txt         a copy of the step list
   preview.png       all cards on one contact sheet (to check them on the Mac)
 
-Usage (macOS; needs Pillow):
+Usage (needs Pillow):
   python3 -I scripts/handtest/gen-assets.py                 # everything
   python3 -I scripts/handtest/gen-assets.py --no-audio      # cards only
   python3 -I scripts/handtest/gen-assets.py --only fist_L   # one step
   python3 -I scripts/handtest/gen-assets.py --push          # then scripts/handtest/push-assets.sh
-Options: --voice NAME (default Samantha), --font PATH (a .ttc: index 0 regular, 1 bold).
+Options: --voice NAME (default Samantha), --font PATH (a .ttc: index 0 regular, 1 bold; other
+files are used for both faces). Without `say` or `afconvert` on PATH the voice lines are skipped.
+
+push-assets.sh is bash (on Windows use Git Bash). Without it, `adb push` steps.txt, cards/ and audio/
+to /sdcard/Android/data/me.bowie.kadeshxr/files/handtest/, or push nothing: the game then shows its
+built-in English prompts as text on the HUD.
 """
 import argparse
 import math
@@ -35,9 +45,13 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")
-FONT_CANDIDATES = [
-    "/System/Library/Fonts/Helvetica.ttc",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
+FONT_CANDIDATES = [  # (regular, bold); a .ttc has both faces (index 0 regular, 1 bold)
+    ("/System/Library/Fonts/Helvetica.ttc", None),
+    ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+    (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\arialbd.ttf"),
+    (r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\segoeuib.ttf"),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ("/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
 ]
 CARD_W, CARD_H = 1024, 512
 SS = 2                                   # supersampling of the hand drawing
@@ -420,6 +434,29 @@ def card(step, index, count, fonts):
     return img
 
 
+def pick_fonts(candidates, given=None):
+    """Returns ((regular path, index), (bold path, index)) or None. A .ttc gives both faces by
+    index; a .ttf uses its bold partner if that exists, else itself."""
+    if given:
+        if given.lower().endswith(".ttc"):
+            return (given, 0), (given, 1)
+        return (given, 0), (given, 0)
+    for regular, bold in candidates:
+        if not os.path.exists(regular):
+            continue
+        if regular.lower().endswith(".ttc"):
+            return (regular, 0), (regular, 1)
+        return (regular, 0), ((bold, 0) if bold and os.path.exists(bold) else (regular, 0))
+    return None
+
+
+def load_font(face, size):
+    path, index = face
+    if path.lower().endswith(".ttc"):
+        return ImageFont.truetype(path, size, index=index)
+    return ImageFont.truetype(path, size)
+
+
 def say(text, voice, path):
     aiff = path[:-4] + ".aiff"
     subprocess.run(["say", "-v", voice, "-o", aiff, text], check=True)
@@ -439,13 +476,17 @@ def main():
     ap.add_argument("--push", action="store_true", help="run push-assets.sh afterwards")
     a = ap.parse_args()
 
-    font = a.font or next((f for f in FONT_CANDIDATES if os.path.exists(f)), None)
-    if not font:
-        sys.exit("no system font found; pass --font")
-    bold = 1 if font.endswith(".ttc") else 0
-    fonts = dict(text=ImageFont.truetype(font, 40), tag=ImageFont.truetype(font, 52, index=bold),
-                 small=ImageFont.truetype(font, 22),
-                 diag=ImageFont.truetype(font, 34 * SS, index=bold), diag_small=ImageFont.truetype(font, 26 * SS))
+    faces = pick_fonts(FONT_CANDIDATES, a.font)
+    if not faces:
+        sys.exit("no known system font found (macOS Helvetica/Arial, Windows Arial/Segoe UI, DejaVu Sans); "
+                 "pass --font PATH to a .ttf/.ttc")
+    regular, bold = faces
+    font = regular[0]
+    fonts = dict(text=load_font(regular, 40), tag=load_font(bold, 52), small=load_font(regular, 22),
+                 diag=load_font(bold, 34 * SS), diag_small=load_font(regular, 26 * SS))
+    if not a.no_audio and not (shutil.which("say") and shutil.which("afconvert")):
+        print("no say/afconvert (macOS only): voice lines skipped, the game runs without them")
+        a.no_audio = True
     steps = read_steps(a.steps)
     only = set(a.only.split(",")) if a.only else None
     os.makedirs(os.path.join(a.out, "cards"), exist_ok=True)
