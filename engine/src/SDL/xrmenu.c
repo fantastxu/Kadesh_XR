@@ -216,8 +216,8 @@ void xrMenuDraw(void)
 
 /*-----------------------------------------------------------------------------
     Hand tracking test (debug.hw.handtest, xrhand.c): in a guided round the
-    step's prompt card (a PNG made by scripts/handtest/gen-assets.py: Chinese
-    text and a hand diagram, which the game font couldn't draw) with the status
+    step's prompt card (a PNG made by scripts/handtest/gen-assets.py: a hand
+    diagram and the prompt in large type) with the status
     and live lines under it; in mode 1 the text readout alone. Centred in the
     window (on the HUD in stereo, like the FPS counter), on a dark box.
 -----------------------------------------------------------------------------*/

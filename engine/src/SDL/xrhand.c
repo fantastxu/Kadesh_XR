@@ -13,7 +13,7 @@
                             (every setprop counts, even with the same value: the
                             property's serial is watched)
 
-    Guided step: the prompt card (image + Chinese voice line, from
+    Guided step: the prompt card (image + voice line, from
     <data>/handtest/, made by scripts/handtest/gen-assets.py) waits until the
     maintainer presses the trigger (or A/X) of either controller, then 10 s to
     put the controller down and form the gesture, then 10 s recording, then the
@@ -22,7 +22,7 @@
     While a guided round runs, the controllers steer only the test (xr.c).
 
     The step list is data: <data>/handtest/steps.txt (scripts/handtest/steps.txt),
-    with a built-in copy (English only) as fallback.
+    with a built-in copy as fallback.
 =============================================================================*/
 
 #ifdef HW_ENABLE_XR
@@ -281,7 +281,7 @@ typedef struct
     int kind;               // K_*
     int arg;                // K_COUNT: EV_*; K_DRAG: DRAG_*; K_MICRO: HT_MICRO_*
     int expect;             // SH_* the step should show, -1 none
-    char prompt[200];       // English
+    char prompt[200];       // card text / voice line
 } Step;
 
 #define MAX_STEPS 96
@@ -289,55 +289,55 @@ static Step allSteps[MAX_STEPS];
 static int allStepCount;
 static char stepsSource[64] = "built-in";
 
-// The built-in copy: scripts/handtest/steps.txt without the Chinese column. Same format.
+// The built-in copy of scripts/handtest/steps.txt (keep the two in step). Same format.
 static const char *builtinSteps[] = {
-    "relaxed|1|B|hold|-|relaxed|BOTH hands relaxed and loose in front of you, no gesture|",
-    "index_pinch_L|1|L|hold|pinch_index|index_pinch|LEFT hand: INDEX PINCH, thumb on the index tip, hold it|",
-    "index_pinch_R|1|R|hold|pinch_index|index_pinch|RIGHT hand: INDEX PINCH, thumb on the index tip, hold it|",
-    "middle_pinch_L|1|L|hold|pinch_middle|middle_pinch|LEFT hand: MIDDLE PINCH, thumb on the middle fingertip, hold it|",
-    "middle_pinch_R|1|R|hold|pinch_middle|middle_pinch|RIGHT hand: MIDDLE PINCH, thumb on the middle fingertip, hold it|",
-    "fist_L|1|L|hold|fist|fist|LEFT hand: FIST, hold it|",
-    "fist_R|1|R|hold|fist|fist|RIGHT hand: FIST, hold it|",
-    "fist_forward_L|1|L|hold|fist|fist_forward|LEFT hand: FIST with the wrist forward, hand away from the body|",
-    "fist_forward_R|1|R|hold|fist|fist_forward|RIGHT hand: FIST with the wrist forward, hand away from the body|",
-    "palm_up_L|1|L|hold|palm_up|palm_up|LEFT hand: open hand, PALM UP|",
-    "palm_up_R|1|R|hold|palm_up|palm_up|RIGHT hand: open hand, PALM UP|",
-    "palm_down_L|1|L|hold|palm_down|palm_down|LEFT hand: open hand, PALM DOWN|",
-    "palm_down_R|1|R|hold|palm_down|palm_down|RIGHT hand: open hand, PALM DOWN|",
-    "palm_head_L|1|L|hold|palm_head|palm_head|LEFT hand: open hand, PALM FACING YOUR FACE, do not pinch|",
-    "palm_head_R|1|R|hold|palm_head|palm_head|RIGHT hand: open hand, PALM FACING YOUR FACE, do not pinch|",
-    "three_curl_L|1|L|hold|three_curl|three_curl|LEFT hand: curl MIDDLE, RING, LITTLE fingers, index straight|",
-    "three_curl_R|1|R|hold|three_curl|three_curl|RIGHT hand: curl MIDDLE, RING, LITTLE fingers, index straight|",
-    "index_curl_L|1|L|hold|index_curl|index_curl|LEFT hand: curl only the INDEX finger, others straight|",
-    "index_curl_R|1|R|hold|index_curl|index_curl|RIGHT hand: curl only the INDEX finger, others straight|",
-    "pointing_L|1|L|hold|pointing|pointing|LEFT hand: POINTING with the index finger, thumb tucked|",
-    "pointing_R|1|R|hold|pointing|pointing|RIGHT hand: POINTING with the index finger, thumb tucked|",
-    "thumbs_up_L|1|L|hold|thumbs_up|thumbs_up|LEFT hand: THUMBS UP|",
-    "thumbs_up_R|1|R|hold|thumbs_up|thumbs_up|RIGHT hand: THUMBS UP|",
-    "thumb_side_L|1|L|hold|thumb_side|thumb_side|LEFT hand: THUMB pressed on the SIDE of the index finger|",
-    "thumb_side_R|1|R|hold|thumb_side|thumb_side|RIGHT hand: THUMB pressed on the SIDE of the index finger|",
-    "quick_index_L|2|L|count:pinch_i_flag|-|quick_index|LEFT hand: 10 QUICK INDEX PINCHES|",
-    "quick_index_R|2|R|count:pinch_i_flag|-|quick_index|RIGHT hand: 10 QUICK INDEX PINCHES|",
-    "quick_middle_L|2|L|count:pinch_m_flag|-|quick_middle|LEFT hand: 10 QUICK MIDDLE PINCHES|",
-    "quick_middle_R|2|R|count:pinch_m_flag|-|quick_middle|RIGHT hand: 10 QUICK MIDDLE PINCHES|",
-    "fist_open_L|2|L|count:fist|-|fist_open|LEFT hand: make a FIST and OPEN it, 10 times|",
-    "fist_open_R|2|R|count:fist|-|fist_open|RIGHT hand: make a FIST and OPEN it, 10 times|",
-    "drag_up|2|L|drag:up|fist|drag_up|LEFT hand: FIST; when recording starts drag it 5 cm UP and keep it there|",
-    "drag_down|2|L|drag:down|fist|drag_down|LEFT hand: FIST; when recording starts drag it 5 cm DOWN and keep it there|",
-    "drag_left|2|L|drag:left|fist|drag_left|LEFT hand: FIST; when recording starts drag it 5 cm LEFT and keep it there|",
-    "drag_right|2|L|drag:right|fist|drag_right|LEFT hand: FIST; when recording starts drag it 5 cm RIGHT and keep it there|",
-    "drag_forward|2|L|drag:forward|fist|drag_forward|LEFT hand: FIST; when recording starts drag it 5 cm FORWARD and keep it there|",
-    "drag_back|2|L|drag:back|fist|drag_back|LEFT hand: FIST; when recording starts drag it 5 cm BACK toward you and keep it there|",
-    "micro_tap_L|2|L|micro:tap|-|micro_tap|LEFT hand microgesture: thumb TAP on the middle segment of the index finger, 5 times|",
-    "micro_tap_R|2|R|micro:tap|-|micro_tap|RIGHT hand microgesture: thumb TAP on the middle segment of the index finger, 5 times|",
-    "micro_swipe_left_L|2|L|micro:swipe_left|-|micro_swipe_left|LEFT hand microgesture: thumb slides LEFT along the index finger, 5 times|",
-    "micro_swipe_left_R|2|R|micro:swipe_left|-|micro_swipe_left|RIGHT hand microgesture: thumb slides LEFT along the index finger, 5 times|",
-    "micro_swipe_right_L|2|L|micro:swipe_right|-|micro_swipe_right|LEFT hand microgesture: thumb slides RIGHT along the index finger, 5 times|",
-    "micro_swipe_right_R|2|R|micro:swipe_right|-|micro_swipe_right|RIGHT hand microgesture: thumb slides RIGHT along the index finger, 5 times|",
-    "micro_swipe_forward_L|2|L|micro:swipe_forward|-|micro_swipe_forward|LEFT hand microgesture: thumb slides FORWARD over the index finger, away from you, 5 times|",
-    "micro_swipe_forward_R|2|R|micro:swipe_forward|-|micro_swipe_forward|RIGHT hand microgesture: thumb slides FORWARD over the index finger, away from you, 5 times|",
-    "micro_swipe_back_L|2|L|micro:swipe_back|-|micro_swipe_back|LEFT hand microgesture: thumb slides BACK over the index finger, toward you, 5 times|",
-    "micro_swipe_back_R|2|R|micro:swipe_back|-|micro_swipe_back|RIGHT hand microgesture: thumb slides BACK over the index finger, toward you, 5 times|",
+    "relaxed|1|B|hold|-|relaxed|Both hands: relax them in front of you, no gesture.",
+    "index_pinch_L|1|L|hold|pinch_index|index_pinch|Left hand: index pinch. Thumb tip on the index fingertip, hold it.",
+    "index_pinch_R|1|R|hold|pinch_index|index_pinch|Right hand: index pinch. Thumb tip on the index fingertip, hold it.",
+    "middle_pinch_L|1|L|hold|pinch_middle|middle_pinch|Left hand: middle pinch. Thumb tip on the middle fingertip, hold it.",
+    "middle_pinch_R|1|R|hold|pinch_middle|middle_pinch|Right hand: middle pinch. Thumb tip on the middle fingertip, hold it.",
+    "fist_L|1|L|hold|fist|fist|Left hand: make a fist and hold it.",
+    "fist_R|1|R|hold|fist|fist|Right hand: make a fist and hold it.",
+    "fist_forward_L|1|L|hold|fist|fist_forward|Left hand: make a fist and reach forward, away from your body.",
+    "fist_forward_R|1|R|hold|fist|fist_forward|Right hand: make a fist and reach forward, away from your body.",
+    "palm_up_L|1|L|hold|palm_up|palm_up|Left hand: open hand, palm up.",
+    "palm_up_R|1|R|hold|palm_up|palm_up|Right hand: open hand, palm up.",
+    "palm_down_L|1|L|hold|palm_down|palm_down|Left hand: open hand, palm down.",
+    "palm_down_R|1|R|hold|palm_down|palm_down|Right hand: open hand, palm down.",
+    "palm_head_L|1|L|hold|palm_head|palm_head|Left hand: open hand, palm facing your face. Don't pinch.",
+    "palm_head_R|1|R|hold|palm_head|palm_head|Right hand: open hand, palm facing your face. Don't pinch.",
+    "three_curl_L|1|L|hold|three_curl|three_curl|Left hand: curl the middle, ring and little fingers, keep the index straight.",
+    "three_curl_R|1|R|hold|three_curl|three_curl|Right hand: curl the middle, ring and little fingers, keep the index straight.",
+    "index_curl_L|1|L|hold|index_curl|index_curl|Left hand: curl only the index finger, keep the others straight.",
+    "index_curl_R|1|R|hold|index_curl|index_curl|Right hand: curl only the index finger, keep the others straight.",
+    "pointing_L|1|L|hold|pointing|pointing|Left hand: point forward with the index finger, other fingers curled, thumb on the middle finger.",
+    "pointing_R|1|R|hold|pointing|pointing|Right hand: point forward with the index finger, other fingers curled, thumb on the middle finger.",
+    "thumbs_up_L|1|L|hold|thumbs_up|thumbs_up|Left hand: make a fist with the thumb up.",
+    "thumbs_up_R|1|R|hold|thumbs_up|thumbs_up|Right hand: make a fist with the thumb up.",
+    "thumb_side_L|1|L|hold|thumb_side|thumb_side|Left hand: fingers slightly bent, thumb pressed on the side of the index finger.",
+    "thumb_side_R|1|R|hold|thumb_side|thumb_side|Right hand: fingers slightly bent, thumb pressed on the side of the index finger.",
+    "quick_index_L|2|L|count:pinch_i_flag|-|quick_index|Left hand: quick index pinch and release, 10 times.",
+    "quick_index_R|2|R|count:pinch_i_flag|-|quick_index|Right hand: quick index pinch and release, 10 times.",
+    "quick_middle_L|2|L|count:pinch_m_flag|-|quick_middle|Left hand: quick middle pinch and release, 10 times.",
+    "quick_middle_R|2|R|count:pinch_m_flag|-|quick_middle|Right hand: quick middle pinch and release, 10 times.",
+    "fist_open_L|2|L|count:fist|-|fist_open|Left hand: make a fist and open it, 10 times.",
+    "fist_open_R|2|R|count:fist|-|fist_open|Right hand: make a fist and open it, 10 times.",
+    "drag_up|2|L|drag:up|fist|drag_up|Left hand: make a fist. When recording starts, move it 5 cm up and stop.",
+    "drag_down|2|L|drag:down|fist|drag_down|Left hand: make a fist. When recording starts, move it 5 cm down and stop.",
+    "drag_left|2|L|drag:left|fist|drag_left|Left hand: make a fist. When recording starts, move it 5 cm left and stop.",
+    "drag_right|2|L|drag:right|fist|drag_right|Left hand: make a fist. When recording starts, move it 5 cm right and stop.",
+    "drag_forward|2|L|drag:forward|fist|drag_forward|Left hand: make a fist. When recording starts, push it 5 cm forward and stop.",
+    "drag_back|2|L|drag:back|fist|drag_back|Left hand: make a fist. When recording starts, pull it 5 cm back toward you and stop.",
+    "micro_tap_L|2|L|micro:tap|-|micro_tap|Left hand microgesture: fingers slightly bent, lift the thumb and tap the middle of the index finger, 5 times.",
+    "micro_tap_R|2|R|micro:tap|-|micro_tap|Right hand microgesture: fingers slightly bent, lift the thumb and tap the middle of the index finger, 5 times.",
+    "micro_swipe_left_L|2|L|micro:swipe_left|-|micro_swipe_left|Left hand microgesture: slide the thumb left along the index finger, toward its base, 5 times.",
+    "micro_swipe_left_R|2|R|micro:swipe_left|-|micro_swipe_left|Right hand microgesture: slide the thumb left along the index finger, toward its tip, 5 times.",
+    "micro_swipe_right_L|2|L|micro:swipe_right|-|micro_swipe_right|Left hand microgesture: slide the thumb right along the index finger, toward its tip, 5 times.",
+    "micro_swipe_right_R|2|R|micro:swipe_right|-|micro_swipe_right|Right hand microgesture: slide the thumb right along the index finger, toward its base, 5 times.",
+    "micro_swipe_forward_L|2|L|micro:swipe_forward|-|micro_swipe_forward|Left hand microgesture: push the thumb forward over the index finger, away from you, 5 times.",
+    "micro_swipe_forward_R|2|R|micro:swipe_forward|-|micro_swipe_forward|Right hand microgesture: push the thumb forward over the index finger, away from you, 5 times.",
+    "micro_swipe_back_L|2|L|micro:swipe_back|-|micro_swipe_back|Left hand microgesture: pull the thumb back over the index finger, toward you, 5 times.",
+    "micro_swipe_back_R|2|R|micro:swipe_back|-|micro_swipe_back|Right hand microgesture: pull the thumb back over the index finger, toward you, 5 times.",
 };
 
 static int nameIndex(const char *name, const char *const *names, int n)
@@ -359,7 +359,7 @@ static char *trim(char *s)
     return s;
 }
 
-// One line: id | round | hand (L/R/B) | kind | expect | diagram | English | Chinese.
+// One line: id | round | hand (L/R/B) | kind | expect | diagram | prompt (extra fields are ignored).
 // kind: hold, count:<event>, drag:<direction>, micro:<microgesture>. Returns 1 if valid.
 static int parseStep(const char *text, Step *st, int lineNo)
 {
