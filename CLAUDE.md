@@ -6,7 +6,7 @@ Feasibility research: port Homeworld 1 (1999 RTS, Relic source release) to XR. T
 
 Dev machine: MacBook Pro M3. Quest Link is Windows-only, so every on-device test means rebuilding the APK and sideloading with adb.
 
-Repo: github.com/fantastxu/Kadesh_XR (private until the maintainer says otherwise; renamed from Homeworld_XR; history cleaned up before going public; draft release 0.1.0, unpublished), branch `main`. Commits in this repo use the project email `kadeshxr.project@gmail.com` (repo-local `user.email`).
+Repo: github.com/fantastxu/Kadesh_XR (public since 2026-12-17; renamed from Homeworld_XR; history cleaned up before going public; release v0.1.0 published 2026-12-17 with `kadesh-xr-0.1.0.apk`), branch `main`. Since it is public, rewriting pushed history is no longer an option. Commits in this repo use the project email `kadeshxr.project@gmail.com` (repo-local `user.email`).
 
 ## Language (required)
 
