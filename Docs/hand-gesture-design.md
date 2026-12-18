@@ -187,6 +187,8 @@ Whether hands and controllers may be mixed is not in this file: it is the XR set
 
 Option for later: give the controllers the same input/action table, so controller buttons become rebindable through the same menu. Not planned now; the action vocabulary is shared from the start so this stays possible.
 
+**Update 2026-12-17**: the binding menu (H7) and controller remapping are now designed together in `Docs/controller-remap-design.md`: the controllers get the same kind of table (`<data>/xr-controllers.cfg`), and one page, XR settings menu > CONTROLS > EDIT BINDINGS, edits both (tabs CONTROLLERS / HANDS / MODIFIER DISC). That design also proposes that menus read the raw pointer index pinch instead of its binding, so a rebinding can't lock a player out of the menu.
+
 ## 9. Microgestures (used, decided 2026-12-15 after H0)
 
 Meta's `XR_META_hand_tracking_microgestures` (Quest 2/Pro/3, runtime v74+) adds five boolean paths per hand to the `XR_EXT_hand_interaction` profile: thumb tap on the middle segment of the index finger, and thumb swipes left / right / forward / backward along it. They fire once at the end of the motion, like a D-pad. The hand pose they need (thumb raised above the index finger, other fingers slightly curled, not a fist) is close to the loose fist, so they may conflict with the fist detection of sections 3 and 4.
@@ -264,7 +266,7 @@ Observations:
 | H4 | Pointer fist: orbit | Camera lessons with hands. **Implemented 2026-12-15** (section 15); tutorial lesson 1's rotation steps passed with injected fist sweeps |
 | H5 | Command disc on the palm, feedback sounds and labels, left-handed mode | Whole tutorial without controllers. **Implemented 2026-12-15** (section 16); every lesson's actions have a hand path, lessons 1, 6 and 12 driven with injected hands; feel, the real menu gesture and the middle pinch need real hands |
 | H6 | (merged into H2: microgestures are part of the per-hand mapping) | — |
-| H7 | HANDS binding page in the XR settings menu (section 8) (the help pages already read the table since H5) | Rebinding a gesture in the headset works without a rebuild |
+| H7 | HANDS binding page in the XR settings menu (section 8) (the help pages already read the table since H5). **Since 2026-12-17 designed together with controller remapping** in `Docs/controller-remap-design.md`: one EDIT BINDINGS page for controllers and hands (its step K3), shared action vocabulary | Rebinding a gesture in the headset works without a rebuild |
 
 ## 12. Open questions
 

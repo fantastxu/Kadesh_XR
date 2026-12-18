@@ -6,6 +6,8 @@ Basis: `Docs/input-controls.md` (every mouse/keyboard action in the game, and th
 - `engine/src/SDL/xrradial.c` (radial menu: state machine, `rings[]` menu contents, drawing)
 - `engine/src/SDL/xrcmd.c` (command layer: which key each command sends, when it is available)
 
+Remapping (planned, not implemented): `Docs/controller-remap-design.md` designs a binding table for the controllers (`<data>/xr-controllers.cfg`, defaults = this document) and one in-game binding editor shared with the hands (H7).
+
 Status: R-0..R-5 implemented and verified in the headset; **the maintainer has tried the feel (2026-12-11), parameters unchanged** (R-7).
 
 Premise: immersive OpenXR app, stereo 3D main view + HUD layer (full-screen screens without 3D fall back to the 2.2 m big screen). The Meta button on the right controller belongs to the system; only the left controller has the menu button ☰.
