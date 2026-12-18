@@ -78,29 +78,29 @@ static const char xrgF2[] =
     "ffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M34,40 C34,25 47,15 6"
     "4,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\""
     " stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d8"
-    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12."
-    "1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1"
-    ".1\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#B55800\" stroke-opacity=\"0.6\" stroke-width="
-    "\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy=\"48\" r=\"6.2\" fill=\"url(#"
-    "gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circl"
-    "e cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"47\" cy="
-    "\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" st"
-    "roke-width=\"0.7\"/><path d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"translate(71.78,44.3) scale(0."
+    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12."
+    "1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1"
+    ".1\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#B55800\" stroke-opacity=\"0.6\" stroke-width="
+    "\"1.2\"/><circle cx=\"54\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"54\" cy=\"48\" r=\"6.2\" fill=\"url(#"
+    "gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"45\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circl"
+    "e cx=\"45\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"81\" cy="
+    "\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" st"
+    "roke-width=\"0.7\"/><path d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"translate(51.78,44.3) scale(0."
     "74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\""
     "/><path d=\"M0.4,10 V0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2.6,2.6 0 0 1 3.7,10 H0.4\" tra"
-    "nsform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-l"
-    "inecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\" fill=\"none\" stroke=\"#c9ced8\""
+    "nsform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-l"
+    "inecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"81\" cy=\"55\" r=\"1.4\" fill=\"none\" stroke=\"#c9ced8\""
     " stroke-width=\"0.6\"/>";
 static const char xrgF3[] =
-    "<path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#"
-    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 "
-    "L57.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d="
-    "\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-lin"
-    "ejoin=\"round\"/><path d=\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke"
-    "-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 L63.75,29.62 Z\" fill=\"#101218\" "
-    "stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 L63.75,2"
+    "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 L83.38,48.75 Z\" fill=\"#"
+    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 "
+    "L83.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d="
+    "\"M54.9,36 L64.25,29.62 L64.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-lin"
+    "ejoin=\"round\"/><path d=\"M54.9,36 L64.25,29.62 L64.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke"
+    "-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M99.1,36 L89.75,42.38 L89.75,29.62 Z\" fill=\"#101218\" "
+    "stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M99.1,36 L89.75,42.38 L89.75,2"
     "9.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF4[] =
     "<rect x=\"107\" y=\"3\" width=\"17\" height=\"17\" rx=\"4\" fill=\"#101218\" stroke=\"#c9ced8\" stroke-width=\"1.4\""
@@ -124,79 +124,79 @@ static const char xrgF5[] =
     "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
     "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
     "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
-    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
-    "\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke="
-    "\"#B55800\" stroke-opacity=\"0.6\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/"
-    "><circle cx=\"74\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\""
-    "83\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727"
-    "888\" stroke-width=\"0.8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r"
+    "ecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke="
+    "\"#B55800\" stroke-opacity=\"0.6\" stroke-width=\"1.2\"/><circle cx=\"54\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/"
+    "><circle cx=\"54\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\""
+    "45\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"45\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727"
+    "888\" stroke-width=\"0.8\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"81\" cy=\"55\" r"
     "=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path d=\"M0.3,0 L5.7,10 M5.7,0 L0."
-    "3,10\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\""
+    "3,10\" transform=\"translate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\""
     " stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5.8,0 M3,5 V10\" transform=\"tr"
-    "anslate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"ro"
-    "und\" stroke-linejoin=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\""
-    "0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6"
-    "\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\""
+    "anslate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"ro"
+    "und\" stroke-linejoin=\"round\"/><path d=\"M45.3,53.7 H48.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\""
+    "0.6\" stroke-linecap=\"round\"/><path d=\"M45.3,55 H48.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6"
+    "\" stroke-linecap=\"round\"/><path d=\"M45.3,56.3 H48.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\""
     " stroke-linecap=\"round\"/>";
 static const char xrgF6[] =
-    "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 L83.38,48.75 Z\" fill=\"#"
-    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 "
-    "L83.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d="
-    "\"M54.9,36 L64.25,29.62 L64.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-lin"
-    "ejoin=\"round\"/><path d=\"M54.9,36 L64.25,29.62 L64.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke"
-    "-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M99.1,36 L89.75,42.38 L89.75,29.62 Z\" fill=\"#101218\" "
-    "stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M99.1,36 L89.75,42.38 L89.75,2"
+    "<path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#"
+    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 "
+    "L57.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d="
+    "\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-lin"
+    "ejoin=\"round\"/><path d=\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke"
+    "-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 L63.75,29.62 Z\" fill=\"#101218\" "
+    "stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 L63.75,2"
     "9.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF7[] =
     "<rect x=\"4\" y=\"3\" width=\"17\" height=\"17\" rx=\"4\" fill=\"#101218\" stroke=\"#c9ced8\" stroke-width=\"1.4\"/>"
     "<path d=\"M0.8,0 V10 H5.6\" transform=\"translate(9.5,6.5) scale(1)\" fill=\"none\" stroke=\"#e8ebf0\" strok"
     "e-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>";
 static const char xrgF8[] =
-    "<circle cx=\"51\" cy=\"36\" r=\"10.1\" fill=\"#fff\"/>";
-static const char xrgF9[] =
     "<circle cx=\"77\" cy=\"36\" r=\"10.1\" fill=\"#fff\"/>";
+static const char xrgF9[] =
+    "<circle cx=\"51\" cy=\"36\" r=\"10.1\" fill=\"#fff\"/>";
 static const char xrgF10[] =
-    "<path d=\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 L63.75,29.62 Z\" fill=\"#"
-    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 "
-    "L63.75,29.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
-static const char xrgF11[] =
     "<path d=\"M54.9,36 L64.25,29.62 L64.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
     "roke-linejoin=\"round\"/><path d=\"M54.9,36 L64.25,29.62 L64.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
     "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M99.1,36 L89.75,42.38 L89.75,29.62 Z\" fill=\"#"
     "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M99.1,36 L89.75,42.38 "
     "L89.75,29.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
+static const char xrgF11[] =
+    "<path d=\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M28.9,36 L38.25,29.62 L38.25,42.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 L63.75,29.62 Z\" fill=\"#"
+    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M73.1,36 L63.75,42.38 "
+    "L63.75,29.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF12[] =
+    "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
+static const char xrgF13[] =
     "<path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
     "roke-linejoin=\"round\"/><path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
     "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
-static const char xrgF13[] =
-    "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF14[] =
-    "<path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
-static const char xrgF15[] =
     "<path d=\"M77,58.1 L70.62,48.75 L83.38,48.75 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
     "roke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 L83.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
     "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
+static const char xrgF15[] =
+    "<path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF16[] =
-    "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 L83.38,48.75 Z\" fill=\"#"
-    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 "
-    "L83.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
-static const char xrgF17[] =
     "<path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
     "roke-linejoin=\"round\"/><path d=\"M51,13.9 L57.38,23.25 L44.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
     "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 L57.38,48.75 Z\" fill=\"#"
     "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M51,58.1 L44.62,48.75 "
     "L57.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
+static const char xrgF17[] =
+    "<path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M77,13.9 L83.38,23.25 L70.62,23.25 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 L83.38,48.75 Z\" fill=\"#"
+    "101218\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M77,58.1 L70.62,48.75 "
+    "L83.38,48.75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF18[] =
     "<g transform=\"translate(29.72,4.03) rotate(24) scale(0.95792)\"><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80"
     ",12 98,26 112,37 C121,44 125,54 121,62 C117,69 108,71 100,68 C84,61 62,52 46,46 C40,44 34,43.5 29,42"
@@ -464,27 +464,27 @@ static const char xrgF36[] =
     "ffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M34,40 C34,25 47,15 6"
     "4,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\""
     " stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d8"
-    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12."
-    "1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
-    "0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"7"
-    "4\" cy=\"48\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"83\" cy=\"30.9\" r"
-    "=\"6.8\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-wid"
-    "th=\"0.8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"ur"
+    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12."
+    "1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
+    "0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"5"
+    "4\" cy=\"48\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"45\" cy=\"30.9\" r"
+    "=\"6.8\" fill=\"#121316\"/><circle cx=\"45\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-wid"
+    "th=\"0.8\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"ur"
     "l(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/><path d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"t"
-    "ranslate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\" stroke-width=\"1.82\" stroke-linecap=\"r"
+    "ranslate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\" stroke-width=\"1.82\" stroke-linecap=\"r"
     "ound\" stroke-linejoin=\"round\"/><path d=\"M0.4,10 V0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2"
-    ".6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\""
-    " stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\""
+    ".6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\""
+    " stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"81\" cy=\"55\" r=\"1.4\""
     " fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/>";
 static const char xrgF37[] =
-    "<path d=\"M82.83,42.9 L87.16,40.4\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
-    "d\"/><path d=\"M82.83,42.9 L87.16,40.4\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap"
-    "=\"round\"/><path d=\"M84.05,49.77 L88.97,50.64\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-l"
-    "inecap=\"round\"/><path d=\"M84.05,49.77 L88.97,50.64\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" "
-    "stroke-linecap=\"round\"/><path d=\"M80.56,55.81 L83.77,59.64\" fill=\"none\" stroke=\"#101218\" stroke-widt"
-    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M80.56,55.81 L83.77,59.64\" fill=\"none\" stroke=\"#FFB347\" strok"
-    "e-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M74,58.2 L74,63.2\" fill=\"none\" stroke=\"#101218\" strok"
-    "e-width=\"5\" stroke-linecap=\"round\"/><path d=\"M74,58.2 L74,63.2\" fill=\"none\" stroke=\"#FFB347\" stroke-"
+    "<path d=\"M45.17,42.9 L40.84,40.4\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
+    "d\"/><path d=\"M45.17,42.9 L40.84,40.4\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap"
+    "=\"round\"/><path d=\"M43.95,49.77 L39.03,50.64\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-l"
+    "inecap=\"round\"/><path d=\"M43.95,49.77 L39.03,50.64\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" "
+    "stroke-linecap=\"round\"/><path d=\"M47.44,55.81 L44.23,59.64\" fill=\"none\" stroke=\"#101218\" stroke-widt"
+    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M47.44,55.81 L44.23,59.64\" fill=\"none\" stroke=\"#FFB347\" strok"
+    "e-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M54,58.2 L54,63.2\" fill=\"none\" stroke=\"#101218\" strok"
+    "e-width=\"5\" stroke-linecap=\"round\"/><path d=\"M54,58.2 L54,63.2\" fill=\"none\" stroke=\"#FFB347\" stroke-"
     "width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF38[] =
     "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
@@ -503,48 +503,34 @@ static const char xrgF38[] =
     "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
     "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
     "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
-    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
-    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
-    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" str"
-    "oke-width=\"1.1\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" f"
-    "ill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#12131"
-    "6\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path"
-    " d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke="
+    "ecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"54\" cy=\"48\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" str"
+    "oke-width=\"1.1\"/><circle cx=\"45\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"45\" cy=\"30\" r=\"6.2\" f"
+    "ill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill=\"#12131"
+    "6\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path"
+    " d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke="
     "\"#5a2a00\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L"
-    "5.8,0 M3,5 V10\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-wi"
-    "dth=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" st"
-    "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" strok"
-    "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke"
+    "5.8,0 M3,5 V10\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-wi"
+    "dth=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M45.3,53.7 H48.7\" fill=\"none\" st"
+    "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M45.3,55 H48.7\" fill=\"none\" strok"
+    "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M45.3,56.3 H48.7\" fill=\"none\" stroke"
     "=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/>";
 static const char xrgF39[] =
-    "<path d=\"M45.17,42.9 L40.84,40.4\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
-    "d\"/><path d=\"M45.17,42.9 L40.84,40.4\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap"
-    "=\"round\"/><path d=\"M43.95,49.77 L39.03,50.64\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-l"
-    "inecap=\"round\"/><path d=\"M43.95,49.77 L39.03,50.64\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" "
-    "stroke-linecap=\"round\"/><path d=\"M47.44,55.81 L44.23,59.64\" fill=\"none\" stroke=\"#101218\" stroke-widt"
-    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M47.44,55.81 L44.23,59.64\" fill=\"none\" stroke=\"#FFB347\" strok"
-    "e-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M54,58.2 L54,63.2\" fill=\"none\" stroke=\"#101218\" strok"
-    "e-width=\"5\" stroke-linecap=\"round\"/><path d=\"M54,58.2 L54,63.2\" fill=\"none\" stroke=\"#FFB347\" stroke-"
+    "<path d=\"M82.83,42.9 L87.16,40.4\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
+    "d\"/><path d=\"M82.83,42.9 L87.16,40.4\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap"
+    "=\"round\"/><path d=\"M84.05,49.77 L88.97,50.64\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-l"
+    "inecap=\"round\"/><path d=\"M84.05,49.77 L88.97,50.64\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" "
+    "stroke-linecap=\"round\"/><path d=\"M80.56,55.81 L83.77,59.64\" fill=\"none\" stroke=\"#101218\" stroke-widt"
+    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M80.56,55.81 L83.77,59.64\" fill=\"none\" stroke=\"#FFB347\" strok"
+    "e-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M74,58.2 L74,63.2\" fill=\"none\" stroke=\"#101218\" strok"
+    "e-width=\"5\" stroke-linecap=\"round\"/><path d=\"M74,58.2 L74,63.2\" fill=\"none\" stroke=\"#FFB347\" stroke-"
     "width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF40[] =
-    "<circle cx=\"74\" cy=\"48\" r=\"7.7\" fill=\"#fff\"/>";
-static const char xrgF41[] =
     "<circle cx=\"54\" cy=\"48\" r=\"7.7\" fill=\"#fff\"/>";
+static const char xrgF41[] =
+    "<circle cx=\"74\" cy=\"48\" r=\"7.7\" fill=\"#fff\"/>";
 static const char xrgF42[] =
-    "<path d=\"M51,1.5 L51,17.5\" fill=\"none\" stroke=\"#101218\" stroke-width=\"7\" stroke-linecap=\"round\"/><pa"
-    "th d=\"M51,24 L45.24,16 L56.76,16 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin"
-    "=\"round\"/><path d=\"M51,1.5 L51,17.5\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"4\" stroke-linecap=\"r"
-    "ound\"/><path d=\"M51,24 L45.24,16 L56.76,16 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" str"
-    "oke-linejoin=\"round\"/><path d=\"M63.69,31.38 L68.85,29.5\" fill=\"none\" stroke=\"#101218\" stroke-width=\""
-    "5\" stroke-linecap=\"round\"/><path d=\"M63.69,31.38 L68.85,29.5\" fill=\"none\" stroke=\"#FFB347\" stroke-wi"
-    "dth=\"2.4\" stroke-linecap=\"round\"/><path d=\"M63.69,40.62 L68.85,42.5\" fill=\"none\" stroke=\"#101218\" st"
-    "roke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M63.69,40.62 L68.85,42.5\" fill=\"none\" stroke=\"#FFB34"
-    "7\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M38.31,40.62 L33.15,42.5\" fill=\"none\" stroke="
-    "\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M38.31,40.62 L33.15,42.5\" fill=\"none\" st"
-    "roke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M38.31,31.38 L33.15,29.5\" fill=\"n"
-    "one\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M38.31,31.38 L33.15,29.5\" fi"
-    "ll=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>";
-static const char xrgF43[] =
     "<path d=\"M77,1.5 L77,17.5\" fill=\"none\" stroke=\"#101218\" stroke-width=\"7\" stroke-linecap=\"round\"/><pa"
     "th d=\"M77,24 L71.24,16 L82.76,16 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin"
     "=\"round\"/><path d=\"M77,1.5 L77,17.5\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"4\" stroke-linecap=\"r"
@@ -557,6 +543,20 @@ static const char xrgF43[] =
     "\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M64.31,40.62 L59.15,42.5\" fill=\"none\" st"
     "roke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M64.31,31.38 L59.15,29.5\" fill=\"n"
     "one\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M64.31,31.38 L59.15,29.5\" fi"
+    "ll=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>";
+static const char xrgF43[] =
+    "<path d=\"M51,1.5 L51,17.5\" fill=\"none\" stroke=\"#101218\" stroke-width=\"7\" stroke-linecap=\"round\"/><pa"
+    "th d=\"M51,24 L45.24,16 L56.76,16 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin"
+    "=\"round\"/><path d=\"M51,1.5 L51,17.5\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"4\" stroke-linecap=\"r"
+    "ound\"/><path d=\"M51,24 L45.24,16 L56.76,16 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" str"
+    "oke-linejoin=\"round\"/><path d=\"M63.69,31.38 L68.85,29.5\" fill=\"none\" stroke=\"#101218\" stroke-width=\""
+    "5\" stroke-linecap=\"round\"/><path d=\"M63.69,31.38 L68.85,29.5\" fill=\"none\" stroke=\"#FFB347\" stroke-wi"
+    "dth=\"2.4\" stroke-linecap=\"round\"/><path d=\"M63.69,40.62 L68.85,42.5\" fill=\"none\" stroke=\"#101218\" st"
+    "roke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M63.69,40.62 L68.85,42.5\" fill=\"none\" stroke=\"#FFB34"
+    "7\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M38.31,40.62 L33.15,42.5\" fill=\"none\" stroke="
+    "\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M38.31,40.62 L33.15,42.5\" fill=\"none\" st"
+    "roke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M38.31,31.38 L33.15,29.5\" fill=\"n"
+    "one\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M38.31,31.38 L33.15,29.5\" fi"
     "ll=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF44[] =
     "<path d=\"M121.92,21.82 L111.65,26.39\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.6\" stroke-linecap"
@@ -571,41 +571,41 @@ static const char xrgF45[] =
     "ke-width=\"3.6\" stroke-linecap=\"round\"/><path d=\"M21.83,28.83 L12.78,30.71 L17.17,20.85 Z\" fill=\"#FFB"
     "347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF46[] =
-    "<path d=\"M98.1,36 L88.75,42.38 L88.75,29.62 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
-    "roke-linejoin=\"round\"/><path d=\"M98.1,36 L88.75,42.38 L88.75,29.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
-    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M103.7,36 L96,41.25 L96,30.75 Z\" fill=\"#10121"
-    "8\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M103.7,36 L96,41.25 L96,30."
-    "75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
-static const char xrgF47[] =
     "<path d=\"M71,36 L62.75,41.62 L62.75,30.38 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" stro"
     "ke-linejoin=\"round\"/><path d=\"M71,36 L62.75,41.62 L62.75,30.38 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" st"
     "roke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M75.1,36 L68.5,40.5 L68.5,31.5 Z\" fill=\"#101218\" "
     "stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M75.1,36 L68.5,40.5 L68.5,31.5"
     " Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
+static const char xrgF47[] =
+    "<path d=\"M98.1,36 L88.75,42.38 L88.75,29.62 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3.2\" st"
+    "roke-linejoin=\"round\"/><path d=\"M98.1,36 L88.75,42.38 L88.75,29.62 Z\" fill=\"#FFB347\" stroke=\"#FFB347"
+    "\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/><path d=\"M103.7,36 L96,41.25 L96,30.75 Z\" fill=\"#10121"
+    "8\" stroke=\"#101218\" stroke-width=\"3.2\" stroke-linejoin=\"round\"/><path d=\"M103.7,36 L96,41.25 L96,30."
+    "75 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\" stroke-linejoin=\"round\"/>";
 static const char xrgF48[] =
-    "<circle cx=\"77\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"77\" cy=\""
-    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M77,21 A15,15 0 1 1 62,36\" fill"
-    "=\"none\" stroke=\"#FFB347\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>";
-static const char xrgF49[] =
     "<circle cx=\"51\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"51\" cy=\""
     "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M51,21 A15,15 0 1 1 36,36\" fill"
     "=\"none\" stroke=\"#FFB347\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>";
-static const char xrgF50[] =
+static const char xrgF49[] =
     "<circle cx=\"77\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"77\" cy=\""
-    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M81.24,31.76 L92.56,20.44\" fill"
-    "=\"none\" stroke=\"#101218\" stroke-width=\"6.8\" stroke-linecap=\"round\"/><path d=\"M97.51,15.49 L95.82,25."
-    "83 L87.17,17.18 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d"
-    "=\"M81.24,31.76 L92.56,20.44\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"3.8\" stroke-linecap=\"round\"/"
-    "><path d=\"M97.51,15.49 L95.82,25.83 L87.17,17.18 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0."
-    "8\" stroke-linejoin=\"round\"/>";
-static const char xrgF51[] =
+    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M77,21 A15,15 0 1 1 62,36\" fill"
+    "=\"none\" stroke=\"#FFB347\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>";
+static const char xrgF50[] =
     "<circle cx=\"51\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"51\" cy=\""
-    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M46.76,31.76 L35.44,20.44\" fill"
-    "=\"none\" stroke=\"#101218\" stroke-width=\"6.8\" stroke-linecap=\"round\"/><path d=\"M30.49,15.49 L40.83,17."
-    "18 L32.18,25.83 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d"
-    "=\"M46.76,31.76 L35.44,20.44\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"3.8\" stroke-linecap=\"round\"/"
-    "><path d=\"M30.49,15.49 L40.83,17.18 L32.18,25.83 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0."
-    "8\" stroke-linejoin=\"round\"/>";
+    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M48.95,30.36 L43.48,15.33\" fill"
+    "=\"none\" stroke=\"#101218\" stroke-width=\"6.8\" stroke-linecap=\"round\"/><path d=\"M41.08,8.75 L49.74,14.6"
+    "4 L38.24,18.83 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d="
+    "\"M48.95,30.36 L43.48,15.33\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"3.8\" stroke-linecap=\"round\"/>"
+    "<path d=\"M41.08,8.75 L49.74,14.64 L38.24,18.83 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\""
+    " stroke-linejoin=\"round\"/>";
+static const char xrgF51[] =
+    "<circle cx=\"77\" cy=\"36\" r=\"15\" fill=\"none\" stroke=\"#101218\" stroke-width=\"6.5\"/><circle cx=\"77\" cy=\""
+    "36\" r=\"15\" fill=\"none\" stroke=\"#5b616c\" stroke-width=\"2.6\"/><path d=\"M79.05,30.36 L84.52,15.33\" fill"
+    "=\"none\" stroke=\"#101218\" stroke-width=\"6.8\" stroke-linecap=\"round\"/><path d=\"M86.92,8.75 L89.76,18.8"
+    "3 L78.26,14.64 Z\" fill=\"#101218\" stroke=\"#101218\" stroke-width=\"3\" stroke-linejoin=\"round\"/><path d="
+    "\"M79.05,30.36 L84.52,15.33\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"3.8\" stroke-linecap=\"round\"/>"
+    "<path d=\"M86.92,8.75 L89.76,18.83 L78.26,14.64 Z\" fill=\"#FFB347\" stroke=\"#FFB347\" stroke-width=\"0.8\""
+    " stroke-linejoin=\"round\"/>";
 static const char xrgF52[] =
     "<path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,12"
     "2 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fil"
@@ -622,27 +622,27 @@ static const char xrgF52[] =
     "ffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M34,40 C34,25 47,15 6"
     "4,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\""
     " stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d8"
-    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12."
-    "1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
-    "0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"7"
-    "4\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#7278"
-    "88\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-wid"
-    "th=\"1.1\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"ur"
+    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12."
+    "1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
+    "0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"5"
+    "4\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"54\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#7278"
+    "88\" stroke-width=\"0.8\"/><circle cx=\"45\" cy=\"30\" r=\"7.2\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-wid"
+    "th=\"1.1\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"ur"
     "l(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/><path d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"t"
-    "ranslate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"r"
+    "ranslate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"r"
     "ound\" stroke-linejoin=\"round\"/><path d=\"M0.4,10 V0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2"
-    ".6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\""
-    " stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\""
+    ".6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\""
+    " stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"81\" cy=\"55\" r=\"1.4\""
     " fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/>";
 static const char xrgF53[] =
-    "<path d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
-    "ath d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
-    "ath d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
-    "d\"/><path d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linec"
-    "ap=\"round\"/><path d=\"M93.05,28.23 L97.97,27.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke"
-    "-linecap=\"round\"/><path d=\"M93.05,28.23 L97.97,27.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
-    "\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
-    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
+    "<path d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
+    "d\"/><path d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linec"
+    "ap=\"round\"/><path d=\"M34.95,28.23 L30.03,27.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke"
+    "-linecap=\"round\"/><path d=\"M34.95,28.23 L30.03,27.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
+    "\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
+    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
     "width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF54[] =
     "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
@@ -661,33 +661,33 @@ static const char xrgF54[] =
     "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
     "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
     "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
-    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
-    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
-    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy="
-    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30\" r=\"7.2\" "
-    "fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#12131"
-    "6\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path"
-    " d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke="
+    "ecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"54\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"54\" cy="
+    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"45\" cy=\"30\" r=\"7.2\" "
+    "fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1.1\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill=\"#12131"
+    "6\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path"
+    " d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke="
     "\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L"
-    "5.8,0 M3,5 V10\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\" stroke-wi"
-    "dth=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" st"
-    "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" strok"
-    "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke"
+    "5.8,0 M3,5 V10\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#5a2a00\" stroke-wi"
+    "dth=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M45.3,53.7 H48.7\" fill=\"none\" st"
+    "roke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M45.3,55 H48.7\" fill=\"none\" strok"
+    "e=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/><path d=\"M45.3,56.3 H48.7\" fill=\"none\" stroke"
     "=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"round\"/>";
 static const char xrgF55[] =
-    "<path d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
-    "ath d=\"M45,19.8 L45,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
-    "ath d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
-    "d\"/><path d=\"M38.44,22.19 L35.23,18.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linec"
-    "ap=\"round\"/><path d=\"M34.95,28.23 L30.03,27.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke"
-    "-linecap=\"round\"/><path d=\"M34.95,28.23 L30.03,27.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
-    "\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
-    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M36.17,35.1 L31.84,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
+    "<path d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M83,19.8 L83,14.8\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><p"
+    "ath d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"roun"
+    "d\"/><path d=\"M89.56,22.19 L92.77,18.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-linec"
+    "ap=\"round\"/><path d=\"M93.05,28.23 L97.97,27.36\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke"
+    "-linecap=\"round\"/><path d=\"M93.05,28.23 L97.97,27.36\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
+    "\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#101218\" stroke-widt"
+    "h=\"5\" stroke-linecap=\"round\"/><path d=\"M91.83,35.1 L96.16,37.6\" fill=\"none\" stroke=\"#FFB347\" stroke-"
     "width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF56[] =
-    "<circle cx=\"83\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
-static const char xrgF57[] =
     "<circle cx=\"45\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
+static const char xrgF57[] =
+    "<circle cx=\"83\" cy=\"30\" r=\"7.7\" fill=\"#fff\"/>";
 static const char xrgF58[] =
     "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
     "8,53 91,63 81,68 C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z"
@@ -705,31 +705,31 @@ static const char xrgF58[] =
     "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
     "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
     "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
-    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
-    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
-    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy="
-    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8"
-    "\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0"
-    ".8\"/><circle cx=\"47\" cy=\"55\" r=\"6.0\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1\"/></g><path d"
-    "=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#"
+    "ecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"54\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"54\" cy="
+    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"45\" cy=\"30.9\" r=\"6.8"
+    "\" fill=\"#121316\"/><circle cx=\"45\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0"
+    ".8\"/><circle cx=\"81\" cy=\"55\" r=\"6.0\" fill=\"url(#gHi)\" stroke=\"#FFE6BC\" stroke-width=\"1\"/></g><path d"
+    "=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"translate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#"
     "c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5."
-    "8,0 M3,5 V10\" transform=\"translate(42.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-widt"
-    "h=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M78.6,53.3 H83.4\" fill=\"none\" stro"
-    "ke=\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M78.6,55 H83.4\" fill=\"none\" stroke="
-    "\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M78.6,56.7 H83.4\" fill=\"none\" stroke=\""
+    "8,0 M3,5 V10\" transform=\"translate(80.78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-widt"
+    "h=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M44.6,53.3 H49.4\" fill=\"none\" stro"
+    "ke=\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M44.6,55 H49.4\" fill=\"none\" stroke="
+    "\"#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/><path d=\"M44.6,56.7 H49.4\" fill=\"none\" stroke=\""
     "#5a2a00\" stroke-width=\"0.9\" stroke-linecap=\"round\"/>";
 static const char xrgF59[] =
-    "<path d=\"M82.65,64.36 L83.52,69.28\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"ro"
-    "und\"/><path d=\"M82.65,64.36 L83.52,69.28\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-lin"
-    "ecap=\"round\"/><path d=\"M88.28,61.11 L92.11,64.32\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stro"
-    "ke-linecap=\"round\"/><path d=\"M88.28,61.11 L92.11,64.32\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2"
-    ".4\" stroke-linecap=\"round\"/><path d=\"M90.5,55 L95.5,55\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5"
-    "\" stroke-linecap=\"round\"/><path d=\"M90.5,55 L95.5,55\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
-    "\" stroke-linecap=\"round\"/><path d=\"M88.28,48.89 L92.11,45.68\" fill=\"none\" stroke=\"#101218\" stroke-wi"
-    "dth=\"5\" stroke-linecap=\"round\"/><path d=\"M88.28,48.89 L92.11,45.68\" fill=\"none\" stroke=\"#FFB347\" str"
+    "<path d=\"M45.35,64.36 L44.48,69.28\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stroke-linecap=\"ro"
+    "und\"/><path d=\"M45.35,64.36 L44.48,69.28\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4\" stroke-lin"
+    "ecap=\"round\"/><path d=\"M39.72,61.11 L35.89,64.32\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5\" stro"
+    "ke-linecap=\"round\"/><path d=\"M39.72,61.11 L35.89,64.32\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2"
+    ".4\" stroke-linecap=\"round\"/><path d=\"M37.5,55 L32.5,55\" fill=\"none\" stroke=\"#101218\" stroke-width=\"5"
+    "\" stroke-linecap=\"round\"/><path d=\"M37.5,55 L32.5,55\" fill=\"none\" stroke=\"#FFB347\" stroke-width=\"2.4"
+    "\" stroke-linecap=\"round\"/><path d=\"M39.72,48.89 L35.89,45.68\" fill=\"none\" stroke=\"#101218\" stroke-wi"
+    "dth=\"5\" stroke-linecap=\"round\"/><path d=\"M39.72,48.89 L35.89,45.68\" fill=\"none\" stroke=\"#FFB347\" str"
     "oke-width=\"2.4\" stroke-linecap=\"round\"/>";
 static const char xrgF60[] =
-    "<circle cx=\"81\" cy=\"55\" r=\"7.2\" fill=\"#fff\"/>";
+    "<circle cx=\"47\" cy=\"55\" r=\"7.2\" fill=\"#fff\"/>";
 static const char xrgF61[] =
     "<path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 C80,85 78,103 75,114 C73,12"
     "2 56,122 54,114 C51,103 49,85 48,68 C37,63 30,53 30,40 Z\" transform=\"translate(2,3)\" fill=\"#000\" fil"
@@ -746,18 +746,18 @@ static const char xrgF61[] =
     "ffff\" stroke-opacity=\"0.8\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M34,40 C34,25 47,15 6"
     "4,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\""
     " stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d8"
-    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12."
-    "1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
-    "0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"7"
-    "4\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#7278"
-    "88\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r="
-    "\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill="
-    "\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/><p"
-    "ath d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"translate(71.78,44.3) scale(0.74)\" fill=\"none\" str"
+    "38f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-linecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12."
+    "1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill=\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\""
+    "0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"5"
+    "4\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"54\" cy=\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#7278"
+    "88\" stroke-width=\"0.8\"/><circle cx=\"45\" cy=\"30.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"45\" cy=\"30\" r="
+    "\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill="
+    "\"#121316\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"url(#gBtn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/><p"
+    "ath d=\"M0,10 L3,0 L6,10 M1.1,6.4 H4.9\" transform=\"translate(51.78,44.3) scale(0.74)\" fill=\"none\" str"
     "oke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0.4,10 V"
-    "0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2.6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(80"
+    "0 H3.4 A2.4,2.4 0 0 1 3.4,4.8 H0.4 M3.4,4.8 H3.7 A2.6,2.6 0 0 1 3.7,10 H0.4\" transform=\"translate(42"
     ".78,26.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" strok"
-    "e-linejoin=\"round\"/><circle cx=\"47\" cy=\"55\" r=\"1.4\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/"
+    "e-linejoin=\"round\"/><circle cx=\"81\" cy=\"55\" r=\"1.4\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\"/"
     ">";
 static const char xrgF62[] =
     "<g transform=\"translate(128,0) scale(-1,1)\"><path d=\"M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C9"
@@ -776,19 +776,19 @@ static const char xrgF62[] =
     "ecap=\"round\"/><path d=\"M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 C47,62 34,52 "
     "34,40 Z\" fill=\"url(#gFace)\" stroke=\"#16181c\" stroke-width=\"0.8\"/><path d=\"M40,30 C46,22 54,18 64,18 "
     "C74,18 83,21 89,27\" fill=\"none\" stroke=\"#7d838f\" stroke-opacity=\"0.45\" stroke-width=\"1.1\" stroke-lin"
-    "ecap=\"round\"/><circle cx=\"51\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"51\" cy=\"36\" r=\"9.5\" fill="
-    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"51\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
-    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"74\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"74\" cy="
-    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"83\" cy=\"30.9\" r=\"6.8"
-    "\" fill=\"#121316\"/><circle cx=\"83\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0"
-    ".8\"/><circle cx=\"47\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"47\" cy=\"55\" r=\"3.6\" fill=\"url(#gB"
+    "ecap=\"round\"/><circle cx=\"77\" cy=\"37\" r=\"12.1\" fill=\"#121316\"/><circle cx=\"77\" cy=\"36\" r=\"9.5\" fill="
+    "\"url(#gCap)\" stroke=\"#7c8292\" stroke-width=\"0.9\"/><circle cx=\"77\" cy=\"36\" r=\"5.4\" fill=\"none\" stroke"
+    "=\"#1b1d21\" stroke-width=\"1.2\"/><circle cx=\"54\" cy=\"48.9\" r=\"6.8\" fill=\"#121316\"/><circle cx=\"54\" cy="
+    "\"48\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0.8\"/><circle cx=\"45\" cy=\"30.9\" r=\"6.8"
+    "\" fill=\"#121316\"/><circle cx=\"45\" cy=\"30\" r=\"6.2\" fill=\"url(#gBtn)\" stroke=\"#727888\" stroke-width=\"0"
+    ".8\"/><circle cx=\"81\" cy=\"55.6\" r=\"4.1\" fill=\"#121316\"/><circle cx=\"81\" cy=\"55\" r=\"3.6\" fill=\"url(#gB"
     "tn)\" stroke=\"#6a7080\" stroke-width=\"0.7\"/></g><path d=\"M0.3,0 L5.7,10 M5.7,0 L0.3,10\" transform=\"tra"
-    "nslate(51.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"rou"
-    "nd\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5.8,0 M3,5 V10\" transform=\"translate(42.78,26.3) "
+    "nslate(71.78,44.3) scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"rou"
+    "nd\" stroke-linejoin=\"round\"/><path d=\"M0.2,0 L3,5 L5.8,0 M3,5 V10\" transform=\"translate(80.78,26.3) "
     "scale(0.74)\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"1.82\" stroke-linecap=\"round\" stroke-linejoin"
-    "=\"round\"/><path d=\"M79.3,53.7 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap="
-    "\"round\"/><path d=\"M79.3,55 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"ro"
-    "und\"/><path d=\"M79.3,56.3 H82.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"rou"
+    "=\"round\"/><path d=\"M45.3,53.7 H48.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap="
+    "\"round\"/><path d=\"M45.3,55 H48.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"ro"
+    "und\"/><path d=\"M45.3,56.3 H48.7\" fill=\"none\" stroke=\"#c9ced8\" stroke-width=\"0.6\" stroke-linecap=\"rou"
     "nd\"/>";
 static const char xrgF63[] =
     "<g transform=\"translate(29.72,4.03) rotate(24) scale(0.95792)\"><path d=\"M6,7 C24,5.5 48,6 62,8.5 C80"

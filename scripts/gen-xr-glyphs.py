@@ -158,17 +158,19 @@ def tick_marks(cx, cy, angs, r0, r1):
 # A controller seen from the front (face plate up): the head is a rounded
 # face plate, the handle runs toward the viewer (down). Slim, like the side
 # view. Coordinates are for the right controller; the left one is its mirror
-# with X/Y and the menu button (letters and marks are put unmirrored).
+# with X/Y and the menu button (letters and marks are put unmirrored). The face
+# buttons sit on the inner side of the face plate (left of the stick on the right
+# controller, right of it on the left one), the stick on the outer side.
 FACE_SHELL = ('M30,40 C30,22 45,10 64,10 C83,10 98,22 98,40 C98,53 91,63 81,68 '
               'C80,85 78,103 75,114 C73,122 56,122 54,114 C51,103 49,85 48,68 '
               'C37,63 30,53 30,40 Z')
 FACE_PLATE = ('M34,40 C34,25 47,15 64,15 C81,15 94,25 94,40 C94,52 81,62 64,63 '
               'C47,62 34,52 34,40 Z')
-STICK = (51, 36)
+STICK = (77, 36)
 STICK_R = 9.5
-BTN = {'btn1': (74, 48), 'btn2': (83, 30)}      # A/X (lower), B/Y (upper)
+BTN = {'btn1': (54, 48), 'btn2': (45, 30)}      # A/X (lower), B/Y (upper)
 BTN_R = 6.2
-SYS = (47, 55)                                   # system button (right), menu (left)
+SYS = (81, 55)                                   # system button (right), menu (left)
 SYS_R_HL = 6.0
 
 
@@ -384,10 +386,10 @@ def ov_stick_dirs(dirs):
 
 def ov_stick_push_right(hand):
     cx, cy = mx(hand, STICK[0]), STICK[1]
-    # the stick pushed all the way right: a double chevron. On the right controller (the
-    # modifier hand when left-handed) the face buttons are on that side: smaller chevrons,
-    # so the outer one stays clear of B.
-    if hand == 'R':
+    # the stick pushed all the way right: a double chevron. On the left controller (the
+    # modifier hand when right-handed) the face buttons are on that side: smaller chevrons,
+    # so the outer one stays clear of Y.
+    if hand == 'L':
         o = arrowhead(cx + 15.5, cy, 0, size=7.5)
         o += arrowhead(cx + 20.5, cy, 0, size=6)
         return o
@@ -418,10 +420,11 @@ def ov_stick_hold(hand):
 
 def ov_stick_pick(hand):
     """Radial menu pick: the stick held down (the ring of ov_stick_hold, all grey) and pushed
-    toward a sector, then let go. The arrow points up and away from the face buttons."""
+    toward a sector, then let go. The arrow points up, a little to the outer side: clear of
+    the face buttons (inner side) and of the L/R tag (outer corner)."""
     cx, cy = mx(hand, STICK[0]), STICK[1]
     r = 15.0
-    a = math.radians(-135 if hand == 'R' else -45)
+    a = math.radians(-70 if hand == 'R' else -110)
     x0, y0 = cx + 6 * math.cos(a), cy + 6 * math.sin(a)
     x1, y1 = cx + 29 * math.cos(a), cy + 29 * math.sin(a)
     o = (f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="none" stroke="{INK}" stroke-width="6.5"/>'
@@ -435,7 +438,7 @@ def ov_button_press(part):
         cx = mx(hand, bx)
         # marks on the outer side, away from the other button and the stick
         angs = (-30, 10, 50, 90) if part == 'btn1' else (-90, -50, -10, 30)   # btn2: up, clear of btn1
-        if hand == 'L':
+        if hand == 'R':     # angles above are for buttons right of the stick (left controller)
             angs = tuple(180 - a for a in angs)
         o = tick_marks(cx, by, angs, BTN_R + 4, BTN_R + 9)
         return o
@@ -445,7 +448,7 @@ def ov_button_press(part):
 def ov_sys_press(hand):
     """Menu button: click marks on the outer side (away from the stick and the face buttons)."""
     cx, cy = mx(hand, SYS[0]), SYS[1]
-    angs = (100, 140, 180, 220) if hand == 'R' else (80, 40, 0, -40)
+    angs = (80, 40, 0, -40) if hand == 'R' else (100, 140, 180, 220)
     return tick_marks(cx, cy, angs, SYS_R_HL + 3.5, SYS_R_HL + 8.5)
 
 
