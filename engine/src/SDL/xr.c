@@ -16,6 +16,8 @@
 #ifdef HW_ENABLE_XR
 
 #include "xr.h"
+#include "android_glue.h"
+#include "xrcaps.h"
 #include "xrmenu.h"
 #include "xrcheats.h"
 #include "xrcmd.h"
@@ -88,7 +90,8 @@ static float screenHeight = SCREEN_HEIGHT_M, screenY = 0.0f;
 static PFN_xrGetInstanceProcAddr pxrGetInstanceProcAddr;
 
 #define XR_FUNCS(X) \
-    X(xrResultToString) X(xrGetSystem) X(xrGetOpenGLESGraphicsRequirementsKHR) \
+    X(xrResultToString) X(xrGetInstanceProperties) X(xrGetSystem) X(xrGetSystemProperties) \
+    X(xrEnumerateEnvironmentBlendModes) X(xrGetOpenGLESGraphicsRequirementsKHR) \
     X(xrCreateSession) X(xrCreateReferenceSpace) X(xrEnumerateSwapchainFormats) \
     X(xrCreateSwapchain) X(xrEnumerateSwapchainImages) X(xrPollEvent) \
     X(xrBeginSession) X(xrEndSession) X(xrRequestExitSession) X(xrWaitFrame) X(xrBeginFrame) X(xrEndFrame) \
@@ -145,7 +148,7 @@ typedef struct
 {
     XrSwapchain handle;
     uint32_t imageCount;
-    GLuint framebuffers[8];
+    GLuint *framebuffers;           // one per swapchain image
     int width, height;
 } PassTarget;
 static PassTarget passTargets[XR_MAX_PASSES];
@@ -316,6 +319,13 @@ static int captionRect[CAPTION_MAX][4]; // window rectangles, top to bottom: x0,
 static int captionPlaced, captionFollowing;
 static float captionYaw, captionPitch;  // the stack's direction from the head (radians)
 static Uint32 captionTicks;
+
+// Hand tracking not allowed (Android XR asks the player for it) and no controller in use: a hint on
+// the last pass, shown like a caption (updatePermission, xrMenuPermissionHintDraw).
+#define PERMISSION_POLL_MS 1000
+static int permissionHint;
+static int permissionHintDrawn;         // this frame's final pass has it, at permissionHintRect
+static int permissionHintRect[4];       // window pixels: x0, y0, x1, y1 (y down)
 
 // Radial menu (R-4, xrradial.c): drawn after the UI pass was copied to the HUD, into the
 // window's top-left XRR_SIZE square, copied to its own swapchain and shown as a quad above the
@@ -618,6 +628,9 @@ const char *xrMenuTitle(void)
 const char *xrMenuCloseLabel(void) { return menuPage != MENU_PAGE_MAIN ? "BACK" : "CLOSE"; }
 const char *xrMenuHint(void)
 {
+    if (handsOut.device[pointerHand] == XRHANDS_HANDS && !xrCapsPolicy()->showMicroHelp)
+        return menuPage != MENU_PAGE_MAIN ? "Pinch: choose.  BACK: back.  Hold the menu gesture: close."
+                                          : "Pinch: choose.  CLOSE or hold the menu gesture: close.";
     if (handsOut.device[pointerHand] == XRHANDS_HANDS)   // (a bare pointer hand, H5)
         return menuPage != MENU_PAGE_MAIN ? "Pinch: choose.  Thumb swipe back: back.  Hold the menu gesture: close."
                                           : "Pinch: choose.  Thumb swipe back or hold the menu gesture: close.";
@@ -627,6 +640,13 @@ const char *xrMenuHint(void)
                                           : "Trigger: choose.  Y or hold MENU: close.  Game is paused while open.";
     return menuPage != MENU_PAGE_MAIN ? "Trigger: choose.  B: back.  Hold MENU: close.  Game is paused while open."
                                       : "Trigger: choose.  B or hold MENU: close.  Game is paused while open.";
+}
+
+// The help page shown on the CONTROLS page: no controllers' page on a device without them.
+static int helpPage(void)
+{
+    if (ctlHelpPage == XRMENU_CONTENT_CONTROLLERS && !xrCapsPolicy()->showControllerHelp) return XRMENU_CONTENT_HANDS;
+    return ctlHelpPage;
 }
 
 static int skipArmed(void)
@@ -715,13 +735,15 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         }
         else if (i == CTL_HELP)
         {
-            item->name = ctlHelpPage == XRMENU_CONTENT_HANDS ? "SHOWN: HANDS  >"
-                       : ctlHelpPage == XRMENU_CONTENT_RADIAL ? "SHOWN: RADIAL MENU  >" : "SHOWN: CONTROLLERS  >";
-            item->description = "Select to show the next page: controllers, radial menu, bare hands.";
+            item->name = helpPage() == XRMENU_CONTENT_HANDS ? "SHOWN: HANDS  >"
+                       : helpPage() == XRMENU_CONTENT_RADIAL ? "SHOWN: RADIAL MENU  >" : "SHOWN: CONTROLLERS  >";
+            item->description = xrCapsPolicy()->showControllerHelp
+                ? "Select to show the next page: controllers, radial menu, bare hands."
+                : "Select to show the next page: radial menu, bare hands.";
         }
         else
         {
-            item->content = ctlHelpPage;
+            item->content = helpPage();
         }
     }
     else if (i == 0 || i == MENU_RES_HEADER || i == MENU_GAME_HEADER)
@@ -830,9 +852,9 @@ static void menuItemActivate(int i)
         if (i == CTL_LEFT_HANDED) setLeftHanded(!xrLeftHanded());
         else if (i == CTL_HELP)
         {
-            ctlHelpPage = ctlHelpPage == XRMENU_CONTENT_CONTROLLERS ? XRMENU_CONTENT_RADIAL
-                        : ctlHelpPage == XRMENU_CONTENT_RADIAL ? XRMENU_CONTENT_HANDS : XRMENU_CONTENT_CONTROLLERS;
-            LOGI("XR menu: controls help page %d", ctlHelpPage);
+            ctlHelpPage = helpPage() == XRMENU_CONTENT_CONTROLLERS ? XRMENU_CONTENT_RADIAL
+                        : helpPage() == XRMENU_CONTENT_RADIAL ? XRMENU_CONTENT_HANDS : XRMENU_CONTENT_CONTROLLERS;
+            LOGI("XR menu: controls help page %d", helpPage());
         }
         else if (i == CTL_MIX_HANDS && htSourceSimultaneousState() >= 0) setMixHands(!mixHands);
         return;
@@ -972,7 +994,43 @@ static int createInstance(JavaVM *vm, jobject activity)
 #define XR_LOAD(name) \
     if (!XR_CHECK(pxrGetInstanceProcAddr(instance, #name, (PFN_xrVoidFunction *)&p##name))) return 0;
     XR_FUNCS(XR_LOAD)
+
+    XrInstanceProperties ip = {XR_TYPE_INSTANCE_PROPERTIES};
+    if (XR_CHECK(pxrGetInstanceProperties(instance, &ip)))
+        LOGI("runtime: %s %d.%d.%d", ip.runtimeName, (int)XR_VERSION_MAJOR(ip.runtimeVersion),
+             (int)XR_VERSION_MINOR(ip.runtimeVersion), (int)XR_VERSION_PATCH(ip.runtimeVersion));
     return 1;
+}
+
+// The system's name and the ways it can show our picture (opaque, or over the room), for xrcaps.
+static void readSystemCaps(void)
+{
+    XrCapsFacts facts = *xrCapsFacts();
+    XrSystemProperties sp = {XR_TYPE_SYSTEM_PROPERTIES};
+    if (XR_CHECK(pxrGetSystemProperties(instance, systemId, &sp)))
+        SDL_strlcpy(facts.systemName, sp.systemName, sizeof(facts.systemName));
+
+    XrEnvironmentBlendMode modes[8];
+    uint32_t n = 0;
+    if (XR_CHECK(pxrEnumerateEnvironmentBlendModes(instance, systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                                   8, &n, modes)))
+    {
+        for (uint32_t i = 0; i < n; i++)
+        {
+            LOGI("blend mode %u: %d%s", i, (int)modes[i],
+                 modes[i] == XR_ENVIRONMENT_BLEND_MODE_OPAQUE ? " (opaque)" :
+                 modes[i] == XR_ENVIRONMENT_BLEND_MODE_ADDITIVE ? " (additive)" :
+                 modes[i] == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND ? " (alpha blend)" : "");
+            switch (modes[i])
+            {
+                case XR_ENVIRONMENT_BLEND_MODE_OPAQUE:      facts.displayModes |= 1u << XRDISPLAY_OPAQUE; break;
+                case XR_ENVIRONMENT_BLEND_MODE_ADDITIVE:    facts.displayModes |= 1u << XRDISPLAY_ADDITIVE; break;
+                case XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND: facts.displayModes |= 1u << XRDISPLAY_ALPHA_BLEND; break;
+                default: break;
+            }
+        }
+    }
+    xrCapsSetFacts(&facts);
 }
 
 static int createSession(void)
@@ -980,6 +1038,7 @@ static int createSession(void)
     XrSystemGetInfo sgi = {XR_TYPE_SYSTEM_GET_INFO};
     sgi.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
     if (!XR_CHECK(pxrGetSystem(instance, &sgi, &systemId))) return 0;
+    readSystemCaps();
 
     // Required before xrCreateSession.
     XrGraphicsRequirementsOpenGLESKHR req = {XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
@@ -1038,6 +1097,12 @@ static int createEyeSwapchains(void)
     if (h > (int)views[0].maxImageRectHeight) h = views[0].maxImageRectHeight;
     eyeMaxWidth = w;
     eyeMaxHeight = h;
+    {
+        XrCapsFacts facts = *xrCapsFacts();
+        facts.eyeWidth = (int)views[0].recommendedImageRectWidth;
+        facts.eyeHeight = (int)views[0].recommendedImageRectHeight;
+        xrCapsSetFacts(&facts);
+    }
     for (int i = 0; i < EYE_COUNT; i++)
     {
         LOGI("eye %d: recommended %ux%u (max %ux%u), swapchain %dx%d", i, views[i].recommendedImageRectWidth,
@@ -1061,11 +1126,20 @@ static int createSwapchain(void)
     if (!XR_CHECK(pxrEnumerateSwapchainFormats(session, 0, &n, NULL)) || n == 0) return 0;
     int64_t *formats = SDL_malloc(n * sizeof(int64_t));
     if (!XR_CHECK(pxrEnumerateSwapchainFormats(session, n, &n, formats))) { SDL_free(formats); return 0; }
+    {
+        char line[800] = "";
+        size_t len = 0;
+        for (uint32_t i = 0; i < n && len < sizeof(line) - 20; i++)
+            len += (size_t)snprintf(line + len, sizeof(line) - len, " 0x%llx", (unsigned long long)formats[i]);
+        LOGI("%u swapchain formats:%s", n, line);
+    }
 
     // The game writes gamma-encoded colours. Quest treats UNORM swapchains as linear, so use
     // an sRGB swapchain and copy the bytes unchanged (sRGB write conversion switched off).
     const char *ext = (const char *)raw_glGetString(GL_EXTENSIONS);
     haveSrgbWriteControl = ext && strstr(ext, "GL_EXT_sRGB_write_control") != NULL;
+    LOGI("GL_EXT_sRGB_write_control: %s, GL_EXT_clip_cull_distance: %s", haveSrgbWriteControl ? "yes" : "no",
+         ext && strstr(ext, "GL_EXT_clip_cull_distance") ? "yes" : "no");
     int64_t chosen = 0;
     for (uint32_t i = 0; i < n; i++)
     {
@@ -1109,14 +1183,14 @@ static int createPassTarget(PassTarget *target, int width, int height)
     sci.mipCount = 1;
     if (!XR_CHECK(pxrCreateSwapchain(session, &sci, &target->handle))) return 0;
 
-    XrSwapchainImageOpenGLESKHR images[8];
-    for (int i = 0; i < 8; i++)
-    {
-        images[i].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
-        images[i].next = NULL;
-    }
-    if (!XR_CHECK(pxrEnumerateSwapchainImages(target->handle, 8, &target->imageCount,
-                                              (XrSwapchainImageBaseHeader *)images))) return 0;
+    uint32_t n = 0;     // how many images is the runtime's choice
+    if (!XR_CHECK(pxrEnumerateSwapchainImages(target->handle, 0, &n, NULL)) || n == 0) return 0;
+    XrSwapchainImageOpenGLESKHR *images = SDL_calloc(n, sizeof(*images));
+    target->framebuffers = SDL_calloc(n, sizeof(*target->framebuffers));
+    if (!images || !target->framebuffers) { SDL_free(images); return 0; }
+    for (uint32_t i = 0; i < n; i++) images[i].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
+    if (!XR_CHECK(pxrEnumerateSwapchainImages(target->handle, n, &target->imageCount,
+                                              (XrSwapchainImageBaseHeader *)images))) { SDL_free(images); return 0; }
 
     GLint oldDraw = 0;
     raw_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
@@ -1128,6 +1202,7 @@ static int createPassTarget(PassTarget *target, int width, int height)
         GLenum status = raw_glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) LOGE("swapchain FBO %u incomplete: 0x%x", i, status);
     }
+    SDL_free(images);
     raw_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
     return 1;
 }
@@ -1188,13 +1263,24 @@ static int createActions(void)
     ipsb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
     ipsb.countSuggestedBindings = sizeof(bindings) / sizeof(bindings[0]);
     ipsb.suggestedBindings = bindings;
-    if (!XR_CHECK(pxrSuggestInteractionProfileBindings(instance, &ipsb))) return 0;
+    // A runtime without these controllers may refuse them: the actions stay unbound, bare hands take over.
+    int controllers = XR_CHECK(pxrSuggestInteractionProfileBindings(instance, &ipsb));
+    {
+        XrCapsFacts facts = *xrCapsFacts();
+        facts.trackedControllers = controllers ? XRCAP_YES : XRCAP_NO;
+        xrCapsSetFacts(&facts);
+    }
 
     // The hand test's set (xrhand.c, hand interaction profile only) is attached in the same call:
     // xrAttachSessionActionSets can be called once per session.
     XrActionSet sets[2] = {actionSet, XR_NULL_HANDLE};
     handActionSet = xrHandSetup(pxrGetInstanceProcAddr, instance, systemId, session, localSpace, handPath);
     if (handActionSet) sets[1] = handActionSet;
+    if (!controllers)
+    {
+        if (!handActionSet && !htSourceAvailable()) { LOGE("neither controllers nor hand tracking: no input"); return 0; }
+        LOGI("no controller bindings: bare hands only");
+    }
     XrSessionActionSetsAttachInfo ai = {XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     ai.countActionSets = handActionSet ? 2 : 1;
     ai.actionSets = sets;
@@ -1509,6 +1595,7 @@ static void updateCaptions(void)
         return;
     }
     n = subXrCaptionRects(captionRect, CAPTION_MAX);
+    if (permissionHintDrawn && n < CAPTION_MAX) memcpy(captionRect[n++], permissionHintRect, sizeof(captionRect[0]));
     for (i = j = 0; i < n; i++)
     {   // on screen, not empty
         int *r = captionRect[i];
@@ -2937,6 +3024,34 @@ static void updateInput(XrTime time, XrDuration period)
 /*-----------------------------------------------------------------------------
     Stereo views
 -----------------------------------------------------------------------------*/
+// The eyes' field of view to xrcaps and the log: at the first valid frame, and if it changes.
+static void reportFov(void)
+{
+    const XrCapsFacts *known = xrCapsFacts();
+    float t[EYE_COUNT][4];
+    int changed = 0;
+    for (int eye = 0; eye < EYE_COUNT; eye++)
+    {
+        const XrFovf *f = &eyeViews[eye].fov;
+        t[eye][0] = tanf(f->angleLeft);
+        t[eye][1] = tanf(f->angleRight);
+        t[eye][2] = tanf(f->angleDown);
+        t[eye][3] = tanf(f->angleUp);
+        for (int i = 0; i < 4; i++) changed |= fabsf(t[eye][i] - known->fovTan[eye][i]) > 0.01f;
+    }
+    if (!changed) return;
+    for (int eye = 0; eye < EYE_COUNT; eye++)
+    {
+        const XrFovf *f = &eyeViews[eye].fov;
+        const float deg = 180.0f / (float)M_PI;
+        LOGI("eye %d fov: left %.1f right %.1f down %.1f up %.1f deg", eye, f->angleLeft * deg, f->angleRight * deg,
+             f->angleDown * deg, f->angleUp * deg);
+    }
+    XrCapsFacts facts = *known;
+    memcpy(facts.fovTan, t, sizeof(t));
+    xrCapsSetFacts(&facts);
+}
+
 static void locateEyes(XrTime time)
 {
     eyeViewsValid = 0;
@@ -2950,6 +3065,7 @@ static void locateEyes(XrTime time)
     const XrViewStateFlags need = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
     eyeViewsValid = (vs.viewStateFlags & need) == need;
     memcpy(eyeViewsSubmit, eyeViews, sizeof(eyeViews));
+    if (eyeViewsValid) reportFov();
 
     // Debug: render as if the head were turned by debug.hw.headyaw degrees (left positive) about
     // the LOCAL origin, while the layer keeps the real pose: the headset shows what the player
@@ -3322,11 +3438,36 @@ int xrPointerRay(float unitsPerMetre, float origin[3], float direction[3])
     return 1;
 }
 
+// Hand tracking permission, about once a second: until the player allows it, and never on a device
+// that doesn't ask for it. Without it and without a controller in use, show the hint.
+static void updatePermission(void)
+{
+    static Uint32 last;
+    static int polled, state, without;
+    Uint32 now = SDL_GetTicks();
+    if (!xrCapsPolicy()->handPermissionHint) permissionHint = without = 0;
+    if (polled && now - last < PERMISSION_POLL_MS) return;
+    last = now;
+    if (!polled || state == 0)
+    {
+        state = androidHandPermission();
+        htSourcePermission(state);
+        polled = 1;
+    }
+    // (only while we have the input: otherwise a controller reads as inactive; twice in a row,
+    // as one may need a moment after the start)
+    if (!xrCapsPolicy()->handPermissionHint || sessionState != XR_SESSION_STATE_FOCUSED) return;
+    without = actionActive(triggerAction, HAND_LEFT) || actionActive(triggerAction, HAND_RIGHT) ? 0 : without + 1;
+    if ((without >= 2) != permissionHint) LOGI("hand permission hint %s", permissionHint ? "off" : "on");
+    permissionHint = without >= 2;
+}
+
 int xrFrameBegin(void)
 {
     if (!xrActive) return 1;
 
     pollEvents();
+    xrCapsFrame();
     passCount = debugTwoPasses ? 2 : 1;
 
     // Frame rate over 2-second windows; logged every 10 seconds.
@@ -3446,6 +3587,7 @@ int xrFrameBegin(void)
     passesDone = 0;
 
     updateInput(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod);
+    updatePermission();
     locateEyes(frameState.predictedDisplayTime);
     stereoFrame = stereoMode && eyeViewsValid && frameState.shouldRender;
     if (stereoFrame) passCount = EYE_COUNT + 1;     // left eye, right eye, screen
@@ -3457,7 +3599,9 @@ void xrPassEnd(int pass)
     if (!inFrame || !frameState.shouldRender || pass < 0 || pass >= passCount) return;
     if (passesDone & (1u << pass)) return;     // (the last pass, copied early for the radial menu)
     if (pass == passCount - 1)
-    {
+    {   // (stereoFrame: not in a flush outside the render task, whose GL state isn't the 2D one)
+        permissionHintDrawn = permissionHint && stereoFrame && !menuOpen;
+        if (permissionHintDrawn) xrMenuPermissionHintDraw(permissionHintRect);
         updatePanel();
         updateCaptions();
     }
@@ -3473,6 +3617,17 @@ void xrPassEndStereo(void)
     copyFrameToSwapchain(0, 0);
     copyFrameToSwapchain(1, w);
     passesDone |= 3u;
+}
+
+// xrcaps' choice: opaque where offered, or if the runtime's modes couldn't be read.
+static XrEnvironmentBlendMode blendMode(void)
+{
+    switch (xrCapsPolicy()->displayMode)
+    {
+        case XRDISPLAY_ADDITIVE:    return XR_ENVIRONMENT_BLEND_MODE_ADDITIVE;
+        case XRDISPLAY_ALPHA_BLEND: return XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
+        default:                    return XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    }
 }
 
 static void endFrame(void)
@@ -3647,7 +3802,7 @@ static void endFrame(void)
 
     XrFrameEndInfo fei = {XR_TYPE_FRAME_END_INFO};
     fei.displayTime = frameState.predictedDisplayTime;
-    fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    fei.environmentBlendMode = blendMode();
     fei.layerCount = layerCount;
     fei.layers = layers;
     XR_CHECK(pxrEndFrame(session, &fei));

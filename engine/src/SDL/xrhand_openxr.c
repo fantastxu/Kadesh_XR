@@ -35,6 +35,7 @@
 
 #include <SDL2/SDL.h>
 
+#include "xrcaps.h"
 #include "xrhand.h"
 #include "xrhandsrc.h"
 
@@ -52,12 +53,15 @@ _Static_assert(XR_HAND_JOINT_COUNT_EXT == HT_JOINT_COUNT && XR_HAND_JOINT_LITTLE
     X(xrCreateReferenceSpace) X(xrLocateSpace) X(xrCreateActionSpace)
 #define HAND_DECLARE(name) static PFN_##name p##name;
 HAND_FUNCS(HAND_DECLARE)
+static PFN_xrGetInstanceProcAddr getProcAddr;
 static PFN_xrCreateHandTrackerEXT pxrCreateHandTrackerEXT;
+static PFN_xrDestroyHandTrackerEXT pxrDestroyHandTrackerEXT;
 static PFN_xrLocateHandJointsEXT pxrLocateHandJointsEXT;
 static PFN_xrResumeSimultaneousHandsAndControllersTrackingMETA pxrResumeSimultaneous;
 static PFN_xrPauseSimultaneousHandsAndControllersTrackingMETA pxrPauseSimultaneous;
 
 static XrInstance instance;
+static XrSystemId handSystem;
 static XrSession session;
 static XrSpace localSpace, viewSpace;
 static XrPath handPath[2];
@@ -203,50 +207,60 @@ static int suggestBindings(int withMicro)
     return XR_OK(pxrSuggestInteractionProfileBindings(instance, &ipsb));
 }
 
-XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystemId systemId,
-                        XrSession sess, XrSpace local, const XrPath handPaths[2])
+// Does the system track hands (now: a runtime may say no until the player allows it)?
+static void querySystem(void)
+{
+    XrSystemHandTrackingPropertiesEXT ht = {XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
+    XrSystemProperties sp = {XR_TYPE_SYSTEM_PROPERTIES};
+    sp.next = &ht;
+    if (XR_OK(pxrGetSystemProperties(instance, handSystem, &sp)))
+        systemSupportsHands = ht.supportsHandTracking != XR_FALSE;
+    LOGI("system %s, hand tracking %s", sp.systemName, systemSupportsHands ? "supported" : "not supported");
+    if (systemSupportsHands &&
+        (!XR_OK(getProcAddr(instance, "xrCreateHandTrackerEXT", (PFN_xrVoidFunction *)&pxrCreateHandTrackerEXT)) ||
+         !XR_OK(getProcAddr(instance, "xrDestroyHandTrackerEXT", (PFN_xrVoidFunction *)&pxrDestroyHandTrackerEXT)) ||
+         !XR_OK(getProcAddr(instance, "xrLocateHandJointsEXT", (PFN_xrVoidFunction *)&pxrLocateHandJointsEXT))))
+    {
+        systemSupportsHands = 0;
+    }
+}
+
+static void reportCaps(void)
+{
+    XrCapsFacts facts = *xrCapsFacts();
+    facts.handJoints = systemSupportsHands ? XRCAP_YES : XRCAP_NO;
+    facts.microgestures = microBound ? XRCAP_YES : XRCAP_NO;
+    facts.systemMenuGesture = haveAim ? XRCAP_YES : XRCAP_NO;   // (the aim state's MENU_PRESSED bit)
+    xrCapsSetFacts(&facts);
+}
+
+static XrActionSet setupInput(void)
 {
     int m;
-    instance = inst;
-    session = sess;
-    localSpace = local;
-    handPath[0] = handPaths[0];
-    handPath[1] = handPaths[1];
 
 #define HAND_LOAD(name) \
-    if (!XR_OK(gpa(instance, #name, (PFN_xrVoidFunction *)&p##name))) return XR_NULL_HANDLE;
+    if (!XR_OK(getProcAddr(instance, #name, (PFN_xrVoidFunction *)&p##name))) return XR_NULL_HANDLE;
     HAND_FUNCS(HAND_LOAD)
 #undef HAND_LOAD
 
     if (haveHandTracking)
     {
-        XrSystemHandTrackingPropertiesEXT ht = {XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
-        XrSystemProperties sp = {XR_TYPE_SYSTEM_PROPERTIES};
-        sp.next = &ht;
-        if (XR_OK(pxrGetSystemProperties(instance, systemId, &sp)))
-            systemSupportsHands = ht.supportsHandTracking != XR_FALSE;
-        LOGI("system %s, hand tracking %s", sp.systemName, systemSupportsHands ? "supported" : "not supported");
+        querySystem();
         if (haveSimultaneous)
         {
             XrSystemSimultaneousHandsAndControllersPropertiesMETA shc =
                 {XR_TYPE_SYSTEM_SIMULTANEOUS_HANDS_AND_CONTROLLERS_PROPERTIES_META};
             XrSystemProperties sp2 = {XR_TYPE_SYSTEM_PROPERTIES};
             sp2.next = &shc;
-            if (XR_OK(pxrGetSystemProperties(instance, systemId, &sp2)) && shc.supportsSimultaneousHandsAndControllers &&
-                XR_OK(gpa(instance, "xrResumeSimultaneousHandsAndControllersTrackingMETA",
+            if (XR_OK(pxrGetSystemProperties(instance, handSystem, &sp2)) && shc.supportsSimultaneousHandsAndControllers &&
+                XR_OK(getProcAddr(instance, "xrResumeSimultaneousHandsAndControllersTrackingMETA",
                           (PFN_xrVoidFunction *)&pxrResumeSimultaneous)) &&
-                XR_OK(gpa(instance, "xrPauseSimultaneousHandsAndControllersTrackingMETA",
+                XR_OK(getProcAddr(instance, "xrPauseSimultaneousHandsAndControllersTrackingMETA",
                           (PFN_xrVoidFunction *)&pxrPauseSimultaneous)))
             {
                 simultaneousSupported = 1;
             }
             LOGI("simultaneous hands and controllers: %s", simultaneousSupported ? "supported" : "not supported");
-        }
-        if (systemSupportsHands &&
-            (!XR_OK(gpa(instance, "xrCreateHandTrackerEXT", (PFN_xrVoidFunction *)&pxrCreateHandTrackerEXT)) ||
-             !XR_OK(gpa(instance, "xrLocateHandJointsEXT", (PFN_xrVoidFunction *)&pxrLocateHandJointsEXT))))
-        {
-            systemSupportsHands = 0;
         }
     }
 
@@ -298,6 +312,22 @@ XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystem
     }
     LOGI("hand action set ready: hand_interaction_ext bindings%s", microBound ? " with microgestures" : "");
     return handSet;
+}
+
+XrActionSet xrHandSetup(PFN_xrGetInstanceProcAddr gpa, XrInstance inst, XrSystemId systemId,
+                        XrSession sess, XrSpace local, const XrPath handPaths[2])
+{
+    XrActionSet set;
+    getProcAddr = gpa;
+    instance = inst;
+    handSystem = systemId;
+    session = sess;
+    localSpace = local;
+    handPath[0] = handPaths[0];
+    handPath[1] = handPaths[1];
+    set = setupInput();
+    reportCaps();
+    return set;
 }
 
 void xrHandProfileChanged(void)
@@ -385,12 +415,44 @@ int htSourceStart(void)
     for (i = 0; i < 2; i++)
     {
         XrHandTrackerCreateInfoEXT ci = {XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
+        if (tracker[i]) continue;       // (from an attempt that failed for the other hand)
         ci.hand = i ? XR_HAND_RIGHT_EXT : XR_HAND_LEFT_EXT;
         ci.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
         if (!XR_OK(pxrCreateHandTrackerEXT(session, &ci, &tracker[i]))) trackersOk = 0;
     }
     LOGI("hand trackers %s", trackersOk ? "created" : "FAILED");
     return trackersOk;
+}
+
+void htSourcePermission(int state)
+{
+    static int last = -1;
+    XrCapsFacts facts = *xrCapsFacts();
+    facts.handPermission = state > 0 ? XRCAP_YES : state == 0 ? XRCAP_NO : XRCAP_UNKNOWN;
+    xrCapsSetFacts(&facts);
+    if (state > 0 && last <= 0)
+    {   // (also at the first call: it may have been granted after the setup asked the system)
+        LOGI("hand tracking permission granted");
+        if (haveHandTracking && !systemSupportsHands)
+        {
+            querySystem();
+            reportCaps();
+        }
+        // Trackers made while it was denied may exist and never deliver anything: make them anew.
+        if (trackersTried && (last == 0 || !trackersOk))
+        {
+            int i;
+            for (i = 0; i < 2; i++)
+            {
+                if (tracker[i]) XR_OK(pxrDestroyHandTrackerEXT(tracker[i]));
+                tracker[i] = XR_NULL_HANDLE;
+            }
+            trackersTried = trackersOk = 0;
+            htSourceStart();
+        }
+        xrHandProfileChanged();
+    }
+    last = state;
 }
 
 static HtPose pose(XrPosef p)

@@ -1,0 +1,70 @@
+#ifndef ___XRCAPS_H
+#define ___XRCAPS_H
+
+/*=============================================================================
+    xrcaps: what the XR device can do (AU-0.1, Docs/xr-device-caps-design.md).
+
+    Facts are what the platform reports: each platform's own code fills them
+    (OpenXR: xr.c and xrhand_openxr.c), any time, as they become known. Policy
+    is what the game does about them: derived here by one pure function, read by
+    everybody else. The game never asks which device it runs on; systemName is
+    for the log only. "Unknown" is a value of its own and never read as "yes".
+
+    Built on every platform. No OpenXR, Android or GL types here. Game thread only.
+
+    Debug override: debug.hw.xrcaps (Android property, re-read twice a second)
+    or HW_XR_CAPS (environment, read once), "key=value,...". An override
+    replaces the reported fact, so the real policy runs. Keys: micro, menu,
+    joints, perm, controllers (1 yes, 0 no, -1 unknown), fov (vertical degrees).
+=============================================================================*/
+
+typedef enum { XRCAP_UNKNOWN = -1, XRCAP_NO = 0, XRCAP_YES = 1 } XrCap;
+typedef enum { XRDISPLAY_UNKNOWN, XRDISPLAY_OPAQUE, XRDISPLAY_ADDITIVE, XRDISPLAY_ALPHA_BLEND,
+               XRDISPLAY_COUNT } XrDisplayMode;
+
+typedef struct
+{
+    char  systemName[128];          // for the log only
+    // display
+    unsigned displayModes;          // bit (1 << XrDisplayMode) per mode the platform offers; 0 = not known
+    float fovTan[2][4];             // per eye: left, right, down, up tangents (left, down negative); 0 = not known yet
+    int   eyeWidth, eyeHeight;      // recommended size; 0 = not known yet
+    // input
+    XrCap handJoints;               // the 26 joints of xrhandsrc.h
+    XrCap handPermission;           // the player allowed hand tracking (unknown: the platform doesn't ask)
+    XrCap microgestures;            // thumb tap / swipe events
+    XrCap systemMenuGesture;        // the platform reports its menu gesture to us
+    XrCap trackedControllers;       // 6DoF controllers can be bound
+} XrCapsFacts;
+
+enum { XRHANDBIND_NO_MICRO, XRHANDBIND_MICRO };
+
+typedef struct
+{
+    XrDisplayMode displayMode;      // what to submit
+    float uiFovDeg;                 // vertical HUD angle (logged only until AU-3)
+    int   handBindings;             // XRHANDBIND_* (logged only until AU-4)
+    int   menuGestureFromJoints;    // recognize the menu gesture ourselves (logged only until AU-4)
+    int   handPermissionHint;       // tell a player without controllers to allow hand tracking
+    int   showControllerHelp;       // help pages: the controllers' page
+    int   showMicroHelp;            // help pages: thumb taps and swipes
+} XrCapsPolicy;
+
+// The facts as reported so far (without overrides). To report: copy, change, xrCapsSetFacts.
+const XrCapsFacts *xrCapsFacts(void);
+// A change derives the policy again, bumps the version and logs both.
+void xrCapsSetFacts(const XrCapsFacts *facts);
+const XrCapsPolicy *xrCapsPolicy(void);
+// Changes with every change of facts or override: users that cache something compare it.
+int xrCapsVersion(void);
+// Once per frame: follows the debug override.
+void xrCapsFrame(void);
+
+// Everything unknown.
+void xrCapsFactsInit(XrCapsFacts *facts);
+// Pure: the policy for these facts.
+void xrCapsDerive(const XrCapsFacts *facts, XrCapsPolicy *out);
+// Put an override ("micro=0,menu=0,fov=40") into facts. Returns how many items it didn't understand.
+int xrCapsOverride(const char *spec, XrCapsFacts *facts);
+
+#endif

@@ -20,6 +20,7 @@
 #include "mouse.h"
 #include "prim2d.h"
 #include "render.h"
+#include "rlpart.h"
 #include "xrctlpage.h"
 #include "FontReg.h"
 #include "texreg.h"
@@ -212,6 +213,41 @@ void xrMenuDraw(void)
     fontPrint(l.panel.x0 + PANEL_PAD, l.hintY, COL_HINT, (char *)xrMenuHint());
 
     fontMakeCurrent(old);
+}
+
+/*-----------------------------------------------------------------------------
+    Hand tracking permission hint: two lines on a dark backing (as the captions
+    have), in the upper part of the window, clear of the subtitles.
+-----------------------------------------------------------------------------*/
+void xrMenuPermissionHintDraw(int rect[4])
+{
+    static char *line[2] = {"Kadesh XR needs hand tracking.",
+                            "Allow it in Settings > Apps > Kadesh XR > Permissions."};
+    fonthandle old = fontMakeCurrent(ghDefaultFont);
+    bool32 wasPrimMode = primModeEnabled;
+    sdword lh = fontHeight(" ") + 4, w = max(fontWidth(line[0]), fontWidth(line[1])), i;
+    rectangle r;
+
+    r.x0 = (MAIN_WindowWidth - w) / 2 - 12;
+    r.y0 = MAIN_WindowHeight / 5;
+    r.x1 = r.x0 + w + 24;
+    r.y1 = r.y0 + 2 * lh + 16;
+    primModeSet2();
+    rlPartDeferPass(TRUE);
+    rndTextureEnable(FALSE);
+    primRectTranslucent2(&r, colRGBA(0, 0, 0, 200));
+    for (i = 0; i < 2; i++)
+    {
+        fontPrint((MAIN_WindowWidth - fontWidth(line[i])) / 2, r.y0 + 8 + i * lh, COL_NAME, line[i]);
+    }
+    rlPartDeferPass(FALSE);
+    if (!wasPrimMode) primModeClear2();
+    glFlush();                          // (gl4es) submit before xr.c copies the pixels
+    fontMakeCurrent(old);
+    rect[0] = r.x0;
+    rect[1] = r.y0;
+    rect[2] = r.x1;
+    rect[3] = r.y1;
 }
 
 /*-----------------------------------------------------------------------------

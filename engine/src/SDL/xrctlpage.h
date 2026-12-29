@@ -29,7 +29,8 @@
 // <data>/xr-hands.cfg) so it never goes stale, the system menu gesture and the radial menu by hand.
 enum { XRCTL_PAGE_CONTROLLERS, XRCTL_PAGE_RADIAL, XRCTL_PAGE_HANDS, XRCTL_PAGE_COUNT };
 
-// the page shown now (the options' first tab toggles CONTROLLERS / HANDS)
+// the page shown now (the options' first tab toggles CONTROLLERS / HANDS; on a device without tracked
+// controllers, xrcaps.h, it is always HANDS). Microgesture rows are left out where there are none.
 int xrCtlPageCurrent(void);
 
 // register the region's draw callback with the front end (once; before its screen starts)

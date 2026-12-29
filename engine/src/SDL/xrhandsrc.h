@@ -74,6 +74,9 @@ typedef struct
 // Implemented by the data source.
 int htSourceAvailable(void);                    // the system can track hands at all
 int htSourceStart(void);                        // create trackers (first use); 1 ok
+// The player's permission for hand tracking: 1 granted, 0 not granted, -1 this device doesn't ask for
+// it. When it turns to granted, trackers created or tried before that are made anew.
+void htSourcePermission(int state);
 const char *htSourceName(void);                 // e.g. "openxr"
 const char *htSourceInfo(void);                 // one line for the summary header (extensions etc.)
 const char *htSourceProfile(int hand);          // current input profile of a hand ("none" if unknown)

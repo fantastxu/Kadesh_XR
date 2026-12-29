@@ -28,6 +28,7 @@
 #include "prim2d.h"
 #include "Region.h"
 #include "render.h"
+#include "xrcaps.h"
 #include "xrglyph.h"
 #include "xrradial.h"
 #ifdef HW_ENABLE_XR
@@ -466,21 +467,32 @@ static const ctlrow defaultHandRows[2][12] =
 };
 #endif
 
+// (the hand binding table's names for microgestures all start like this)
+static bool32 rowIsMicro(const char *part)
+{
+    return strncmp(part, "THUMB ", 6) == 0;
+}
+
 #define HAND_ROWS_MAX 16
 static void handRows(int role, ctlrow *rows)
 {
     static char text[2][HAND_ROWS_MAX][2][96];
-    int n = 0;
+    const bool32 micro = xrCapsPolicy()->showMicroHelp;     // no thumb taps and swipes: leave them out
+    int n = 0, i;
 #ifdef HW_ENABLE_XR
-    while (n < HAND_ROWS_MAX - 1 &&
-           xrHandsHelpRow(role, n, text[role][n][0], sizeof(text[0][0][0]), text[role][n][1], sizeof(text[0][0][1])))
+    for (i = 0; n < HAND_ROWS_MAX - 1 &&
+           xrHandsHelpRow(role, i, text[role][n][0], sizeof(text[0][0][0]), text[role][n][1], sizeof(text[0][0][1])); i++)
     {
+        if (!micro && rowIsMicro(text[role][n][0])) continue;
         rows[n].part = text[role][n][0];
         rows[n].action = text[role][n][1];
         n++;
     }
 #else
-    for (; defaultHandRows[role][n].part != NULL; n++) rows[n] = defaultHandRows[role][n];
+    for (i = 0; defaultHandRows[role][i].part != NULL; i++)
+    {
+        if (micro || !rowIsMicro(defaultHandRows[role][i].part)) rows[n++] = defaultHandRows[role][i];
+    }
     (void)text;
 #endif
     rows[n].part = NULL;
@@ -495,14 +507,20 @@ static const ctlrow handMenuRows[] =
     {NULL}
 };
 
-static const ctlrow handRadialRows[] =
+// with (0) and without (1) microgestures
+#define HAND_RADIAL_ROWS(back) \
+{ \
+    {"OPEN",   "> PALM UP, HOLD IT"}, \
+    {"PICK",   "< RAY + PINCH, OR TOUCH IT WITH THE < INDEX TIP"}, \
+    {"BACK",   back}, \
+    {"CLOSE",  "> PALM DOWN"}, \
+    {"GROUPS", "PINCH THE CENTRE: SELECT, ASSIGN, ADD, FOCUS"}, \
+    {NULL} \
+}
+static const ctlrow handRadialRows[2][6] =
 {
-    {"OPEN",   "> PALM UP, HOLD IT"},
-    {"PICK",   "< RAY + PINCH, OR TOUCH IT WITH THE < INDEX TIP"},
-    {"BACK",   "< THUMB SWIPE BACK, OR PINCH THE CENTRE"},
-    {"CLOSE",  "> PALM DOWN"},
-    {"GROUPS", "PINCH THE CENTRE: SELECT, ASSIGN, ADD, FOCUS"},
-    {NULL}
+    HAND_RADIAL_ROWS("< THUMB SWIPE BACK, OR PINCH THE CENTRE"),
+    HAND_RADIAL_ROWS("PINCH THE CENTRE"),
 };
 
 static sdword drawHand(sdword x, sdword y, sdword w, bool32 leftHand)
@@ -534,6 +552,7 @@ static sdword drawHand(sdword x, sdword y, sdword w, bool32 leftHand)
 static sdword drawHands(sdword x, sdword y, sdword w)
 {
     sdword cw = (w - COLUMN_GAP) / 2, h = fontHeight(" ");
+    const ctlrow *radial = handRadialRows[xrCapsPolicy()->showMicroHelp ? 0 : 1];
     sdword lb, rb, bx, bw, by;
     lb = drawHand(x, y, cw, TRUE);
     rb = drawHand(x + cw + COLUMN_GAP, y, w - cw - COLUMN_GAP, FALSE);
@@ -543,9 +562,9 @@ static sdword drawHands(sdword x, sdword y, sdword w)
     bar(bx, by, bx + bw, by + h + 3);
     fontPrint(bx + 4, by + 2, COL_HEAD, "RADIAL MENU BY HAND");
     by += h + 5;
-    by = drawRows(handRadialRows, bx + 4, by, bw - 4, partWidth(handRadialRows, FALSE), FALSE);
-    // under the other column: the rule for mixing hands and controllers
-    {
+    by = drawRows(radial, bx + 4, by, bw - 4, partWidth(radial, FALSE), FALSE);
+    if (xrCapsPolicy()->showControllerHelp)
+    {   // under the other column: the rule for mixing hands and controllers
         sdword nx = lb <= rb ? x + cw + COLUMN_GAP : x, nw = lb <= rb ? w - cw - COLUMN_GAP : cw;
         sdword ny = max(lb, rb) + 8;
         ny += (h + rowGap) * printWrapped(nx + 4, ny, nw - 4, COL_ROLE,
@@ -590,9 +609,10 @@ sdword xrCtlPageDrawArea(int p, sdword x, sdword y, sdword w, sdword h)
     return pageHeight[p];
 }
 
+// (no controllers' page on a device without them: the hands' page instead)
 int xrCtlPageCurrent(void)
 {
-    return page;
+    return page == XRCTL_PAGE_CONTROLLERS && !xrCapsPolicy()->showControllerHelp ? XRCTL_PAGE_HANDS : page;
 }
 
 sdword xrCtlPageHeight(int p)
@@ -606,7 +626,7 @@ static void xrCtlPageDraw(featom *atom, regionhandle region)
     {
         return;
     }
-    xrCtlPageDrawArea(page, region->rect.x0, region->rect.y0, region->rect.x1 - region->rect.x0,
+    xrCtlPageDrawArea(xrCtlPageCurrent(), region->rect.x0, region->rect.y0, region->rect.x1 - region->rect.x0,
                       region->rect.y1 - region->rect.y0);
 }
 
@@ -615,6 +635,13 @@ void xrCtlPageRegister(void)
     static bool32 registered = FALSE;
     if (!registered)
     {
+#ifndef HW_ENABLE_XR
+        // The Mac preview has no device to report anything: show everything (HW_XR_CAPS still applies).
+        XrCapsFacts facts = *xrCapsFacts();
+        facts.trackedControllers = XRCAP_YES;
+        facts.microgestures = XRCAP_YES;
+        xrCapsSetFacts(&facts);
+#endif
         feDrawCallbackAdd(XRCTL_REGION_NAME, xrCtlPageDraw);
         registered = TRUE;
     }
@@ -626,6 +653,7 @@ void xrCtlPageShow(int p)
     sdword i;
 
     page = p >= 0 && p < XRCTL_PAGE_COUNT ? p : XRCTL_PAGE_CONTROLLERS;
+    page = xrCtlPageCurrent();
     dbgMessagef("xrctlpage: page %d (%s)", page, page == XRCTL_PAGE_RADIAL ? "radial menu" : page == XRCTL_PAGE_HANDS ? "hands" : "controllers");
     feRenderEverything = TRUE;
     if (feStackIndex < 0 || (screen = feStack[feStackIndex].screen) == NULL)

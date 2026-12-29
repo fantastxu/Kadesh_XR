@@ -36,6 +36,10 @@ const char *xrMenuCloseLabel(void);     // CLOSE, or BACK on a sub-page
 const char *xrMenuHint(void);
 float xrFramesPerSecond(void);
 
+// A hint that hand tracking isn't allowed (xr.c: Android XR, no controller in use), drawn over the
+// finished final pass. rect: the window pixels it covers, x0, y0, x1, y1 (y down).
+void xrMenuPermissionHintDraw(int rect[4]);
+
 #endif
 
 #endif

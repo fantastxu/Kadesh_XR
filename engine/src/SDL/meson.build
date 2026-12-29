@@ -22,6 +22,7 @@ src_sdl = files(
     'sstream.c',
     'texreg.c',
     'utility.c',
+    'xrcaps.c',
     'xrcmd.c',
     'xrctlpage.c',
     'xrfepatch.c',
