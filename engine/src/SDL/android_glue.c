@@ -12,6 +12,7 @@
 #include "android_glue.h"
 
 #include <android/log.h>
+#include <jni.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -181,6 +182,46 @@ void androidPlatformInit(void)
 {
     redirectStdioToLogcat();
     setupPaths();
+}
+
+/*-----------------------------------------------------------------------------
+    Hand tracking permission, see android_glue.h. The answer comes from
+    HomeworldActivity.handPermission(). If that call fails the result is -1, so
+    nothing waits for a permission that may never come.
+-----------------------------------------------------------------------------*/
+int androidHandPermission(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    jobject activity;
+    jclass cls;
+    jmethodID mid;
+    int result = -1;
+
+    if (env == NULL)
+    {
+        return -1;
+    }
+    activity = (jobject)SDL_AndroidGetActivity();   // a new local reference
+    if (activity == NULL)
+    {
+        return -1;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    mid = (*env)->GetMethodID(env, cls, "handPermission", "()I");
+    if (mid != NULL)
+    {
+        result = (*env)->CallIntMethod(env, activity, mid);
+    }
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionDescribe(env);     // to logcat
+        (*env)->ExceptionClear(env);
+        result = -1;
+    }
+    // The SDL thread never returns to Java, so local references must be freed here.
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+    return result;
 }
 
 /*-----------------------------------------------------------------------------

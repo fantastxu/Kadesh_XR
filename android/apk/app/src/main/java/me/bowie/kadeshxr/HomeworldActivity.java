@@ -9,6 +9,7 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 
 import org.libsdl.app.SDLActivity;
@@ -41,7 +42,41 @@ public class HomeworldActivity extends SDLActivity {
             startActivity(i);
         }
         super.onCreate(savedInstanceState);
-        if (missing) finish();
+        if (missing) {
+            finish();
+            return;
+        }
+        // Once per launch: with a saved state this is the same launch, recreated.
+        if (savedInstanceState == null && handPermission() == 0) {
+            Log.i("Homeworld", "asking for " + HAND_PERMISSION);
+            requestPermissions(new String[]{HAND_PERMISSION}, HAND_PERMISSION_REQUEST);
+        }
+    }
+
+    // Android XR gives hand joints only with this run-time permission. Quest doesn't have the
+    // system feature (it uses com.oculus.permission.HAND_TRACKING), so it is never asked there.
+    private static final String HAND_FEATURE = "android.hardware.xr.input.hand_tracking";
+    private static final String HAND_PERMISSION = "android.permission.HAND_TRACKING";
+    private static final int HAND_PERMISSION_REQUEST = 0x4857;  // SDL's own requests use 1
+
+    /**
+     * 1 granted, 0 not granted, -1 this device doesn't use the permission. Also called from the
+     * SDL thread through JNI (androidHandPermission() in android_glue.c).
+     */
+    public int handPermission() {
+        if (!getPackageManager().hasSystemFeature(HAND_FEATURE)) return -1;
+        return checkSelfPermission(HAND_PERMISSION) == PackageManager.PERMISSION_GRANTED ? 1 : 0;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == HAND_PERMISSION_REQUEST) {
+            // The game polls handPermission(), so there is nothing to pass on; only log it.
+            Log.i("Homeworld", HAND_PERMISSION + (handPermission() == 1 ? " granted" : " not granted"));
+        }
+        // SDL's native side ignores the request code: any result ends the request it is waiting
+        // for. Harmless here, since the game makes no permission requests through SDL.
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override

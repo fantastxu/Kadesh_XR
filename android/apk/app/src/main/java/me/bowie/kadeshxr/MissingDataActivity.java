@@ -19,8 +19,8 @@ import java.io.File;
 
 /**
  * Shown instead of the game when the game data is not on the headset. It is a plain 2D
- * activity (no com.oculus.intent.category.VR), so Quest opens it as a panel the player can
- * read; the immersive game would otherwise show a black view or quit.
+ * activity (no immersive category, home space on Android XR), so it opens as a panel the player
+ * can read; the immersive game would otherwise show a black view or quit.
  */
 public class MissingDataActivity extends Activity {
     /** The files the game needs, exactly as named on the (case-sensitive) device. */
@@ -126,7 +126,7 @@ public class MissingDataActivity extends Activity {
           .append("(Steam > Library > Homeworld Remastered Collection > Manage > Browse local files).\n")
           .append("Rename homeworld.big to Homeworld.big (with a capital H).\n\n")
           .append("Copy them to this folder on the headset:\n    ").append(devicePath).append('\n')
-          .append("(with the headset connected to a computer by USB: Quest 3 > Android > data > ")
+          .append("(with the headset connected to a computer by USB: open the headset's storage, then Android > data > ")
           .append(getPackageName()).append(" > files)\n\n")
           .append("Step-by-step guide and helper scripts for Windows, macOS and Linux:\n    ")
           .append(INSTALL_URL).append("\n\n")

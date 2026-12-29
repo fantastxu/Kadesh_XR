@@ -9,6 +9,11 @@
 
 void androidPlatformInit(void);
 void androidInputProbeStart(void);  // after SDL is initialized
+
+// Android XR's run-time permission for hand joints (android.permission.HAND_TRACKING), which
+// HomeworldActivity asks for at launch. 1 granted, 0 not granted, -1 this device doesn't use
+// that permission (Quest). Cheap enough to poll about once a second; call it from the SDL thread.
+int androidHandPermission(void);
 #endif
 
 #endif
