@@ -1,6 +1,6 @@
 # XR device capability module (`xrcaps`)
 
-> Version: 2026-12-28 · Status: **design, not implemented** · First built in AU-0 of `aura-port-plan.md`, for Quest and Aura; shaped so Pico, PC VR and Apple Vision Pro (AVP) can fill it later.
+> Version: 2026-12-28 · Status: **first version implemented 2026-12-28 (`eb7be2b6`), checked on Quest 3** · Built in AU-0 of `aura-port-plan.md`, for Quest and Aura; shaped so Pico, PC VR and Apple Vision Pro (AVP) can fill it later.
 
 ## 1. Purpose
 
@@ -28,6 +28,8 @@ One place that answers "what can this device do", so game and UI code never ask 
 - Each platform fills `XrCapsFacts`. For OpenXR this stays in the existing files; no new abstraction over the OpenXR calls themselves.
 
 ## 3. Facts and policy (first version)
+
+As implemented, `xrcaps.h` differs from the sketch below: `dimming`, `requestDimming` and the settings argument of `xrCapsDerive` wait for AU-2; added are the policy `handPermissionHint` and `xrCapsFrame()` (follows the debug override).
 
 ```c
 typedef enum { XRCAP_UNKNOWN = -1, XRCAP_NO = 0, XRCAP_YES = 1 } XrCap;

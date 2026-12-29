@@ -1,6 +1,6 @@
 # XREAL Aura (Android XR) port plan
 
-> Version: 2026-12-28 · Status: **plan, nothing implemented; the game has never run on the Aura** · Resume at the first unchecked task; tick it with date + commit.
+> Version: 2026-12-28 · Status: **AU-0 done (2026-12-28), next AU-1; the game has never run on the Aura** · Resume at the first unchecked task; tick it with date + commit.
 
 Evidence tags: **[device]** read from the Aura over adb · **[code]** read in this repo · **[doc]** vendor documentation · **[assumed]** inference, to be checked at the stage named.
 
@@ -53,20 +53,20 @@ Order: AU-0 → AU-1 → AU-2 and AU-3 → AU-4 → AU-6 → AU-7 (AU-5 was drop
 
 One commit per task, in this order.
 
-- [ ] **AU-0.1 Capability module** (`xrcaps.h/.c`, new; design in `xr-device-caps-design.md`). Facts filled from `xr.c` and `xrhand_openxr.c`; policy gives today's Quest values. Users in AU-0: blend mode and the controller / microgesture help flags. `uiFovDeg` is computed and logged but stays 60. `scripts/test-xrcaps.sh`, `debug.hw.xrcaps`.
-- [ ] **AU-0.2 Blend mode** (`xr.c`): load `xrEnumerateEnvironmentBlendModes`, pass the list to `xrcaps`, use the policy's mode in `endFrame` instead of the fixed `OPAQUE`.
-- [ ] **AU-0.3 Startup that doesn't give up** (`xr.c`): `createActions` goes on when the Touch binding suggestion is refused (`trackedControllers = NO`); it stops only if there is neither a controller nor a hand input. Read the swapchain image count first instead of assuming at most 8. Log runtime name and version, recommended size, per-eye FOV (first valid frame), blend modes, swapchain formats and the two GL extensions we rely on.
-- [ ] **AU-0.4 Manifest** (`AndroidManifest.xml`):
+- [x] (2026-12-28, eb7be2b6) **AU-0.1 Capability module** (`xrcaps.h/.c`, new; design in `xr-device-caps-design.md`). Facts filled from `xr.c` and `xrhand_openxr.c`; policy gives today's Quest values. Users in AU-0: blend mode and the controller / microgesture help flags. `uiFovDeg` is computed and logged but stays 60. `scripts/test-xrcaps.sh`, `debug.hw.xrcaps`.
+- [x] (2026-12-28, eb7be2b6) **AU-0.2 Blend mode** (`xr.c`): load `xrEnumerateEnvironmentBlendModes`, pass the list to `xrcaps`, use the policy's mode in `endFrame` instead of the fixed `OPAQUE`.
+- [x] (2026-12-28, eb7be2b6) **AU-0.3 Startup that doesn't give up** (`xr.c`): `createActions` goes on when the Touch binding suggestion is refused (`trackedControllers = NO`); it stops only if there is neither a controller nor a hand input. Read the swapchain image count first instead of assuming at most 8. Log runtime name and version, recommended size, per-eye FOV (first valid frame), blend modes, swapchain formats and the two GL extensions we rely on.
+- [x] (2026-12-28, 76f98c2f) **AU-0.4 Manifest** (`AndroidManifest.xml`):
   - `org.khronos.openxr.intent.category.IMMERSIVE_HMD` next to `com.oculus.intent.category.VR`
   - activity property `android.window.PROPERTY_XR_ACTIVITY_START_MODE` = `XR_ACTIVITY_START_MODE_FULL_SPACE_UNMANAGED`
   - `<uses-native-library android:name="libopenxr.google.so" android:required="false" />`
-  - `uses-feature` `android.software.xr.api.openxr` and `android.hardware.xr.input.hand_tracking`, `required="false"`; `android.hardware.vr.headtracking` to `required="false"`
+  - `uses-feature` `android.software.xr.api.openxr` and `android.hardware.xr.input.hand_tracking`, `required="false"`. `android.hardware.vr.headtracking` stays `required="true"`: Meta demands it for immersive apps, `false` allows 3DoF, and sideloading does not check it; revisit only for a Play release
   - `<uses-permission android:name="android.permission.HAND_TRACKING" />`
   - checked in the built APK with `aapt2 dump`
-- [ ] **AU-0.5 Hand permission** (`HomeworldActivity.java`, `xrhand_openxr.c`): ask once in `onCreate` when the device has `android.hardware.xr.input.hand_tracking`, the permission is missing and the game data is present. Never ask on Quest. The trackers are created at first use, but a failed creation is remembered for good (`trackersTried`): try again once the permission is granted. If refused: a hint in the headset saying that hands are needed and where to allow them.
-- [ ] **AU-0.6 Pinch fallback per finger** (`xrhands.c` `pinch()`): today the runtime's strengths are used for every finger as soon as the aim data is valid. If a finger's strength stays at 0 while its tip clearly touches the thumb, switch that finger to joint distance and log it. Without this, right-click and the modifier disc could fail silently.
-- [ ] **AU-0.7 Scripts**: `build-android.sh --install` and `push-gamedata.sh` take `--device <serial>` or `ANDROID_SERIAL`; with several devices and no choice they stop and list them. `--xr-operator` is refused on a non-Meta device. Text says "headset" instead of "Quest" where it applies to both.
-- [ ] **AU-0.8 Checks**: Mac build, Android debug build, `test-xrcaps.sh`. On Quest: starts immersive, same `xrcaps` policy as the old constants, controllers, hands with microgestures, switching between them, frame rate, missing-data panel. On Quest with `debug.hw.xrcaps micro=0`: thumb swipe rows gone from the help page.
+- [x] (2026-12-28, 76f98c2f, eb7be2b6) **AU-0.5 Hand permission** (`HomeworldActivity.java`, `xrhand_openxr.c`): ask once in `onCreate` when the device has `android.hardware.xr.input.hand_tracking`, the permission is missing and the game data is present. Never ask on Quest. The trackers are created at first use, but a failed creation is remembered for good (`trackersTried`): try again once the permission is granted. If refused: a hint in the headset saying that hands are needed and where to allow them.
+- [x] (2026-12-28, b63f1972) **AU-0.6 Pinch fallback per finger** (`xrhands.c` `pinch()`): today the runtime's strengths are used for every finger as soon as the aim data is valid. If a finger's strength stays at 0 while its tip clearly touches the thumb, switch that finger to joint distance and log it. Without this, right-click and the modifier disc could fail silently.
+- [x] (2026-12-28, 21d13b0f) **AU-0.7 Scripts**: `build-android.sh --install` and `push-gamedata.sh` take `--device <serial>` or `ANDROID_SERIAL`; with several devices and no choice they stop and list them. `--xr-operator` is refused on a non-Meta device. Text says "headset" instead of "Quest" where it applies to both.
+- [x] (2026-12-28, Quest 3, maintainer) **AU-0.8 Checks**: Mac build, Android debug build, `test-xrcaps.sh`. On Quest: starts immersive, same `xrcaps` policy as the old constants, controllers, hands with microgestures, switching between them, frame rate, missing-data panel. On Quest with `debug.hw.xrcaps micro=0`: thumb swipe rows gone from the help page.
 
 **Not in AU-0**: dimming (AU-2), HUD size (AU-3), new hand mapping and joint-based menu gesture (AU-4), installing on the Aura (AU-1). AU-0 therefore ends with an APK that should start on the Aura; only AU-1 can show that it does.
 
@@ -83,6 +83,12 @@ One commit per task, in this order.
 - [ ] Tools: does the glasses screenshot contain the immersive picture? Does `xr_inject_input_cli` reach an OpenXR app? Does rendering continue off the face?
 
 **Done when**: a table of measured values replaces every [assumed] in this document, AU-2 to AU-4 are confirmed or changed, and the maintainer decides whether hand tracking is good enough to go on.
+
+Left over from AU-0, to look at here:
+- the permission dialog over the starting app, and hands working right after it is allowed
+- a runtime may accept the Touch bindings although no such controller exists; the controllers' help page then still shows
+- the pinch fallback needs the joints' "position tracked" flags; does the Aura set them?
+- `systemMenuGesture` is assumed whenever `XR_FB_hand_tracking_aim` is offered; does the menu flag really arrive?
 
 ### AU-2: see-through display
 
@@ -140,6 +146,7 @@ Dropped by the maintainer on 2026-12-28 (AU-Q3). A gamepad has no pose, so aimin
 - [ ] Lesson text for hands without microgestures.
 - [ ] Help pages: the HANDS page opens first when there are no controllers.
 - [ ] Hint on first start on a device without controllers.
+- [ ] XR menu > CONTROLS without controllers: LEFT-HANDED still talks about controllers, and MIX HANDS AND CONTROLLERS is shown.
 - [ ] Complete tutorial run with hands only.
 
 ### AU-7: performance, polish, release
