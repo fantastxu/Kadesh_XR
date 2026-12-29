@@ -14,7 +14,8 @@
 #include <sys/system_properties.h>
 #endif
 
-#define UI_FOV_DEG      60.0f           // the game camera's vertical angle, which the HUD is laid out for
+#define VIEW_MARGIN_DEG 1.5f            // kept free at each edge of the view
+#define VIEW_MIN_DEG    5.0f            // ... but never less than this from the centre
 #define UI_ASPECT       (4.0f / 3.0f)   // the window's (1280 x 960)
 #define DEG_TO_RAD      0.017453293f
 #define OVERRIDE_FRAMES 36              // re-read the property twice a second
@@ -39,23 +40,81 @@ void xrCapsFactsInit(XrCapsFacts *facts)
     facts->trackedControllers = XRCAP_UNKNOWN;
 }
 
+// A view edge's tangent, less the margin kept free there.
+static float insideEdge(float edgeTan)
+{
+    float a = atanf(edgeTan) / DEG_TO_RAD - VIEW_MARGIN_DEG;
+    return tanf((a < VIEW_MIN_DEG ? VIEW_MIN_DEG : a) * DEG_TO_RAD);
+}
+
 // The HUD's vertical angle: the standard one, or as much as the view shows. The HUD is centred
 // ahead, so the narrower side counts; its left and right edge each need only one eye.
 static float uiFov(const XrCapsFacts *f)
 {
-    float t = tanf(UI_FOV_DEG * 0.5f * DEG_TO_RAD);
+    float t = tanf(XRCAPS_UI_FOV_DEG * 0.5f * DEG_TO_RAD);
     const float across[2] = {-f->fovTan[0][0], f->fovTan[1][1]};
     int fits = 1, eye, i;
     for (eye = 0; eye < 2; eye++)
     {
-        const float half[2] = {-f->fovTan[eye][2], f->fovTan[eye][3]};
-        for (i = 0; i < 2; i++)
+        const float half[3] = {-f->fovTan[eye][2], f->fovTan[eye][3], across[eye]};
+        for (i = 0; i < 3; i++)
         {
-            if (half[i] > 0.0f && half[i] < t) { t = half[i]; fits = 0; }
+            float room;
+            if (half[i] <= 0.0f) continue;      // not known
+            room = insideEdge(half[i]) / (i == 2 ? UI_ASPECT : 1.0f);
+            if (room < t) { t = room; fits = 0; }
         }
-        if (across[eye] > 0.0f && across[eye] / UI_ASPECT < t) { t = across[eye] / UI_ASPECT; fits = 0; }
     }
-    return fits ? UI_FOV_DEG : 2.0f * atanf(t) / DEG_TO_RAD;
+    return fits ? XRCAPS_UI_FOV_DEG : 2.0f * atanf(t) / DEG_TO_RAD;
+}
+
+// Degrees from straight ahead to a view edge, the smaller eye's; 0 = not known.
+static float viewDeg(float a, float b)
+{
+    float t = a < b ? a : b;
+    return t > 0.0f ? atanf(t) / DEG_TO_RAD : 0.0f;
+}
+
+static int viewNarrow(const XrCapsPolicy *p)
+{
+    return p->uiFovDeg < XRCAPS_UI_FOV_DEG && p->viewDownDeg > 0.0f && p->viewUpDeg > 0.0f;
+}
+
+float xrCapsCaptionFov(const XrCapsPolicy *p, float debugDeg)
+{
+    return debugDeg > 0.0f ? debugDeg : p->uiFovDeg;
+}
+
+float xrCapsHudFov(const XrCapsPolicy *p, int large, float debugDeg)
+{
+    return debugDeg > 0.0f ? debugDeg : large ? XRCAPS_UI_FOV_DEG : p->uiFovDeg;
+}
+
+float xrCapsScreenHeight(float fovDeg, float distance, float standardHeight)
+{
+    float h = 2.0f * distance * tanf(fovDeg * 0.5f * DEG_TO_RAD);
+    return h < standardHeight ? h : standardHeight;
+}
+
+float xrCapsCaptionDown(const XrCapsPolicy *p, float standardDeg, float halfDeg)
+{
+    float down;
+    if (!viewNarrow(p)) return standardDeg;
+    down = p->viewDownDeg - VIEW_MARGIN_DEG - halfDeg;
+    if (down < 0.0f) down = 0.0f;               // taller than the view: centred
+    return down < standardDeg ? down : standardDeg;
+}
+
+float xrCapsCaptionKeep(const XrCapsPolicy *p, float offsetDeg, float halfDeg)
+{
+    // (half the margin is slack: small head movements don't push the stack)
+    float low, high;
+    if (!viewNarrow(p)) return offsetDeg;
+    low = -(p->viewDownDeg - VIEW_MARGIN_DEG * 0.5f - halfDeg);
+    high = p->viewUpDeg - VIEW_MARGIN_DEG * 0.5f - halfDeg;
+    if (low > 0.0f) low = 0.0f;
+    if (high < 0.0f) high = 0.0f;
+    return offsetDeg < low ? low : offsetDeg > high ? high : offsetDeg;
 }
 
 void xrCapsDerive(const XrCapsFacts *facts, XrCapsPolicy *out)
@@ -69,6 +128,8 @@ void xrCapsDerive(const XrCapsFacts *facts, XrCapsPolicy *out)
                                                                            : XRDISPLAY_ALPHA_BLEND;
     }
     out->uiFovDeg = uiFov(facts);
+    out->viewDownDeg = viewDeg(-facts->fovTan[0][2], -facts->fovTan[1][2]);
+    out->viewUpDeg = viewDeg(facts->fovTan[0][3], facts->fovTan[1][3]);
     out->handBindings = facts->microgestures == XRCAP_YES ? XRHANDBIND_MICRO : XRHANDBIND_NO_MICRO;
     out->menuGestureFromJoints = facts->systemMenuGesture != XRCAP_YES && facts->handJoints == XRCAP_YES;
     out->handPermissionHint = facts->handPermission == XRCAP_NO;
@@ -167,7 +228,7 @@ static void logState(void)
            capName(f->handJoints), capName(f->handPermission), capName(f->microgestures),
            capName(f->systemMenuGesture), capName(f->trackedControllers),
            override[0] ? ", override " : "", override);
-    printf("xrcaps: %d policy: display %s, ui fov %.1f (60 used), hand bindings %s, menu gesture from joints %d,"
+    printf("xrcaps: %d policy: display %s, ui fov %.1f, hand bindings %s, menu gesture from joints %d,"
            " permission hint %d, controller help %d, micro help %d\n",
            version, displayName[policy.displayMode], policy.uiFovDeg,
            policy.handBindings == XRHANDBIND_MICRO ? "micro" : "no micro", policy.menuGestureFromJoints,

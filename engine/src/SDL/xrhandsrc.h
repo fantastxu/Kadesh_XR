@@ -81,6 +81,9 @@ const char *htSourceName(void);                 // e.g. "openxr"
 const char *htSourceInfo(void);                 // one line for the summary header (extensions etc.)
 const char *htSourceProfile(int hand);          // current input profile of a hand ("none" if unknown)
 int htSourceHasMicro(void);                     // microgestures are reported
+// The runtime offers microgestures at all: 1 yes, 0 no, -1 not known yet (no XR instance). Real
+// device facts only (no debug override): it chooses the default bindings written to the player's file.
+int htSourceMicroOffered(void);
 
 // Hands or controllers: the runtime's current input profile per hand changes when the player
 // puts a controller down or picks it up. ms = SDL ticks of the last change of that hand.

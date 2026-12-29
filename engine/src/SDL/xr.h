@@ -49,11 +49,14 @@ void xrPassEndStereo(void);
 void xrEyeSceneDrawn(void);    // called when an eye pass drew the 3D scene
 // Stereo UI layer: the full pass after eye passes that drew the 3D scene is drawn transparent
 // (3D colour masked) and shown as a HUD on the main view's frustum, xrUiFieldOfView() degrees
-// vertically, instead of the game camera's own field of view.
+// vertically (constant within a frame), instead of the game camera's own field of view.
 int xrUiLayerPass(void);
 // Stereo mode is on (xrStartup succeeded and no <data>/xr-cinema debug file).
 int xrStereoMode(void);
 float xrUiFieldOfView(void);
+// The flat screen (build manager etc.): window rows at its top and at its bottom that a narrow view
+// doesn't show from straight ahead (0 if all fit). Subtitles stay out of them.
+int xrFlatCaptionInset(void);
 // 4b-11 profiling: time (SDL performance counter ticks) spent in a part of the frame, summed
 // per 2-second window and logged with the frame rate ("perf ..." lines).
 enum { XRPERF_EYES, XRPERF_UI, XRPERF_PRESENT, XRPERF_SIM,

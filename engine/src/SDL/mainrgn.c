@@ -1556,6 +1556,23 @@ Ship *mrNextMothershipPtr(Ship *mothership)
 }
 
 /*-----------------------------------------------------------------------------
+    Name        : mrGameMenuStart
+    Description : Pause (not in multiplayer) and open the in-game menu, as Escape does
+                  when it has nothing to cancel.
+----------------------------------------------------------------------------*/
+void mrGameMenuStart(void)
+{
+    if (!multiPlayerGame)
+    {
+        universePause = TRUE;
+    }
+    PossiblyResetTaskbar();
+    //feScreenStart(ghMainRegion, "In_game_esc_menu");
+    tutGameMessage("SP_EscMenu");
+    gpStartInGameEscapeMenu();
+}
+
+/*-----------------------------------------------------------------------------
     Name        : mrKeyPress
     Description : handle key presses
     Inputs      : ID - keyindex of key being pressed
@@ -1888,15 +1905,8 @@ processEscapeKey:
             }
             else
             {
-                if (!multiPlayerGame)
-                {
-                    universePause = TRUE;
-                }
                 soundEvent(NULL, UI_Click);
-                PossiblyResetTaskbar();
-                //feScreenStart(ghMainRegion, "In_game_esc_menu");
-                tutGameMessage("SP_EscMenu");
-                gpStartInGameEscapeMenu();
+                mrGameMenuStart();
             }
             break;
         case ARRLEFT:

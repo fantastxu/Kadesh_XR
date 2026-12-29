@@ -1309,7 +1309,7 @@ real32 t;
 
 // Which of the screens the tutorial teaches is open: 1 one of the 640x480 managers (build,
 // research, launch), 2 the sensors manager (full screen), 0 none.
-static sdword tutManagerScreenOpen(void)
+sdword tutManagerScreenOpen(void)
 {
     sdword index;
 

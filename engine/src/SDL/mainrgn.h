@@ -101,6 +101,7 @@ extern bool32 mrCanFocusRoids;
 void mrStartup(void);
 void mrShutdown(void);
 void mrReset(void);
+void mrGameMenuStart(void);
 
 void mrShipDied(struct Ship *ship);
 

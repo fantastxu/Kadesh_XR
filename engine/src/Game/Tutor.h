@@ -207,5 +207,6 @@ sdword tutCameraFocusedOnShipType(char *pShipTypes);
 
 bool32 tutVoiceMuted(sdword event);
 bool32 tutNextButtonPress(void);
+sdword tutManagerScreenOpen(void);
 
 #endif

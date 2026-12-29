@@ -47,9 +47,9 @@ typedef struct
     int tipValid[2];                // per physical hand: index fingertip tracked (poking the disc)
     HtVec3 tip[2];
     // The fist (H3, H4; Docs/hand-gesture-design.md section 15)
-    int grabbing[2];                // per physical hand: its fist grabs the world (camera:grab); its
-                                    // ray is frozen (aim[] holds the pose at the grab's start)
-    float orbitYaw, orbitPitch;     // camera:grab this frame: the fist's angle change around the head
+    int grabbing[2];                // per physical hand: its fist or pinch grabs the world (camera:grab);
+                                    // its ray is frozen (aim[] holds the pose at the grab's start)
+    float orbitYaw, orbitPitch;     // camera:grab this frame: the hand's angle change around the head
                                     // (radians; yaw left positive, pitch up positive)
     float zoomLog;                  // camera:zoom this frame: ln(camera distance multiplier), < 0 closer
     int zooming;                    // camera:zoom is active
@@ -73,9 +73,10 @@ int xrHandsWanted(void);
 // Once per focused frame, after the source handed over its frame (xrHandsFrame). pointerHand:
 // 0 left, 1 right. Everything off for a hand that is not bare, not tracked, or while the
 // hand recognition test (debug.hw.handtest) runs.
-// fistAllowed: a fist may start a drag, zoom or the modifier disc now (no XR menu, no radial menu);
+// moveMode: the game is asking for a move destination (Shift is the height there).
+// fistAllowed: a fist or pinch may start a drag, zoom or the modifier disc now (no XR menu, no radial menu);
 // one already going on continues.
-void xrHandsUpdate(int pointerHand, int fistAllowed, XrHandsOutput *out);
+void xrHandsUpdate(int pointerHand, int fistAllowed, int moveMode, XrHandsOutput *out);
 // Every gesture held now counts only after it was released (focus lost, handedness switched,
 // XR menu, ...). why: for the log.
 void xrHandsMaskHeld(const char *why);

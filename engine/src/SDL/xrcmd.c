@@ -30,6 +30,7 @@
 #include "mainswitches.h"
 #include "NIS.h"
 #include "ObjTypes.h"
+#include "PiePlate.h"
 #include "Select.h"
 #include "SpeechEvent.h"
 #include "UIControls.h"
@@ -173,6 +174,7 @@ enum
     NEED_SELECTION = 2,     // ships selected
     NEED_FORMATION = 4,     // enough ships selected for a formation
     NEED_SINGLE = 8,        // not multiplayer
+    NEED_NO_SCREEN = 16,    // no front-end screen up (menus, managers, sensors manager)
 };
 
 typedef struct
@@ -232,6 +234,7 @@ static const CmdInfo cmds[XRCMD_COUNT] = {
     [XRCMD_MUSIC_PREVIOUS] = {"music_previous", "PREVIOUS TRACK", HOW_KEY, XRK_COMMA, 0, G},
     [XRCMD_MUSIC_NEXT] = {"music_next", "NEXT TRACK", HOW_KEY, XRK_PERIOD, 0, G},
     [XRCMD_ESC] = {"esc", "BACK", HOW_KEY, XRK_ESC, 0, 0},
+    [XRCMD_GAME_MENU] = {"game_menu", "GAME MENU", HOW_CALL, 0, 0, G | NEED_NO_SCREEN},
 };
 #undef G
 #undef S
@@ -284,6 +287,7 @@ int xrcmdAvailable(XrCmd id, unsigned mods)
     unsigned needs = cmds[id].needs;
     if ((needs & NEED_GAME) && (!gameIsRunning || nisIsRunning || mrDisabled || playPackets)) return 0;
     if ((needs & NEED_SINGLE) && multiPlayerGame) return 0;
+    if ((needs & NEED_NO_SCREEN) && feStack[feStackIndex].screen != NULL) return 0;
     if ((needs & NEED_SELECTION) && selSelected.numShips == 0) return 0;
     if ((needs & NEED_FORMATION) && selSelected.numShips < MIN_SHIPS_IN_FORMATION) return 0;
     if (isGroup(id))
@@ -384,6 +388,15 @@ void xrcmdUserEvent(const SDL_UserEvent *e)
                 (void)gpQuickLoad();
             }
             else printf("xrcmd: quick load not available now (no quick save, or no game)\n");
+            break;
+        case XRCMD_GAME_MENU:
+            if (xrcmdAvailable(id, 0))
+            {
+                printf("xrcmd: game menu\n");
+                if (piePointSpecMode != PSM_Idle) piePointModeOnOff();     // a move being given is cancelled, as by Esc
+                mrGameMenuStart();
+            }
+            else printf("xrcmd: game menu not available now\n");
             break;
         default:
             break;

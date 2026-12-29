@@ -102,6 +102,7 @@ typedef enum
     XRCMD_MUSIC_PREVIOUS,       // <
     XRCMD_MUSIC_NEXT,           // >
     XRCMD_ESC,                  // Esc: cancel / back / game menu (hand bindings, xrhands.c)
+    XRCMD_GAME_MENU,            // direct call: the in-game menu (Esc would first clear a selection etc.)
     XRCMD_COUNT
 } XrCmd;
 

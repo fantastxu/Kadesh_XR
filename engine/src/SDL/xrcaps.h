@@ -18,6 +18,8 @@
     joints, perm, controllers (1 yes, 0 no, -1 unknown), fov (vertical degrees).
 =============================================================================*/
 
+#define XRCAPS_UI_FOV_DEG 60.0f         // the HUD's vertical angle where the view is wide enough
+
 typedef enum { XRCAP_UNKNOWN = -1, XRCAP_NO = 0, XRCAP_YES = 1 } XrCap;
 typedef enum { XRDISPLAY_UNKNOWN, XRDISPLAY_OPAQUE, XRDISPLAY_ADDITIVE, XRDISPLAY_ALPHA_BLEND,
                XRDISPLAY_COUNT } XrDisplayMode;
@@ -42,8 +44,9 @@ enum { XRHANDBIND_NO_MICRO, XRHANDBIND_MICRO };
 typedef struct
 {
     XrDisplayMode displayMode;      // what to submit
-    float uiFovDeg;                 // vertical HUD angle (logged only until AU-3)
-    int   handBindings;             // XRHANDBIND_* (logged only until AU-4)
+    float uiFovDeg;                 // vertical HUD angle that fits the view: XRCAPS_UI_FOV_DEG, or less in a narrow view
+    float viewDownDeg, viewUpDeg;   // the view below / above straight ahead (the smaller eye's); 0 = not known yet
+    int   handBindings;             // XRHANDBIND_* (logged only: xrhands.c asks the source, an override must not touch the player's file)
     int   menuGestureFromJoints;    // recognize the menu gesture ourselves (logged only until AU-4)
     int   handPermissionHint;       // tell a player without controllers to allow hand tracking
     int   showControllerHelp;       // help pages: the controllers' page
@@ -64,6 +67,18 @@ void xrCapsFrame(void);
 void xrCapsFactsInit(XrCapsFacts *facts);
 // Pure: the policy for these facts.
 void xrCapsDerive(const XrCapsFacts *facts, XrCapsPolicy *out);
+// Pure: the angle the captions are laid out for: what fits, or the debug switch's (debugDeg > 0).
+float xrCapsCaptionFov(const XrCapsPolicy *p, float debugDeg);
+// Pure: the HUD's angle. large: XRCAPS_UI_FOV_DEG even if the view is narrower.
+float xrCapsHudFov(const XrCapsPolicy *p, int large, float debugDeg);
+// Pure: height of a screen this far away: the standard one, or as much as fovDeg takes.
+float xrCapsScreenHeight(float fovDeg, float distance, float standardHeight);
+// Pure: how far below the line of sight a caption stack's centre goes (halfDeg: half its height).
+// standardDeg, but in a narrow view its lower edge stays inside, clear of the view's edge.
+float xrCapsCaptionDown(const XrCapsPolicy *p, float standardDeg, float halfDeg);
+// Pure: the stack's elevation against the line of sight (up positive) as it lags behind the head:
+// in a narrow view kept inside it.
+float xrCapsCaptionKeep(const XrCapsPolicy *p, float offsetDeg, float halfDeg);
 // Put an override ("micro=0,menu=0,fov=40") into facts. Returns how many items it didn't understand.
 int xrCapsOverride(const char *spec, XrCapsFacts *facts);
 

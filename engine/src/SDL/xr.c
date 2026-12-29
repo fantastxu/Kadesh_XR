@@ -77,12 +77,16 @@ void rlGl4esSitesLog(double frames);
 #define SCREEN_WIDTH_M  2.4f
 #define SCREEN_HEIGHT_M 1.8f
 // Over a stereo 3D view the screen becomes a transparent HUD laid out on the main view's
-// frustum (UI_FIELD_OF_VIEW vertically), at the camera's focus distance: selection boxes,
-// health bars and ray picking line up with the 3D scene.
-#define UI_FIELD_OF_VIEW       60.0f    // degrees, vertical
+// frustum (uiFov vertically), at the camera's focus distance: selection boxes, health bars and
+// ray picking line up with the 3D scene.
 #define UI_DEFAULT_DISTANCE    5.0f     // for the fixed-scale presets, which have no focus distance
 static float screenDistance = SCREEN_DISTANCE, screenWidth = SCREEN_WIDTH_M;
 static float screenHeight = SCREEN_HEIGHT_M, screenY = 0.0f;
+static int screenIsHud;                 // laid out as the HUD (setScreenLayout)
+// Set once per frame, before its first pass (uiFovUpdate): the UI pass's projection, ray picking and
+// the HUD quad must all use the same value.
+static float uiFov = XRCAPS_UI_FOV_DEG;         // the HUD's vertical angle, degrees
+static float captionFov = XRCAPS_UI_FOV_DEG;    // the captions' (the window's height takes this much)
 
 /*-----------------------------------------------------------------------------
     OpenXR entry points
@@ -292,6 +296,7 @@ static int lastClickX, lastClickY, clickCount;
 // pixels.
 #define PANEL_MARGIN 4                  // pixels around the menu items (borders)
 int feMenuBoundsGet(int r[4]);          // FEFlow.c
+int feXrScreenOpened(void);             // FEFlow.c: a screen the player opened (or the front end) is up
 static PassTarget panelTarget;
 static int panelActive;                 // the UI pass's menus go on the panel this frame
 static int panelRect[4];                // the menus' window rectangle: x0, y0, x1, y1 (y down)
@@ -435,6 +440,11 @@ static int showFps = 0;
 // (updateInput asks the source every frame; it calls the runtime only on a change).
 static int mixHands = 1;
 
+// HUD SIZE (XR menu, "hudsize=" in xr-settings.cfg; only where the view is too narrow for the
+// standard HUD): 0 = FIT, the HUD fits the view; 1 = LARGE, its standard size, read by turning
+// the head. Screens and menus the player opens always have their standard size.
+static int hudLarge = 0;
+
 // Frame rate, measured between xrFrameBegin calls; shown in the XR menu and logged.
 static Uint64 fpsWindowStart;
 static int fpsFrames;
@@ -447,6 +457,7 @@ static char settingsPath[1024];
 // The XR menu pauses the game while open.
 typedef unsigned int bool32_t;      // the game's bool32 (Types.h)
 extern bool32_t universePause, gameIsRunning;
+extern int piePointSpecMode;        // PiePlate.h: PSM_Idle (0) unless a move destination is being picked
 static int menuOpen, menuPausedGame;
 
 static float presetUnitsPerMetre(int preset, float cameraDistance)
@@ -493,10 +504,12 @@ static void loadSettings(void)
         if (sscanf(line, "cheatsensors=%d", &v) == 1) xrCheatSet(XRCHEAT_FULL_SENSORS, v);
         if (sscanf(line, "lefthanded=%d", &v) == 1) leftHandedCfg = v != 0;
         if (sscanf(line, "mixhands=%d", &v) == 1) mixHands = v != 0;
+        if (sscanf(line, "hudsize=%d", &v) == 1) hudLarge = v != 0;
     }
     fclose(f);
-    LOGI("settings: scale preset %d (%s), eye resolution %d%%, show fps %d, mix hands and controllers %d", scalePreset,
-         scalePresets[scalePreset].name, (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f), showFps, mixHands);
+    LOGI("settings: scale preset %d (%s), eye resolution %d%%, show fps %d, mix hands and controllers %d, hud size %s", scalePreset,
+         scalePresets[scalePreset].name, (int)(eyeResolutions[eyeResolution].scale * 100.0f + 0.5f), showFps, mixHands,
+         hudLarge ? "large" : "fit");
 }
 
 static void saveSettings(void)
@@ -505,10 +518,10 @@ static void saveSettings(void)
     if (!f) { LOGE("can't write %s", settingsPath); return; }
     // (lefthanded= always written: from then on the cfg decides, not xr-left-handed)
     fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n"
-            "lefthanded=%d\nshowfps=%d\nmixhands=%d\n",
+            "lefthanded=%d\nshowfps=%d\nmixhands=%d\nhudsize=%d\n",
             scalePreset, eyeResolution, singlePass, newRenderer,
             xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS),
-            xrLeftHanded(), showFps, mixHands);
+            xrLeftHanded(), showFps, mixHands, hudLarge);
     fclose(f);
 }
 
@@ -543,8 +556,8 @@ static void setEyeResolution(int r)
 
 /*-----------------------------------------------------------------------------
     XR menu items (drawn by xrmenu.c). Main page: a header and the scale presets, a
-    header and the eye resolutions with the BOTH EYES IN ONE PASS, NEW RENDERER and
-    SHOW FPS toggles, a header, CONTROLS > and CHEATS >, which open
+    header and the eye resolutions with the BOTH EYES IN ONE PASS, NEW RENDERER,
+    SHOW FPS and (narrow view only) HUD SIZE toggles, a header, CONTROLS > and CHEATS >, which open
     the CONTROLS page (the LEFT-HANDED switch above the controller page's mapping
     and radial menu, xrctlpage.c) and the CHEATS page (toggles and actions from
     xrcheats.c). BACK or B returns.
@@ -555,7 +568,8 @@ static void setEyeResolution(int r)
 #define MENU_SINGLE_PASS (MENU_RES_FIRST + EYE_RES_COUNT)   // toggle: both eyes in one pass
 #define MENU_NEW_RENDERER (MENU_SINGLE_PASS + 1) // toggle: render layer (3B)
 #define MENU_SHOW_FPS    (MENU_NEW_RENDERER + 1) // toggle: frame rate counter on the HUD
-#define MENU_GAME_HEADER (MENU_SHOW_FPS + 1)
+#define MENU_HUD_SIZE    (MENU_SHOW_FPS + 1)     // toggle: FIT / LARGE; left out where FIT is the standard size
+#define MENU_GAME_HEADER (MENU_HUD_SIZE + 1)
 #define MENU_CONTROLS    (MENU_GAME_HEADER + 1)     // opens the CONTROLS page
 #define MENU_CHEATS      (MENU_CONTROLS + 1)        // opens the CHEATS page
 #define MENU_ITEM_COUNT  (MENU_CHEATS + 1)
@@ -599,10 +613,19 @@ int xrMenuIsOpen(void) { return menuOpen; }
 int xrSinglePassStereo(void) { return singlePass; }
 int xrNewRenderer(void) { return newRenderer; }
 int xrShowFps(void) { return showFps; }
+static int hudSizeOffered(void)
+{
+    return xrCapsPolicy()->uiFovDeg < XRCAPS_UI_FOV_DEG;
+}
+// The main page's row -> MENU_*.
+static int mainPageItem(int row)
+{
+    return row >= MENU_HUD_SIZE && !hudSizeOffered() ? row + 1 : row;
+}
 int xrMenuItemCount(void)
 {
     return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : menuPage == MENU_PAGE_CONTROLS ? CTL_ITEM_COUNT
-                                                                                           : MENU_ITEM_COUNT;
+                                                        : hudSizeOffered() ? MENU_ITEM_COUNT : MENU_ITEM_COUNT - 1;
 }
 float xrFramesPerSecond(void) { return fpsLast; }
 
@@ -709,6 +732,7 @@ void xrMenuItemGet(int i, XrMenuItem *item)
     static char resNames[EYE_RES_COUNT][32];
     static char cheatSummary[96];
     memset(item, 0, sizeof(*item));
+    if (menuPage == MENU_PAGE_MAIN) i = mainPageItem(i);
     if (menuPage == MENU_PAGE_CHEATS)
     {
         cheatItemGet(i, item);
@@ -778,6 +802,13 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         item->description = showFps ? "On: the frame rate is shown at the top of the view."
                                     : "Off: no frame rate counter (it is still shown in this menu).";
         item->selected = showFps;
+    }
+    else if (i == MENU_HUD_SIZE)
+    {
+        item->name = hudLarge ? "HUD SIZE: LARGE" : "HUD SIZE: FIT";
+        item->description = hudLarge ? "The HUD is larger than the view: turn your head to read the edges. Select for FIT."
+                                     : "The HUD fits the view, menus keep their size. Select for LARGE.";
+        item->selected = hudLarge;
     }
     else if (i < MENU_GAME_HEADER)
     {
@@ -859,6 +890,7 @@ static void menuItemActivate(int i)
         else if (i == CTL_MIX_HANDS && htSourceSimultaneousState() >= 0) setMixHands(!mixHands);
         return;
     }
+    i = mainPageItem(i);
     if (i >= MENU_SCALE_FIRST && i < MENU_RES_HEADER) setScalePreset(i - MENU_SCALE_FIRST);
     else if (i == MENU_SINGLE_PASS)
     {
@@ -877,6 +909,11 @@ static void menuItemActivate(int i)
         showFps = !showFps;
         saveSettings();
         LOGI("show fps: %s", showFps ? "on" : "off");
+    }
+    else if (i == MENU_HUD_SIZE)
+    {   // (from the next frame's passes on, uiFovUpdate)
+        hudLarge = !hudLarge;
+        saveSettings();
     }
     else if (i >= MENU_RES_FIRST && i < MENU_SINGLE_PASS) setEyeResolution(i - MENU_RES_FIRST);
     else if (i == MENU_CHEATS)
@@ -1511,8 +1548,34 @@ static XrQuaternionf quatFromBasis(XrVector3f x, XrVector3f y, XrVector3f z)
 
 // End of the UI pass: are menus open, and where does the panel go (fixed while they're open).
 // The XR menu goes there too (opaque, xrmenu.c), placed in front of the head as it opens; the
-// game's menus where they are on the HUD.
+// game's menus where they are on the HUD. Both have their standard size also with a smaller HUD.
 static int panelIsXrMenu;
+
+// Metres per window pixel, at the HUD's distance, where the window's height takes fovDeg.
+static float metresPerPixel(float fovDeg)
+{
+    if (fovDeg == uiFov) return screenWidth / (float)scWidth;
+    return 2.0f * screenDistance * tanf(fovDeg * (float)M_PI / 360.0f) / (float)scHeight;
+}
+
+// The menu panel's top left corner on the HUD's plane: where the menu's (window rectangle r) is on
+// the HUD, which may be smaller than the panel's scale: then slid in from the HUD's right and
+// bottom edges, as the game keeps its menus inside the window.
+static void panelCorner(const int r[4], float hudMpp, float panelMpp, float *x, float *y)
+{
+    *x = ((float)r[0] - scWidth * 0.5f) * hudMpp;
+    *y = screenY + (scHeight * 0.5f - (float)r[1]) * hudMpp;
+    if (panelMpp > hudMpp)
+    {
+        float halfW = scWidth * 0.5f * hudMpp, halfH = scHeight * 0.5f * hudMpp;
+        float w = (float)(r[2] - r[0]) * panelMpp, h = (float)(r[3] - r[1]) * panelMpp;
+        if (*x + w > halfW) *x = halfW - w;
+        if (*x < -halfW) *x = -halfW;
+        if (*y - h < screenY - halfH) *y = screenY - halfH + h;
+        if (*y > screenY + halfH) *y = screenY + halfH;
+    }
+}
+
 static void updatePanel(void)
 {
     int r[4];
@@ -1544,12 +1607,11 @@ static void updatePanel(void)
     if (!panelActive)
     {   // opening: the menu's corner where it is on the HUD, the panel turned to face the head
         XrVector3f head, worldUp = v3(0.0f, 1.0f, 0.0f);
-        panelMetresPerPixel = screenWidth / (float)scWidth;
+        panelMetresPerPixel = metresPerPixel(XRCAPS_UI_FOV_DEG);
         panelAnchorX = r[0];
         panelAnchorY = r[1];
-        panelAnchor = v3(((float)r[0] - scWidth * 0.5f) * panelMetresPerPixel,
-                         screenY + (scHeight * 0.5f - (float)r[1]) * panelMetresPerPixel,
-                         -screenDistance);
+        panelCorner(r, metresPerPixel(uiFov), panelMetresPerPixel, &panelAnchor.x, &panelAnchor.y);
+        panelAnchor.z = -screenDistance;
         head = v3((eyeViews[0].pose.position.x + eyeViews[1].pose.position.x) * 0.5f,
                   (eyeViews[0].pose.position.y + eyeViews[1].pose.position.y) * 0.5f,
                   (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
@@ -1581,6 +1643,14 @@ static void updatePanel(void)
     }
     memcpy(panelRect, r, sizeof(panelRect));
     panelActive = 1;
+}
+
+// Height of the caption stack, window pixels.
+static int captionStackPixels(void)
+{
+    int total = 0;
+    for (int i = 0; i < captionCount; i++) total += captionRect[i][3] - captionRect[i][1] + (i ? CAPTION_GAP : 0);
+    return total;
 }
 
 // End of the UI pass: the captions it drew, and where their stack goes (lazily following the head).
@@ -1628,7 +1698,11 @@ static void updateCaptions(void)
     float fy = -2.0f * (q.y * q.z - q.w * q.x);
     float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
     float yaw = atan2f(-fx, -fz);
-    float pitch = asinf(fy < -1.0f ? -1.0f : fy > 1.0f ? 1.0f : fy) - CAPTION_DOWN_DEG * (float)M_PI / 180.0f;
+    float headPitch = asinf(fy < -1.0f ? -1.0f : fy > 1.0f ? 1.0f : fy);
+    // half the stack's height as an angle: the window's height takes captionFov
+    float half = atanf((float)captionStackPixels() / (float)scHeight * tanf(captionFov * (float)M_PI / 360.0f)) *
+                 180.0f / (float)M_PI;
+    float pitch = headPitch - xrCapsCaptionDown(xrCapsPolicy(), CAPTION_DOWN_DEG, half) * (float)M_PI / 180.0f;
     float limit = 80.0f * (float)M_PI / 180.0f;
     if (pitch < -limit) pitch = -limit;
     Uint32 now = SDL_GetTicks();
@@ -1654,6 +1728,10 @@ static void updateCaptions(void)
             captionPitch += dPitch * k;
             if (off < CAPTION_FOLLOW_STOP_DEG) captionFollowing = 0;
         }
+        // (narrow view: it lags behind the head only as far as it stays in view)
+        float offset = (captionPitch - headPitch) * 180.0f / (float)M_PI;
+        float keep = xrCapsCaptionKeep(xrCapsPolicy(), offset, half);
+        if (keep != offset) captionPitch = headPitch + keep * (float)M_PI / 180.0f;
     }
     captionTicks = now;
 }
@@ -2292,6 +2370,60 @@ static void updateMenuInput(const HandInput *p)
     menuBackDown = p->secondary;
 }
 
+// Narrow view: the modifier disc at the hand is as large as the view. Its picture goes farther out
+// instead, DISC_VIEW_HALF_DEG to its edge, as near the hand's direction as it is seen whole when it
+// opens; then it stays there. The hand still picks by its own way moved (the dot on the disc).
+#define DISC_VIEW_HALF_DEG 11.0f
+#define DISC_VIEW_EDGE_DEG 1.5f
+static void discIntoView(void)
+{
+    static HtVec3 at;                   // the disc this was worked out for
+    static XrVector3f centre, normal;
+    const float deg = (float)M_PI / 180.0f;
+    HtVec3 c = handsOut.discCentre;
+    if (xrCapsPolicy()->uiFovDeg >= XRCAPS_UI_FOV_DEG || !eyeViewsValid) return;
+    if (c.x != at.x || c.y != at.y || c.z != at.z)
+    {
+        const XrVector3f a = eyeViews[0].pose.position, b = eyeViews[1].pose.position;
+        const XrFovf l = eyeViews[0].fov, e = eyeViews[1].fov;
+        XrQuaternionf q = eyeViews[0].pose.orientation;
+        XrVector3f head = v3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f), ipd = v3sub(a, b);
+        XrVector3f f = v3(-2.0f * (q.x * q.z + q.w * q.y), -2.0f * (q.y * q.z - q.w * q.x),
+                          -(1.0f - 2.0f * (q.x * q.x + q.y * q.y)));
+        XrVector3f u = v3(2.0f * (q.x * q.y - q.w * q.z), 1.0f - 2.0f * (q.x * q.x + q.z * q.z),
+                          2.0f * (q.y * q.z + q.w * q.x));
+        XrVector3f right = v3cross(f, u), d = v3sub(radialCentre, head), dir;
+        float dist = sqrtf(v3dot(d, d)), far = radialSizeM * 0.5f / tanf(DISC_VIEW_HALF_DEG * deg);
+        float room, eyeOff, yaw, pitch, lim;
+        if (dist < far) dist = far;
+        room = atanf(radialSizeM * 0.5f / dist) + DISC_VIEW_EDGE_DEG * deg;
+        eyeOff = atanf(sqrtf(v3dot(ipd, ipd)) * 0.5f / dist);       // (each eye sees it that much to the side)
+        yaw = atan2f(v3dot(d, right), v3dot(d, f));
+        pitch = atan2f(v3dot(d, u), hypotf(v3dot(d, right), v3dot(d, f)));
+        lim = fmaxf(fminf(l.angleRight, e.angleRight) - room - eyeOff, 0.0f);
+        if (yaw > lim) yaw = lim;
+        lim = fmaxf(fminf(-l.angleLeft, -e.angleLeft) - room - eyeOff, 0.0f);
+        if (yaw < -lim) yaw = -lim;
+        lim = fmaxf(fminf(l.angleUp, e.angleUp) - room, 0.0f);
+        if (pitch > lim) pitch = lim;
+        lim = fmaxf(fminf(-l.angleDown, -e.angleDown) - room, 0.0f);
+        if (pitch < -lim) pitch = -lim;
+        dir = v3scaleAdd(v3scaleAdd(v3scaleAdd(v3(0, 0, 0), f, cosf(pitch) * cosf(yaw)), right, cosf(pitch) * sinf(yaw)),
+                         u, sinf(pitch));
+        centre = v3scaleAdd(head, dir, dist);
+        normal = v3(-dir.x, -dir.y, -dir.z);
+        at = c;
+        LOGI("disc: shown %.0f cm away, %.0f deg right, %.0f up of the view's centre (hand: %.0f cm)", dist * 100.0f,
+             yaw / deg, pitch / deg, sqrtf(v3dot(d, d)) * 100.0f);
+    }
+    radialCentre = centre;
+    radialNormal = normal;
+    radialRight = v3cross(v3(0.0f, 1.0f, 0.0f), normal);
+    if (v3dot(radialRight, radialRight) < 1e-6f) radialRight = v3(1.0f, 0.0f, 0.0f);
+    radialRight = v3normalize(radialRight);
+    radialUp = v3cross(radialNormal, radialRight);
+}
+
 // The radial menu's quad: above the modifier hand, facing the head (no roll).
 static void placeRadial(XrTime time)
 {
@@ -2303,8 +2435,9 @@ static void placeRadial(XrTime time)
         radialRight = v3(handsOut.discRight.x, handsOut.discRight.y, handsOut.discRight.z);
         radialUp = v3(handsOut.discUp.x, handsOut.discUp.y, handsOut.discUp.z);
         radialNormal = v3(handsOut.discNormal.x, handsOut.discNormal.y, handsOut.discNormal.z);
-        radialOrientation = quatFromBasis(radialRight, radialUp, radialNormal);
         radialSizeM = 2.0f * (handsOut.discRadiusM + DISC_MARGIN_M);
+        discIntoView();
+        radialOrientation = quatFromBasis(radialRight, radialUp, radialNormal);
         radialPlaced = discOnQuad = 1;
         {
             XrModDisc md;
@@ -2601,7 +2734,7 @@ static void updateInput(XrTime time, XrDuration period)
     // Hand data (joints, ray, pinch) for the test and the game's bare hands (xrhands.c)
     if (xrHandTestMode() || xrHandsWanted()) xrHandUpdate(time);
     // (a fist may start a drag, zoom or the modifier disc unless a menu has the input)
-    xrHandsUpdate(pointerHand, !menuOpen && !xrRadialIsOpen(), &handsOut);  // nothing to the game while the hand test runs
+    xrHandsUpdate(pointerHand, !menuOpen && !xrRadialIsOpen(), piePointSpecMode != 0, &handsOut);   // nothing to the game while the hand test runs
     htSourceSimultaneous(mixHands);     // MIX HANDS AND CONTROLLERS: calls the runtime only on a change
     updateDevices(time);
     if (handsOut.sounds)
@@ -2674,8 +2807,8 @@ static void updateInput(XrTime time, XrDuration period)
     // cursor (it centres it and measures drags), so the ray must leave it alone then.
     aimValid = handAim(pointerHand, time, &aimPose);
     pointerLost = handsOut.device[pointerHand] == XRHANDS_HANDS && !aimValid;
-    {   // the pointer fist grabbing the world (H4): its ray is frozen (xrhands.c), the cursor stays,
-        // nothing hovers (xrPointerBlocked), no clicks (the fist masks the pinches)
+    {   // the pointer hand grabbing the world (its fist, H4, or a pinch): its ray is frozen (xrhands.c),
+        // the cursor stays, nothing hovers (xrPointerBlocked), no clicks
         int g = handsOut.device[pointerHand] == XRHANDS_HANDS && handsOut.grabbing[pointerHand];
         if (g != pointerGrabbing) LOGI("pointer: %s", g ? "grabbing the world: ray frozen" : "grab ended: ray live");
         pointerGrabbing = g;
@@ -3211,25 +3344,60 @@ static int renderEyes(void)
 // Screen placement: in front while it's the whole picture, lower and smaller below a stereo view.
 static void setScreenLayout(int hud)
 {
+    screenIsHud = hud;
     if (hud)
     {
         float focus = scalePresets[scalePreset].focusMetres;
         screenDistance = focus > 0.0f ? focus : UI_DEFAULT_DISTANCE;
-        screenHeight = 2.0f * screenDistance * tanf(UI_FIELD_OF_VIEW * (float)M_PI / 360.0f);
+        screenHeight = 2.0f * screenDistance * tanf(uiFov * (float)M_PI / 360.0f);
         screenWidth = screenHeight * (float)scWidth / (float)scHeight;
     }
     else
     {
         screenDistance = SCREEN_DISTANCE;
-        screenWidth = SCREEN_WIDTH_M;
-        screenHeight = SCREEN_HEIGHT_M;
+        // (uiFov is smaller here only in the tutorial, whose text over the managers must be in view)
+        screenHeight = xrCapsScreenHeight(uiFov, SCREEN_DISTANCE, SCREEN_HEIGHT_M);
+        screenWidth = screenHeight == SCREEN_HEIGHT_M ? SCREEN_WIDTH_M
+                                                      : screenHeight * (SCREEN_WIDTH_M / SCREEN_HEIGHT_M);
     }
     screenY = 0.0f;
 }
 
 float xrUiFieldOfView(void)
 {
-    return UI_FIELD_OF_VIEW;
+    return uiFov;
+}
+
+int xrFlatCaptionInset(void)
+{
+    float shown = xrCapsScreenHeight(captionFov, SCREEN_DISTANCE, SCREEN_HEIGHT_M);
+    float screen = xrCapsScreenHeight(uiFov, SCREEN_DISTANCE, SCREEN_HEIGHT_M);
+    return shown < screen ? (int)((1.0f - shown / screen) * 0.5f * (float)scHeight) : 0;
+}
+
+// The HUD's angle for this frame, after its input (which refers to the screen as last shown) and
+// before its first pass. The standard one while a screen the player opened is up (sensors manager,
+// build, game menu ...) and in the front end; else it changes with the eyes' reported view, HUD SIZE
+// and the debug switch.
+static void uiFovUpdate(void)
+{
+    static float debugDeg = 0.0f;
+    static unsigned frames = 0;
+    if (frames++ % 36 == 0)
+    {   // debug.hw.uifov: HUD and captions at this vertical angle; re-read twice a second
+        char value[PROP_VALUE_MAX] = "";
+        debugDeg = __system_property_get("debug.hw.uifov", value) > 0 ? (float)atof(value) : 0.0f;
+        if (!(debugDeg >= 10.0f && debugDeg <= 120.0f)) debugDeg = 0.0f;
+    }
+    int opened = feXrScreenOpened();
+    float hud = opened ? XRCAPS_UI_FOV_DEG : xrCapsHudFov(xrCapsPolicy(), hudLarge, debugDeg);
+    float caption = xrCapsCaptionFov(xrCapsPolicy(), debugDeg);
+    if (hud == uiFov && caption == captionFov) return;
+    LOGI("HUD %.1f deg high, captions %.1f (screen opened %d, hud size %s%s)", hud, caption, opened,
+         hudLarge ? "large" : "fit", debugDeg > 0.0f ? ", debug.hw.uifov" : "");
+    uiFov = hud;
+    captionFov = caption;
+    setScreenLayout(screenIsHud);       // (the eye passes use it too: xrHudPixelLocal)
 }
 
 int xrStereoMode(void)
@@ -3589,6 +3757,7 @@ int xrFrameBegin(void)
     updateInput(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod);
     updatePermission();
     locateEyes(frameState.predictedDisplayTime);
+    uiFovUpdate();
     stereoFrame = stereoMode && eyeViewsValid && frameState.shouldRender;
     if (stereoFrame) passCount = EYE_COUNT + 1;     // left eye, right eye, screen
     return passCount;
@@ -3715,7 +3884,7 @@ static void endFrame(void)
     // Above the HUD: the captions, stacked below where the head looks, facing it.
     if (haveEyes && captionCount > 0 && (passesDone & (1u << EYE_COUNT)))
     {
-        float mpp = screenWidth / (float)scWidth;     // the HUD's size per pixel, at its distance
+        float mpp = metresPerPixel(captionFov);       // at the HUD's distance
         float cp = cosf(captionPitch);
         XrVector3f f = v3(-sinf(captionYaw) * cp, sinf(captionPitch), -cosf(captionYaw) * cp);
         XrVector3f r = v3normalize(v3cross(f, v3(0.0f, 1.0f, 0.0f)));
@@ -3725,11 +3894,7 @@ static void endFrame(void)
                              (eyeViews[0].pose.position.z + eyeViews[1].pose.position.z) * 0.5f);
         XrVector3f centre = v3scaleAdd(head, f, screenDistance);
         XrQuaternionf orientation = quatFromBasis(r, u, v3(-f.x, -f.y, -f.z));
-        int total = 0, y = 0;
-        for (int i = 0; i < captionCount; i++)
-        {
-            total += captionRect[i][3] - captionRect[i][1] + (i ? CAPTION_GAP : 0);
-        }
+        int total = captionStackPixels(), y = 0;
         for (int i = 0; i < captionCount; i++)
         {
             const int *cr = captionRect[i];

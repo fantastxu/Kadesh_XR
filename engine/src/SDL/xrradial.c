@@ -67,7 +67,7 @@ static const Ring rings[RING_COUNT] = {
         CMD(XRCMD_TACTICS_EVASIVE, "EVASIVE"), NONE,
     }},
     [RING_SAVE] = {"SAVE / LOAD", 8, {
-        NONE, NONE,
+        CMD(XRCMD_GAME_MENU, "GAME MENU"), NONE,
         CMD(XRCMD_QUICK_LOAD, "QUICK LOAD"), NONE,
         NONE, NONE,
         CMD(XRCMD_QUICK_SAVE, "QUICK SAVE"), NONE,

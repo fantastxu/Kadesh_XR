@@ -22,6 +22,7 @@
 #include "NIS.h"
 #include "prim2d.h"
 #include "Scroller.h"
+#include "Sensors.h"
 #include "SoundEvent.h"
 #include "SoundEventDefs.h"
 #include "StringSupport.h"
@@ -2711,6 +2712,40 @@ int feMenuBoundsGet(int r[4])
         }
     }
     return any;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : feXrScreenOpened
+    Description : Whether the front end or a screen the player opened (build manager, sensors
+                  manager, game menu ...) is up. XR shows those at their standard size; what
+                  the player may not know of has to be inside a narrow view: the HUD, screens
+                  the game brings up itself, and the tutorial's text, which it draws over the
+                  managers it teaches.
+    Return      : TRUE if so. Pop-up menus don't count.
+-----------------------------------------------------------------------------*/
+int feXrScreenOpened(void)
+{
+    static const char *const gameScreens[] = {SM_FleetIntelScreenName, "Single_Player_Objective", "HyperspaceRollCall"};
+    sdword top = feStackIndex - feMenuLevel;
+    fescreen *screen = top >= 0 ? feStack[top].screen : NULL;
+    udword i;
+
+    if (!gameIsRunning)
+    {
+        return TRUE;
+    }
+    if (screen == NULL)
+    {
+        return !mrRenderMainScreen;                         //the main view, or the credits
+    }
+    for (i = 0; i < sizeof(gameScreens) / sizeof(gameScreens[0]); i++)
+    {
+        if (strcmp(screen->name, gameScreens[i]) == 0)
+        {
+            return FALSE;
+        }
+    }
+    return tutorial != TUTORIAL_ONLY || tutManagerScreenOpen() == 0;
 }
 #endif
 

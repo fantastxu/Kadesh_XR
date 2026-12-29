@@ -67,6 +67,7 @@ static XrSpace localSpace, viewSpace;
 static XrPath handPath[2];
 
 static int haveHandTracking, haveHandInteraction, haveAim, haveMicro, haveSimultaneous;
+static int extensionsRead;          // the runtime's list was looked through: the have* flags count
 static int systemSupportsHands;
 static int simultaneousSupported, simultaneousOn;
 
@@ -152,6 +153,7 @@ int xrHandPickExtensions(const XrExtensionProperties *props, uint32_t n, const c
         }
         LOGI("hand extension %s: %s", wanted[w], *flags[w] ? "enabled" : "not offered");
     }
+    extensionsRead = 1;
     return count;
 }
 
@@ -361,6 +363,7 @@ int htSourceAvailable(void) { return systemSupportsHands; }
 const char *htSourceName(void) { return "openxr"; }
 const char *htSourceProfile(int hand) { return profileName[hand ? 1 : 0]; }
 int htSourceHasMicro(void) { return microBound; }
+int htSourceMicroOffered(void) { return extensionsRead ? haveMicro : -1; }
 unsigned htSourceProfileChangeTicks(int hand) { return profileTicks[hand ? 1 : 0]; }
 
 int htSourceSimultaneousState(void)

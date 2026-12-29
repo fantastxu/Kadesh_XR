@@ -1324,11 +1324,25 @@ void subTitlesDraw(subregion *region)
     udword multiplier;
     sdword scroll;
     real32 scrollFloat;
+    sdword shiftY = 0;
 
 #ifdef HW_ENABLE_XR
     sdword xrIndex = (sdword)(region - subRegion);
     rectangle xrBounds = {SDWORD_Max, SDWORD_Max, SDWORD_Min, SDWORD_Min};
     bool32 xrCaption = rndUiLayerPass && xrIndex >= 0 && xrIndex < SUB_NumberRegions;
+
+    if (!rndUiLayerPass)
+    {   // on the flat screen: inside a narrow view (on the UI layer the captions have their own panels)
+        sdword inset = xrFlatCaptionInset();
+        if (inset > 0 && region->rect.y0 < inset)
+        {
+            shiftY = inset - region->rect.y0;
+        }
+        else if (inset > 0 && region->rect.y1 > MAIN_WindowHeight - inset)
+        {
+            shiftY = MAIN_WindowHeight - inset - region->rect.y1;
+        }
+    }
 #endif
 
 #if SUB_VISUALIZE_REGION
@@ -1360,7 +1374,7 @@ void subTitlesDraw(subregion *region)
         //ferDrawBoxRegion(region->rect, ferMediumTextures, ferInternalGlow, NULL, FALSE);
     }
     //scroll the text, if applicable
-    scroll = region->rect.y0;
+    scroll = region->rect.y0 + shiftY;
     if (region->scrollDistance != 0.0f)
     {                                                       //if there is a scroll to go on
         if (*subTimeElapsed >= region->textScrollStart)
@@ -1373,7 +1387,7 @@ void subTitlesDraw(subregion *region)
             {                                               //else scroll has ended
                 scrollFloat = region->scrollDistance;
             }
-            scroll = (sdword)scrollFloat + region->rect.y0;
+            scroll = (sdword)scrollFloat + region->rect.y0 + shiftY;
         }
     }
     for (index = 0, card = region->card; index < region->cardIndex; index++, card++)
@@ -1466,7 +1480,7 @@ void subTitlesDraw(subregion *region)
         rectangle rect;
 
         rect.x0 = region->rect.x0 + region->iconOffsetX;
-        rect.y0 = region->rect.y0 + region->iconOffsetY;
+        rect.y0 = region->rect.y0 + shiftY + region->iconOffsetY;
         rect.x1 = rect.x0 + SUB_PictureWidth;
         rect.y1 = rect.y0 + SUB_PictureHeight;
         trMakeCurrent(region->picture);
