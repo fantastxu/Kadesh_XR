@@ -1,7 +1,10 @@
-# Kadesh XR: copy the Homeworld game data from your own Steam copy to the Quest over USB.
+# Kadesh XR: copy the Homeworld game data from your own Steam copy to the headset over USB.
 #
 # Usage (PowerShell):
-#   powershell -ExecutionPolicy Bypass -File install-data.ps1 [-DataFolder "D:\...\Homeworld1Classic\Data"] [-Adb "C:\...\adb.exe"]
+#   powershell -ExecutionPolicy Bypass -File install-data.ps1 [-DataFolder "D:\...\Homeworld1Classic\Data"] [-Adb "C:\...\adb.exe"] [-Device SERIAL]
+#
+# -Device (or the ANDROID_SERIAL environment variable) picks the headset when several Android
+# devices are connected.
 #
 # Without -DataFolder it looks in every Steam library (from the registry and
 # steamapps\libraryfolders.vdf) for steamapps\common\Homeworld\Homeworld1Classic\Data
@@ -9,7 +12,8 @@
 # developer mode, connected by USB, with Kadesh XR installed.
 param(
     [string]$DataFolder = "",
-    [string]$Adb = ""
+    [string]$Adb = "",
+    [string]$Device = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -35,10 +39,31 @@ if (-not $Adb -or -not (Test-Path $Adb)) {
     Fail "adb.exe not found. Download Android platform-tools (https://developer.android.com/tools/releases/platform-tools), unzip it next to this script (platform-tools\adb.exe) or pass -Adb C:\path\to\adb.exe."
 }
 
-$state = (& $Adb get-state 2>$null)
-if ($state -ne "device") {
-    & $Adb devices
-    Fail "no headset found. Connect the Quest by USB, put it on and allow USB debugging, then run this again."
+# --- which device ---
+if (-not $Device) { $Device = "$env:ANDROID_SERIAL" }
+$attached = @()
+foreach ($line in @(& $Adb devices)) {
+    if ("$line" -notmatch "^([^\t]+)\t(.+)$") { continue }     # header, adb's own messages
+    $serial = $Matches[1]
+    $state = $Matches[2].Trim()
+    $model = "($state)"
+    if ($state -eq "device") { $model = ((& $Adb -s $serial shell getprop ro.product.model) -join "").Trim() }
+    $attached += New-Object PSObject -Property @{ Serial = $serial; State = $state; Model = $model }
+}
+$list = ($attached | ForEach-Object { "`n  $($_.Serial)  $($_.Model)" }) -join ""
+if ($attached.Count -eq 0) {
+    Fail "no headset found. Connect the headset by USB, put it on and allow USB debugging, then run this again."
+}
+if (-not $Device) {
+    if ($attached.Count -gt 1) {
+        Fail "several Android devices are connected. Unplug the others, or run again with -Device SERIAL:$list"
+    }
+    $Device = $attached[0].Serial
+}
+$chosen = @($attached | Where-Object { $_.Serial -eq $Device })
+if ($chosen.Count -eq 0) { Fail "device $Device is not connected. Connected:$list" }
+if ($chosen[0].State -ne "device") {
+    Fail "the headset $Device is not ready ($($chosen[0].State)). Put it on and allow USB debugging, then run this again."
 }
 
 # --- find the data folder ---
@@ -88,17 +113,17 @@ if (-not (Test-DataFolder $DataFolder)) {
 Write-Host "Game data: $DataFolder"
 
 # --- push ---
-& $Adb shell mkdir -p $Dest | Out-Null
+& $Adb -s $Device shell mkdir -p $Dest | Out-Null
 foreach ($name in $Files) {
     $src = Find-DataFile $DataFolder $name
     $size = (Get-Item -LiteralPath $src).Length
-    $remote = ((& $Adb shell stat -c %s "$Dest/$name" 2>$null) -join "").Trim()
+    $remote = ((& $Adb -s $Device shell stat -c %s "$Dest/$name" 2>$null) -join "").Trim()
     if ("$size" -eq $remote) { Write-Host "${name}: already on the headset"; continue }
     Write-Host ("Copying {0} -> {1}/{2} ({3} MB)" -f (Split-Path $src -Leaf), $Dest, $name, [math]::Round($size / 1MB))
     # The destination name fixes the case: Android is case-sensitive and needs Homeworld.big.
-    & $Adb push $src "$Dest/$name"
+    & $Adb -s $Device push $src "$Dest/$name"
     if ($LASTEXITCODE -ne 0) { Fail "adb push failed for $name." }
-    $remote = ((& $Adb shell stat -c %s "$Dest/$name" 2>$null) -join "").Trim()
+    $remote = ((& $Adb -s $Device shell stat -c %s "$Dest/$name" 2>$null) -join "").Trim()
     if ("$size" -ne $remote) { Fail "${name}: size on the headset ($remote) differs from the source ($size)." }
 }
-Write-Host "Done. Start Kadesh XR from the Library (Unknown Sources)." -ForegroundColor Green
+Write-Host "Done. Start Kadesh XR from the headset's app library (on Quest: Unknown Sources)." -ForegroundColor Green

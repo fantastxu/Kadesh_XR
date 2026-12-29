@@ -1,11 +1,29 @@
 #!/usr/bin/env bash
 # Copy the game data from the Mac install to the headset (skips files already there with the same size).
-# Usage: scripts/push-gamedata.sh [source dir]   (default: ~/Library/Application Support/Homeworld)
+# Usage: scripts/push-gamedata.sh [--device <serial>] [source dir]
+#   source dir  default ~/Library/Application Support/Homeworld
+#   --device    the headset (or ANDROID_SERIAL); needed only with several attached
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
-SRC="${1:-$HOME/Library/Application Support/Homeworld}"
+SRC=""
+DEVICE=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --device)
+            DEVICE="${2:-}"
+            if [ -z "$DEVICE" ]; then echo "--device needs a serial (see: adb devices)" >&2; exit 1; fi
+            shift ;;
+        -*) echo "unknown option: $1" >&2; exit 1 ;;
+        *)
+            if [ -n "$SRC" ]; then echo "more than one source folder: $1" >&2; exit 1; fi
+            SRC="$1" ;;
+    esac
+    shift
+done
+SRC="${SRC:-$HOME/Library/Application Support/Homeworld}"
 
+choose_device "$DEVICE"
 "$ADB" shell mkdir -p "$DEVICE_DATA_DIR"
 for f in Homeworld.big HW_Comp.vce HW_Music.wxd; do
     if [ ! -f "$SRC/$f" ]; then

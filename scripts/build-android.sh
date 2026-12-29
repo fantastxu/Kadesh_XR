@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Build engine for Android arm64 and package a debug (default) or signed release APK.
-# Usage: scripts/build-android.sh [--install] [--xr-operator | --release]
+# Usage: scripts/build-android.sh [--install [--device <serial>]] [--xr-operator | --release]
 #   --install      adb install, launch, follow logcat
-#   --xr-operator  bundle the Meta XR Operator API layer (AI agent MCP access; debug use only)
+#   --device       the headset to install on (or ANDROID_SERIAL); needed only with several attached
+#   --xr-operator  bundle the Meta XR Operator API layer (AI agent MCP access; debug use only;
+#                  with --install only on Meta headsets)
 #   --release      signed release APK (versionName/versionCode from VERSION, via build.gradle). Signing
 #                  settings come from $KADESH_SIGNING_PROPERTIES, default
 #                  ~/.kadesh-xr/release-signing.properties (outside the repository).
@@ -12,14 +14,24 @@ source "$(dirname "$0")/env.sh"
 INSTALL=0
 XR_OPERATOR=0
 RELEASE=0
-for arg in "$@"; do
-    case "$arg" in
+DEVICE=""
+while [ $# -gt 0 ]; do
+    case "$1" in
         --install) INSTALL=1 ;;
         --xr-operator) XR_OPERATOR=1 ;;
         --release) RELEASE=1 ;;
-        *) echo "unknown option: $arg" >&2; exit 1 ;;
+        --device)
+            DEVICE="${2:-}"
+            if [ -z "$DEVICE" ]; then echo "--device needs a serial (see: adb devices)" >&2; exit 1; fi
+            shift ;;
+        *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
+    shift
 done
+if [ -n "$DEVICE" ] && [ "$INSTALL" = 0 ]; then
+    echo "--device only makes sense with --install" >&2
+    exit 1
+fi
 if [ "$RELEASE" = 1 ] && [ "$XR_OPERATOR" = 1 ]; then
     echo "--release and --xr-operator can't be combined: XR Operator is for debug builds only." >&2
     exit 1
@@ -47,6 +59,19 @@ EOM
         exit 1
     fi
     export KADESH_SIGNING_PROPERTIES="$SIGNING"
+fi
+
+# Before the build, so that a wrong or missing device doesn't show up only after it.
+if [ "$INSTALL" = 1 ]; then
+    choose_device "$DEVICE"
+    if [ "$XR_OPERATOR" = 1 ]; then
+        case "$DEVICE_MAKER" in     # (same test as headset-awake-watch.sh)
+        Oculus|Meta*) ;;
+        *)
+            echo "--xr-operator works only on Meta headsets; $ANDROID_SERIAL is a ${DEVICE_MAKER:-?} ${DEVICE_MODEL:-?}. Install without it." >&2
+            exit 1 ;;
+        esac
+    fi
 fi
 
 if [ ! -f "$SYSROOT/lib/libSDL2.so" ]; then

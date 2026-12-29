@@ -45,6 +45,60 @@ SYSROOT="$DEPS/sysroot"
 JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 export JAVA_HOME
 
+# Pick the adb device for a script: choose_device [serial]. Not called by sourcing this file.
+# The serial comes from the argument (a script's --device), else ANDROID_SERIAL, else the only
+# device attached. On success ANDROID_SERIAL is exported, which every later adb call obeys, and
+# DEVICE_MAKER / DEVICE_MODEL are set. Otherwise prints why, with the list of devices, and returns 1.
+# Unauthorized and offline devices count as attached: with another headset next to one of those,
+# nobody has said which one is meant. (Works in macOS's bash 3.2.)
+adb_getprop() {  # serial, property; stdin closed: adb shell would eat the caller's
+    "$ADB" -s "$1" shell getprop "$2" </dev/null 2>/dev/null | tr -d '\r' || true
+}
+choose_device() {
+    local want="${1:-${ANDROID_SERIAL:-}}" tab list line serial state count=0 only="" found="" lines=""
+    tab="$(printf '\t')"
+    list="$("$ADB" devices 2>/dev/null | tr -d '\r' || true)"
+    while IFS= read -r line; do
+        case "$line" in *"$tab"*) ;; *) continue ;; esac    # header, adb's own messages
+        serial="${line%%"$tab"*}"
+        state="${line#*"$tab"}"
+        count=$((count + 1))
+        only="$serial"
+        if [ "$serial" = "$want" ]; then found="$state"; fi
+        if [ "$state" = device ]; then
+            lines="$lines  $serial  $(adb_getprop "$serial" ro.product.manufacturer) $(adb_getprop "$serial" ro.product.model)
+"
+        else
+            lines="$lines  $serial  ($state)
+"
+        fi
+        if [ -z "$want" ]; then found="$state"; fi
+    done <<EOF_DEVICES
+$list
+EOF_DEVICES
+    if [ "$count" = 0 ]; then
+        echo "No headset found: connect it by USB, put it on and allow USB debugging." >&2
+        return 1
+    fi
+    if [ -z "$want" ] && [ "$count" -gt 1 ]; then
+        printf 'Several devices are attached: choose one with --device <serial> or ANDROID_SERIAL.\n%s' "$lines" >&2
+        return 1
+    fi
+    if [ -z "$want" ]; then want="$only"; fi
+    if [ -z "$found" ]; then
+        printf 'Device %s is not attached. Attached:\n%s' "$want" "$lines" >&2
+        return 1
+    fi
+    if [ "$found" != device ]; then
+        echo "Device $want is not ready ($found): put the headset on and allow USB debugging, or reconnect it." >&2
+        return 1
+    fi
+    export ANDROID_SERIAL="$want"
+    DEVICE_MAKER="$(adb_getprop "$want" ro.product.manufacturer)"
+    DEVICE_MODEL="$(adb_getprop "$want" ro.product.model)"
+    echo "Device: $want ($DEVICE_MAKER $DEVICE_MODEL)"
+}
+
 if [ ! -d "$NDK" ]; then
     echo "NDK not found at $NDK (set ANDROID_NDK_HOME or install NDK $NDK_VERSION via sdkmanager)" >&2
     exit 1
