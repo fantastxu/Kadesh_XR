@@ -70,13 +70,14 @@ A marking menu for the held modifiers other than Shift. Since 2026-12-15 (after 
 - After a selection the disc fades out; a label next to the cursor shows the active modifier (section 7).
 - Experts can flick without looking; the disc is the reminder for everyone else.
 
-Layout (sketch, related modifiers next to each other; Ctrl column on the left, Alt on top; the right-hand slot is free since the per-hand mapping: the right button is the pointer hand's middle pinch):
+Layout (sketch, related modifiers next to each other; Ctrl column on the left, Alt on top; move, focus and next formation filled the three free sectors on 2026-12-29, the same places as on the Aura; on Quest the microgestures for them stay):
 
 ```
                  Alt (focus on click)
    Ctrl+Alt (guard)            Z (special ability)
-   Ctrl (attack)               (free)
+   Ctrl (attack)               Tab (next formation)
                  Ctrl+Shift (force attack)
+   left: F (focus)             right: M (move)
 ```
 
 Implementation: the sector logic, hysteresis and drawing of `xrradial.c` can be reused; the key output goes through `xrcmd.c` like every synthesized key.
@@ -169,6 +170,9 @@ disc.modifiers.up_right      = key:z
 disc.modifiers.down          = key:ctrl+shift
 disc.modifiers.down_left     = key:ctrl
 disc.modifiers.up_left       = key:ctrl+alt
+disc.modifiers.left          = key:f
+disc.modifiers.right         = key:m
+disc.modifiers.down_right    = key:tab
 # tuning (and the pinch thresholds, section 13)
 param.quick_pinch_ms         = 370
 param.disc_drag_cm           = 8

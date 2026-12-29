@@ -253,6 +253,9 @@ static const char defaultCfg[] =
     "disc.modifiers.down          = key:ctrl+shift\n"
     "disc.modifiers.down_left     = key:ctrl\n"
     "disc.modifiers.up_left       = key:ctrl+alt\n"
+    "disc.modifiers.left          = key:f\n"
+    "disc.modifiers.right         = key:m\n"
+    "disc.modifiers.down_right    = key:tab\n"
     "\n"
     "# tuning\n"
     "param.quick_pinch_ms         = 370\n"
@@ -356,6 +359,87 @@ static const char defaultCfgNoMicro[] =
     "param.track_settle_ms        = 150\n"
     "param.pinch_deadzone_cm      = 2.5   # middle.drag = camera:grab: moved less = click, more = orbit\n"
     "param.fist_decide_cm         = 3     # also middle.depth: pushed / pulled this far = zoom\n"
+    "param.grab_deadzone_cm       = 2\n"
+    "param.zoom_cm_per_double     = 10\n"
+    "param.disc_show_ms           = 300\n"
+    "# fist on: mean curl of the 4 fingers > on_mean, each > on_min; off: middle < off_middle\n"
+    "# or mean of index/ring/little < off_others\n"
+    "param.fist_on_mean           = 0.88\n"
+    "param.fist_on_min            = 0.80\n"
+    "param.fist_off_middle        = 0.80\n"
+    "param.fist_off_others        = 0.70\n";
+
+// Format 6 as first released: without move, focus and next formation on the disc.
+static const char defaultCfgV6a[] =
+    "# Kadesh XR hand bindings (Docs/hand-gesture-design.md, section 8).\n"
+    "# <input> = <action>. Delete this file to get the defaults back. Re-read when changed.\n"
+    "# Each hand replaces its own controller: the pointer hand (right; left when left-handed)\n"
+    "# does what the pointer controller does, the modifier hand what the modifier controller does.\n"
+    "#\n"
+    "# Inputs, by role (pointer = right hand, modifier = left hand; swapped when left-handed):\n"
+    "#   hold: index.hold middle.hold palm_up            tap: index.tap middle.tap\n"
+    "#   tap (microgestures): micro.tap micro.swipe_left micro.swipe_right micro.swipe_forward\n"
+    "#   micro.swipe_back\n"
+    "#   drag (in the plane facing the head): index.drag middle.drag (pinch held), fist.drag\n"
+    "#   depth: fist.depth (fist pushed / pulled; with fist.drag also bound the first clear\n"
+    "#   movement picks one, else in-plane motion does nothing)\n"
+    "# Actions:\n"
+    "#   key:<k>[+<k>...]  held while the input is held (shift ctrl alt esc space tab f m z e p\n"
+    "#                     left right 0-9 f2-f11 i j comma period capslock home s k backquote\n"
+    "#                     rbracket lbracket; tab f m z e capslock home s k backquote rbracket\n"
+    "#                     lbracket send the key the game command is bound to)\n"
+    "#   button:left|right held while the input is held\n"
+    "#   cmd:<name>        once (on press for a hold input): any xrcmd command, e.g. move focus esc\n"
+    "#                     sensors formation_next formation_previous focus_back focus_forward\n"
+    "#   disc:modifiers|commands, camera:grab (orbit), camera:zoom\n"
+    "# Rules: hold: key, button, command or disc; tap: command; index/middle.drag: disc:modifiers\n"
+    "# (that finger's hold then ignored); fist.drag: camera:grab or disc:modifiers; fist.depth:\n"
+    "# camera:zoom; disc sectors: keys or buttons. Index + middle pinch at once: the first counts.\n"
+    "# Fixed: the pointer ray, the menu gesture (left palm facing the head + pinch).\n"
+    "\n"
+    "version = 6\n"
+    "\n"
+    "# pointer hand = pointer controller\n"
+    "pointer.index.hold           = button:left           # trigger\n"
+    "pointer.middle.hold          = button:right          # grip\n"
+    "pointer.fist.drag            = camera:grab           # stick: orbit\n"
+    "pointer.micro.tap            = cmd:move              # stick press\n"
+    "pointer.micro.swipe_forward  = cmd:focus             # A\n"
+    "pointer.micro.swipe_back     = cmd:esc               # B\n"
+    "\n"
+    "# modifier hand = modifier controller\n"
+    "modifier.index.hold          = key:shift             # grip\n"
+    "modifier.middle.drag         = disc:modifiers        # trigger, X, Y and their combinations\n"
+    "modifier.fist.depth          = camera:zoom           # stick up / down\n"
+    "modifier.micro.swipe_left    = cmd:formation_previous  # stick flick left\n"
+    "modifier.micro.swipe_right   = cmd:formation_next      # stick flick right\n"
+    "modifier.micro.swipe_back    = cmd:focus_back          # X + flick\n"
+    "modifier.micro.swipe_forward = cmd:focus_forward       # X + flick\n"
+    "modifier.micro.tap           = cmd:sensors           # stick short press\n"
+    "modifier.palm_up             = disc:commands         # stick held: radial menu\n"
+    "\n"
+    "# modifier disc (modifier.middle.drag), its sectors\n"
+    "disc.modifiers.up            = key:alt\n"
+    "disc.modifiers.up_right      = key:z\n"
+    "disc.modifiers.down          = key:ctrl+shift\n"
+    "disc.modifiers.down_left     = key:ctrl\n"
+    "disc.modifiers.up_left       = key:ctrl+alt\n"
+    "\n"
+    "# tuning\n"
+    "param.quick_pinch_ms         = 370\n"
+    "param.disc_drag_cm           = 8\n"
+    "param.palm_up_ms             = 200\n"
+    "param.micro_after_fist_ms    = 500   # ignored while the hand is open and this long after\n"
+    "param.micro_repeat_ms        = 350   # the same one again within this: taken as one\n"
+    "param.index_pinch_on         = 0.83\n"
+    "param.index_pinch_off        = 0.75\n"
+    "param.middle_pinch_on        = 0.61\n"
+    "param.middle_pinch_off       = 0.58\n"
+    "param.index_pinch_off_drag   = 0.60  # off while that pinch drives the disc\n"
+    "param.middle_pinch_off_drag  = 0.45\n"
+    "param.pinch_steady_ms        = 100\n"
+    "param.track_settle_ms        = 150\n"
+    "param.fist_decide_cm         = 3\n"
     "param.grab_deadzone_cm       = 2\n"
     "param.zoom_cm_per_double     = 10\n"
     "param.disc_show_ms           = 300\n"
@@ -1165,15 +1249,16 @@ static void loadBindings(void)
     {
         char text[16384];
         size_t n = fread(text, 1, sizeof(text) - 1, f);
-        int unmodifiedV1, otherTable;
+        int unmodifiedV1, otherTable, earlyV6;
         text[n] = 0;
         fclose(f);
         unmodifiedV1 = !strcmp(text, defaultCfgV1) || !strcmp(text, defaultCfgV2) || !strcmp(text, defaultCfgV3) ||
                        !strcmp(text, defaultCfgV4) || !strcmp(text, defaultCfgV5);   // (an old format's defaults)
         // the current defaults of the other kind of device, never edited
         otherTable = (offered == 0 && !strcmp(text, defaultCfg)) || (offered == 1 && !strcmp(text, defaultCfgNoMicro));
+        earlyV6 = !strcmp(text, defaultCfgV6a);
         parseText(text);
-        if ((cfgVersion < CFG_VERSION && unmodifiedV1) || otherTable)
+        if ((cfgVersion < CFG_VERSION && unmodifiedV1) || otherTable || earlyV6)
         {   // the old defaults, never edited: replace them with the per-hand defaults
             f = fopen(cfgPath, "w");
             if (f)
