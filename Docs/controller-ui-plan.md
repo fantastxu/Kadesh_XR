@@ -141,7 +141,7 @@ Main ring of 8 sectors (the stick's eight directions, fixed positions to help bu
 | Right | Select everything on screen | Selecting again = select none (the game's original behaviour) | `E` |
 | Down right | ▸ Formations | 7 formations + "next formation" (= `Tab`, for lesson 7); current formation highlighted | `F5`–`F11` / `Tab` |
 | Down | ▸ Tactics | Evasive / neutral / aggressive, the current one highlighted | `F2`–`F4` |
-| Down left | ▸ Save | Quick save / quick load (loading needs a second confirmation: pick again) | Direct calls to `gpQuickSave` / `gpQuickLoad` (see 3.5) |
+| Down left | ▸ Save | Game menu (added 2026-12-28), quick save / quick load (loading needs a second confirmation: pick again) | Direct calls to `gpQuickSave` / `gpQuickLoad` (see 3.5) |
 | Left | Focus on the mothership | | `Home` |
 | Up left | ▸ More | Cancel orders `` ` ``, retire `I`, scuttle `S` (the game has its own confirmation), kamikaze `K`, hyperspace jump `J`, next / previous music track, delete group | Keys |
 

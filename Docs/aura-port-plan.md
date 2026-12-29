@@ -1,6 +1,6 @@
 # XREAL Aura (Android XR) port plan
 
-> Version: 2026-12-28 · Status: **AU-0 done (2026-12-28), next AU-1; the game has never run on the Aura** · Resume at the first unchecked task; tick it with date + commit.
+> Version: 2026-12-28 · Status: **AU-0 done, AU-1, AU-3 and AU-4 partly done (2026-12-28: 72 fps, HUD fits the view, bare hands with a mapping of their own, played through tutorial lessons 1-11). Next: Quest check of these changes, then AU-6 (tutorial wording)** · Resume at the first unchecked task; tick it with date + commit.
 
 Evidence tags: **[device]** read from the Aura over adb · **[code]** read in this repo · **[doc]** vendor documentation · **[assumed]** inference, to be checked at the stage named.
 
@@ -23,12 +23,11 @@ Evidence tags: **[device]** read from the Aura over adb · **[code]** read in th
 | GPU | Adreno, GLES 3.2 | Adreno 831, GLES 3.2 [device] | Same driver family; the native render paths should work [assumed, AU-1] |
 | Runtime | Meta | Google's, reports OpenXR 1.2; registered in `/system/etc/openxr/1` [device] | We request 1.0 |
 | Display | opaque, 1680x1760 per eye, 72 Hz | **optical see-through**, 1920x1200 per eye, 72 Hz, 70 deg diagonal [device, doc] | Black is transparent; narrow view |
-| View (calculated) | wide: the 60 x 75 deg HUD fits | about 61 x 41 deg | Our HUD is 60 deg high and 75 deg wide: **it does not fit** |
+| View (measured in AU-1) | 94 x 99 deg per eye: the 60 x 75 deg HUD fits | 59.4 x 36.5 deg per eye (30 left / right, 18 down, 19 up) | Our HUD is 60 deg high and 75 deg wide: **it does not fit** |
 | Tracked controllers | Touch | none documented for the Aura; the platform supports them in general [doc] | Hands only |
 | Hands | joints, pinch, Meta aim data and microgestures | joints, pinch / aim / grasp; no microgestures; tracking about 30 Hz [device, doc] | 8 bindings are lost |
 | Other input | - | puck touchpad; Bluetooth gamepads (Xbox, DualSense, XREAL's own) [doc] | Not used (AU-Q3) |
 
-The view size is calculated from 70 deg diagonal at 16:10; the real per-eye FOV comes from `xrLocateViews` in AU-1.
 
 ## 3. What has to change
 
@@ -74,8 +73,8 @@ One commit per task, in this order.
 
 ### AU-1: first run and measurements (needs the maintainer to wear it)
 
-- [ ] Install the debug APK, push the game data (`push-gamedata.sh`), start.
-- [ ] Read from the log: extensions, blend modes, eye size, FOV, formats, `GL_EXT_clip_cull_distance`, `GL_EXT_sRGB_write_control`.
+- [x] (2026-12-28) Install the debug APK, push the game data (`push-gamedata.sh`), start.
+- [x] (2026-12-28, results below) Read from the log: extensions, blend modes, eye size, FOV, formats, `GL_EXT_clip_cull_distance`, `GL_EXT_sRGB_write_control`.
 - [ ] Reach the main menu, then a mission. Check both eyes, colours, HUD and ray alignment, sound, pause / resume, taking the glasses off and on, recentering (X button on the glasses, 1 s).
 - [ ] See whether system Back and the puck's touchpad reach the game (log tag `HWInput`), and in what form.
 - [ ] Hand test (`debug.hw.handtest`, modes 1-3; steps advance over adb). New steps: ring and little pinch, palm-facing pinch per hand, the same pinch at chest, lap and view edges.
@@ -83,6 +82,22 @@ One commit per task, in this order.
 - [ ] Tools: does the glasses screenshot contain the immersive picture? Does `xr_inject_input_cli` reach an OpenXR app? Does rendering continue off the face?
 
 **Done when**: a table of measured values replaces every [assumed] in this document, AU-2 to AU-4 are confirmed or changed, and the maintainer decides whether hand tracking is good enough to go on.
+
+Measured so far (2026-12-28, debug build):
+
+| | Result |
+|---|---|
+| Start | immersive at the first try; hands usable about 1 s after the permission is allowed |
+| Install | Google Play Protect blocks it as built "for an older version of Android" (`targetSdk` 32); More details > Install anyway. Task in AU-7 |
+| Display | opaque, additive and alpha blend offered, opaque used; the room is barely visible behind space, no dimming requested yet |
+| Eyes | 1920x1200, sRGB8_ALPHA8 swapchain, sRGB write control and clip distance available |
+| Frame rate | 72 fps in the menu and the tutorial (41 ships); no battle yet |
+| Hands | index and middle pinch, palm-up menu, menu gesture (short and held) work; lost when the hands rest on the lap |
+| Fist | **unusable**: back of the hand up it measures the same finger curl (0.69-0.72) as an idle hand (0.70-0.74); thumb side up about 0.87. Quest's rule needs 0.88 |
+| Idle hand | low in the view it may read as an index + middle pinch when tracking finds it again |
+| Joint flags | always "tracked", also for hidden fingers |
+| Touch bindings | accepted although there is no such controller: the controllers' help page still shows |
+| Screenshot | `screencap -d <glasses display>` contains the immersive picture, without the room |
 
 Left over from AU-0, to look at here:
 - the permission dialog over the starting app, and hands working right after it is allowed
@@ -97,6 +112,7 @@ Preferred: `XR_ANDROID_global_passthrough_dimming`. Check `supportsGlobalDimming
 - [ ] Enable when offered; follow the change event.
 - [ ] XR menu > **LENS DIMMING**: SYSTEM / DARK (default) / CLEAR, saved in `xr-settings.cfg`; hidden where unsupported.
 - [ ] Judge in a dark, normal and bright room, dimmed and not: stars, dark hulls, nebulae, red / dark-blue text, opaque menu panels.
+- [ ] Colour banding in the dark blue background, more visible than on Quest (maintainer, 2026-12-28). It is in our picture, not only the panel: same 8-bit sRGB format on both, the sky uses about 27 of 256 blue levels in steps 10-30 pixels wide (Aura screenshot). Idea: dither in the background shader (`rlbg.c`) behind a live switch, on the Aura first, then judge on Quest.
 - [ ] Only if needed: brighter ambient light on ships and brighter dark text on see-through displays. Do not add a grey background: it would only veil the room.
 
 **Done when**: ships and text are readable in normal room light. **Fallback** without dimming: brighter ships and text, and advice to play in a dim room.
@@ -105,37 +121,57 @@ Preferred: `XR_ANDROID_global_passthrough_dimming`. Check `supportsGlobalDimming
 
 The HUD's 60 deg comes from one constant, `UI_FIELD_OF_VIEW`, already used by the UI pass projection, the ray picking and the HUD quad [code]. It can become a value computed from the eyes' FOV.
 
-- [ ] HUD angle = the smaller of 60 deg and what fits the view with a margin. On the calculated Aura view that is about 40 deg high and 52 deg wide at 4:3. The value must be the same in all three places, or health bars and picking drift off the ships.
-- [ ] Check text size: 960 lines over 40 deg is about 24 pixels per degree, against about 30 on the panel, so text gets smaller to the eye but stays sharp.
-- [ ] XR menu > **HUD SIZE**: FIT / LARGE. LARGE keeps 60 deg and is read by turning the head.
-- [ ] Refit the flat menus (quad 2.4 x 1.8 m at 2.2 m, about 57 x 44 deg), the XR settings menu, the radial menu, and captions (18 deg below the gaze, close to the lower edge). XREAL recommends the central 50 deg for main content.
+Rule (maintainer, 2026-12-28): what the player may not know of must be inside the view (HUD, tutorial text, subtitles, screens the game opens itself). What the player opens keeps its standard size and is read by turning the head.
+
+- [x] (2026-12-28) HUD angle from the eyes' view with 1.5 deg free at each edge: 32.2 deg high, 42 wide on the Aura, 60 on Quest. One value per frame (`uiFovUpdate` in `xr.c`) for the UI projection, picking and the HUD quad.
+- [x] (2026-12-28) Per screen (`feXrScreenOpened` in `FEFlow.c`): front end, game menu, build, research, launch and sensors manager at the standard size; in the tutorial the last four fit the view, because its text is drawn over them. Fleet intel, objectives and the hyperspace roll call fit.
+- [x] (2026-12-28) Captions always whole inside the view; on flat screens the subtitles move clear of its edges. XR and right-click menus at the standard size.
+- [x] (2026-12-28) The modifier disc is drawn about 70 cm away and wholly inside the view (at the hand it was 39 deg high); picking still follows the hand's own movement.
+- [x] (2026-12-28) XR menu > **HUD SIZE**: FIT / LARGE (HUD only), shown only in a narrow view. `debug.hw.uifov <deg>` tunes the HUD live.
+- [ ] Text size: HUD text is about half as large as on Quest. Maintainer's verdict still open.
+- [ ] Radial menu above the palm: 20 cm, taller than the view when closer than about 32 cm.
 - [ ] Keep important cues off the view edges; check that the edge cut of large ships is acceptable.
 
-**Done when**: all HUD elements and menus are visible without turning the head, or by a deliberate choice of LARGE.
+**Done when**: everything the rule above names is visible without turning the head, or by a deliberate choice of LARGE.
 
 ### AU-4: bare hands without microgestures
+
+Settled with the maintainer on the Aura (2026-12-28), as the default table for runtimes that offer no microgestures (`defaultCfgNoMicro` in `xrhands.c`; Quest keeps its own): middle pinch = camera on both hands, index pinch = actions, no fist.
+
+| | Pointer hand | Modifier hand |
+|---|---|---|
+| Middle pinch | opened without moving: right click; moved: orbit | pushed / pulled: zoom; opened within 900 ms without moving: sensors manager |
+| Index pinch | left button | held: Shift; dragged 8 cm: modifier disc (shows after 300 ms; a pointer click first keeps it Shift) |
+
+Disc sectors: up focus on, up-right special, right **move**, down-right **next formation**, down force attack, down-left attack, left **focus**, up-left guard. Palm up (within 30 deg of level, 45 on Quest) opens the radial menu; palm facing the head + pinch is pause, held 600 ms the XR menu.
+
+Pinch strengths measured with a guided recording: a relaxed hand reaches 0.95 (index) and 0.73 (middle), a real pinch 1.00. Thresholds on/off: index 0.97 / 0.85, middle 0.95 / 0.80. The tip distance does not separate them (1.1-1.3 cm relaxed).
+
+All functions:
 
 | Function | Quest | Aura default | Work |
 |---|---|---|---|
 | Point, click, box select, right-click, orbit, zoom, Shift, palm menu | as today | same | tuning |
-| Sensors manager | modifier thumb tap | modifier quick middle pinch | config |
-| Move | pointer thumb tap | modifier disc, right (also right-click menu) | config |
-| Focus | pointer swipe forward | modifier disc, left | config |
-| Next formation | modifier swipe right | modifier disc, down-right | config |
+| Sensors manager | modifier thumb tap | modifier quick middle pinch | done |
+| Move | pointer thumb tap | modifier disc, right (also right-click menu) | done |
+| Focus | pointer swipe forward | modifier disc, left | done |
+| Next formation | modifier swipe right | modifier disc, down-right | done |
 | Previous formation | modifier swipe left | none; pick the formation in the palm menu | - |
 | Focus back / forward | modifier swipe back / forward | palm menu, MORE ring | small code |
+| Game menu | pointer swipe back | palm menu, SAVE / LOAD, GAME MENU (on every device) | done |
 | Esc / back | pointer swipe back | system Back if it arrives as `KEYCODE_BACK` (already mapped to Escape); else quick ring pinch | test, then small code |
-| Pause, XR menu | left palm + pinch (Meta flag) | same shape, recognized from joints | small code |
+| Pause, XR menu | left palm + pinch (Meta flag) | same; the runtime sets the flag here too | none |
 
-- [ ] Second default table, chosen by `htSourceHasMicro()`; a player's own `xr-hands.cfg` still wins.
+- [x] (2026-12-28) Second default table, chosen by what the runtime offers (`htSourceMicroOffered()`); a player's own `xr-hands.cfg` still wins.
 - [ ] Hide thumb swipe rows on the HANDS help page when there are no microgestures.
 - [ ] System gesture guard: palm facing the head + index pinch on the primary hand belongs to Android XR (Launcher / Back / Recents). Ignore our pointer pinches while that palm faces the head.
-- [ ] Tune for 30 Hz tracking: pinch thresholds, tap length, disc travel (try 5-6 cm instead of 8), disc drawn nearer the view centre.
+- [x] (2026-12-28) Pinch thresholds, tap length, palm angle, disc drawn inside the view.
+- [ ] Index margin is small (0.95 relaxed, 0.97 on): watch for false discs. The pointer hand uses the same thresholds but was not recorded.
 - [ ] Ten minutes of free play: count missed and false gestures.
 
 **Done when**: a mission can be played with hands only, every command is reachable, and false commands are rare enough for the maintainer to accept.
 
-**Note**: Move and Focus change hands. This departs from the "strict per-hand mapping" of `hand-gesture-design.md` and needs the maintainer's approval (decision AU-Q2).
+**Note**: Move and Focus change hands. This departs from the "strict per-hand mapping" of `hand-gesture-design.md`; approved by the maintainer on 2026-12-28 for devices without microgestures (AU-Q2).
 
 ### AU-5: gamepad (dropped)
 
@@ -151,6 +187,7 @@ Dropped by the maintainer on 2026-12-28 (AU-Q3). A gamepad has no pose, so aimin
 
 ### AU-7: performance, polish, release
 
+- [ ] Raise `targetSdk` from 32 to 34, so that Play Protect stops blocking the install; full Quest regression after it.
 - [ ] CPU first: Quest is CPU-bound, and the Aura also tracks hands. Compare `perf` lines on both, then simpleperf and xtrace.
 - [ ] GPU: `xtrace --gpu1` / `--gpu2 --counters` (two temporary device settings, restored after each measurement). Optional: `XR_ANDROID_performance_metrics`.
 - [ ] Eye resolution default; follow `XR_ANDROID_recommended_resolution` if it fires.
@@ -190,9 +227,9 @@ Dropped by the maintainer on 2026-12-28 (AU-Q3). A gamepad has no pose, so aimin
 | # | Question | Recommendation / decision |
 |---|---|---|
 | AU-Q1 | One APK for Quest and Aura, or two? | **Decided 2026-12-28 (maintainer): one**, with a device capability module (`xr-device-caps-design.md`) that also has to fit a later AVP port. Split into flavours only if a store or system demands it |
-| AU-Q2 | May Move and Focus go to the modifier hand on devices without microgestures? | Yes; final answer after the AU-1 hand test |
+| AU-Q2 | May Move and Focus go to the modifier hand on devices without microgestures? | **Decided 2026-12-28 (maintainer): yes**, on the modifier disc |
 | AU-Q3 | Which input for Aura players? | **Decided 2026-12-28 (maintainer): bare hands.** No support for controllers without 6DoF tracking; no head-gaze aiming (motion sickness) |
-| AU-Q4 | HUD: shrink to fit, or keep the size and turn the head? | Fit by default, LARGE as an option |
+| AU-Q4 | HUD: shrink to fit, or keep the size and turn the head? | **Decided 2026-12-28 (maintainer)**: the HUD fits by default, LARGE as an option; menus the player opens keep their size (AU-3) |
 | AU-Q5 | Before or after the controller remapping (K0 / K1)? | **Decided 2026-12-28 (maintainer): the Aura port first** |
 
 ## 9. Sources

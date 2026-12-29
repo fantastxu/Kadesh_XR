@@ -1,8 +1,10 @@
 # Hand gesture design: both hands replace both controllers
 
-> Version: 2026-12-15 · Status: **H0 done, H1 to H5 implemented** (H1: binding layer, pointer ray + index/middle pinch, modifier index pinch, automatic per-hand switch, MIX HANDS AND CONTROLLERS switch, section 13; H2: microgestures on both hands and quick-pinch taps, section 14; H3/H4: the fist: modifier disc, zoom, orbit, section 15; H5: command disc on the palm, menu gesture, help pages, left-handed, tutorial, section 16) · Target platform: Meta Quest 3 (standalone)
+> Version: 2026-12-28 · Status: **H0 done, H1 to H5 implemented** (H1: binding layer, pointer ray + index/middle pinch, modifier index pinch, automatic per-hand switch, MIX HANDS AND CONTROLLERS switch, section 13; H2: microgestures on both hands and quick-pinch taps, section 14; H3/H4: the fist: modifier disc, zoom, orbit, section 15; H5: command disc on the palm, menu gesture, help pages, left-handed, tutorial, section 16) · Target platform: Meta Quest 3 (standalone)
 
 Split out of `Docs/controller-free-input-design.md` (2026-12-05), whose section 5 had only a candidate table. That document keeps head gaze and voice, which are postponed; this one replaces its section 5. The mapping below was worked out with the maintainer on 2026-12-15. The first version moved functions across hands (the right button in the left hand's modifier disc, move and focus on left quick pinches, zoom on the right fist); it was replaced the same day by a strict per-hand mapping, because the Quest runtime lets each hand be a controller or a bare hand on its own, and with any mix the player should only have to remember "left hand = left controller, right hand = right controller".
+
+Devices without microgestures (XREAL Aura) use a second default table since 2026-12-28: middle pinch = camera, index pinch = actions, move and focus on the modifier disc, no fist. It is described in `aura-port-plan.md`, AU-4; everything below is the table with microgestures, unless it says otherwise.
 
 ## 1. Goal and principles
 
