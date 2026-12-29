@@ -93,7 +93,7 @@ Measured so far (2026-12-28, debug build):
 | Eyes | 1920x1200, sRGB8_ALPHA8 swapchain, sRGB write control and clip distance available |
 | Frame rate | 72 fps in the menu and the tutorial (41 ships); no battle yet |
 | Hands | index and middle pinch, palm-up menu, menu gesture (short and held) work; lost when the hands rest on the lap |
-| Fist | **unusable**: back of the hand up it measures the same finger curl (0.69-0.72) as an idle hand (0.70-0.74); thumb side up about 0.87. Quest's rule needs 0.88 |
+| Fist | **unusable**: back of the hand up it measures the same finger curl (0.69-0.72) as an idle hand (0.70-0.74); thumb side up about 0.87. Quest's rule needs 0.88. The runtime's own grasp value (`grasp_ext/value`) was tried the same evening and dropped too, see the dev log |
 | Idle hand | low in the view it may read as an index + middle pinch when tracking finds it again |
 | Joint flags | always "tracked", also for hidden fingers |
 | Touch bindings | accepted although there is no such controller: the controllers' help page still shows |
