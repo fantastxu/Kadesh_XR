@@ -1074,6 +1074,7 @@ static void loadBindings(void)
     Recognizers (per physical hand)
 -----------------------------------------------------------------------------*/
 enum { RAW_INDEX, RAW_MIDDLE, RAW_COUNT };
+static const char *pinchName[RAW_COUNT] = {"index pinch", "middle pinch"};
 
 typedef struct
 {
@@ -1084,7 +1085,13 @@ typedef struct
     unsigned usableSince;           // switch to bare hand: ticks of the profile change, 0 = logged
     int raw[RAW_COUNT];             // recognizer state with hysteresis (whatever the bindings)
     int rawPrev[RAW_COUNT];         // raw last tracked frame (which pinch closed first)
-    float strength[RAW_COUNT];      // 0..1 (runtime strength, or from the tip distance)
+    float strength[RAW_COUNT];      // 0..1 (runtime strength, or from the tip distance: see byDistance)
+    int byDistance[RAW_COUNT];      // this frame's strength / raw came from the tip distance
+    // is the runtime's strength filled at all for this finger? (pinchSource; kept for the whole run)
+    int strengthSeen[RAW_COUNT];    // it was above STRENGTH_REAL once: trusted from then on
+    int strengthDead[RAW_COUNT];    // at 0 while the finger touched the thumb: tip distance used instead
+    unsigned touchStart[RAW_COUNT], touchLast[RAW_COUNT];   // the current touch at strength 0 (ticks)
+    unsigned touchMs[RAW_COUNT];    // summed over touches
     unsigned masked;                // bit per RAW_*: on when masked, counts again after release
     int systemGesture;
     int prevHold[IN_COUNT];         // for commands fired at the press of a hold input
@@ -1245,9 +1252,70 @@ static HtPose poseLerp(HtPose a, HtPose b, float t)
     return o;
 }
 
+static float thumbTipCm(const HtHand *s, int r)
+{
+    return dist(s->joint[HT_J_THUMB_TIP].p, s->joint[r == RAW_MIDDLE ? HT_J_MIDDLE_TIP : HT_J_INDEX_TIP].p) * 100.0f;
+}
+
+// Which source a finger's pinch uses while the runtime's aim data is valid (AU-0.6): 1 = the
+// thumb-tip distance, 0 = the runtime's strength. A runtime may leave a finger's strength at 0
+// for good; the right button (middle) or the modifier disc would then fail without a sign. So a
+// finger whose strength was never above STRENGTH_REAL while its tip clearly touched the thumb for
+// STRENGTH_DEAD_MS goes to the tip distance, and back as soon as a real strength shows up (not in
+// the middle of a pinch, unless the strength agrees that it is closed).
+// Must never happen on Quest, where every closing finger gets a strength:
+// - one real value, e.g. the first pinch or a finger coming near the thumb, trusts it for the run;
+// - fist and microgestures (thumb on the index side: tips close, strength may stay low) have
+//   middle/ring/little curled 0.66-0.96, so only an open hand counts (OPEN_CURL; pinching 0.1-0.45);
+// - occlusion: both tips must be tracked, not only inferred; the system gesture doesn't count;
+// - start-up: nothing counts within track_settle_ms, nor the first TOUCH_SKIP_MS of any touch;
+// - the thumb between two fingers, or one finger passing near the thumb while the other pinches:
+//   the tip must be TOUCH_IN_CM inside the on distance and TOUCH_CLEAR_CM closer than the other.
+// The time is summed over touches: a player whose quick right clicks (H0: median 194 ms) do nothing
+// would never hold one long enough.
+#define STRENGTH_REAL     0.05f
+#define STRENGTH_DEAD_MS  500
+#define TOUCH_SKIP_MS     100
+#define TOUCH_IN_CM       0.4f      // index < 1.7 cm, middle < 2.1 cm with the default thresholds
+#define TOUCH_CLEAR_CM    0.5f
+static int pinchSource(HandState *h, int r, float v, float d, int pOn, int pOnCm)
+{
+    const HtHand *s = &h->src;
+    unsigned now = SDL_GetTicks(), tips = 1u << HT_J_THUMB_TIP | 1u << (r == RAW_MIDDLE ? HT_J_MIDDLE_TIP : HT_J_INDEX_TIP);
+    const char *side = h == &hand[1] ? "right" : "left";
+    if (v > STRENGTH_REAL) h->strengthSeen[r] = 1;
+    if (h->strengthSeen[r])
+    {
+        if (h->strengthDead[r] && (!h->raw[r] || v > PARAM(pOn)))
+        {
+            h->strengthDead[r] = 0;
+            LOGI("hands: %s hand %s: the runtime reports a strength after all: used again instead of the tip distance",
+                 side, pinchName[r]);
+        }
+        return h->strengthDead[r];
+    }
+    if (h->strengthDead[r]) return 1;
+    if (!h->wasTracked || now - h->trackedSince < (unsigned)PARAM(P_TRACK_SETTLE_MS) || !h->open ||
+        (s->jointTracked & tips) != tips || (s->sys & (HT_SYS_SYSTEM_GESTURE | HT_SYS_MENU_PRESSED)) ||
+        d >= PARAM(pOnCm) - TOUCH_IN_CM || d + TOUCH_CLEAR_CM > thumbTipCm(s, r == RAW_MIDDLE ? RAW_INDEX : RAW_MIDDLE))
+    {
+        h->touchStart[r] = 0;
+        return 0;
+    }
+    if (!h->touchStart[r] || now - h->touchLast[r] > TOUCH_SKIP_MS) h->touchStart[r] = now ? now : 1;   // a new touch
+    else if (now - h->touchStart[r] > TOUCH_SKIP_MS) h->touchMs[r] += now - h->touchLast[r];
+    h->touchLast[r] = now;
+    if (h->touchMs[r] < STRENGTH_DEAD_MS) return 0;
+    h->strengthDead[r] = 1;
+    LOGI("hands: %s hand %s: the runtime's strength stayed at 0 (%.2f) while the finger touched the thumb "
+         "(%.1f cm): using the tip distance", side, pinchName[r], v, d);
+    return 1;
+}
+
 // One pinch with hysteresis: the runtime's strength when it gives one (XR_FB_hand_tracking_aim),
 // else the thumb-tip distance (H0: the joint distance misfired during microgesture swipes, the
-// runtime strength didn't).
+// runtime strength didn't). Decided per finger (pinchSource): one finger of a hand can use the
+// strength and the other the distance.
 // While the pinch drives the modifier disc (pdFinger) it is released only below pOffDrag (the
 // hand moves during the drag, and a pinch dropping for a frame would end the disc); with the
 // joint-distance fallback the off distance grows by DRAG_OFF_EXTRA_CM.
@@ -1256,7 +1324,9 @@ static void pinch(HandState *h, int r, int finger, int pOn, int pOff, int pOffDr
 {
     const HtHand *s = &h->src;
     int dragging = h->pdFinger == r;
-    if (s->sys & HT_SYS_AIM_VALID)
+    float d = thumbTipCm(s, r);
+    h->byDistance[r] = !(s->sys & HT_SYS_AIM_VALID) || pinchSource(h, r, s->pinch[finger], d, pOn, pOnCm);
+    if (!h->byDistance[r])
     {
         float v = s->pinch[finger];
         h->strength[r] = v;
@@ -1264,7 +1334,6 @@ static void pinch(HandState *h, int r, int finger, int pOn, int pOff, int pOffDr
     }
     else
     {
-        float d = dist(s->joint[HT_J_THUMB_TIP].p, s->joint[finger ? HT_J_MIDDLE_TIP : HT_J_INDEX_TIP].p) * 100.0f;
         float v = (5.0f - d) / (5.0f - 1.5f);
         h->strength[r] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
         h->raw[r] = h->raw[r] ? d < PARAM(pOffCm) + (dragging ? DRAG_OFF_EXTRA_CM : 0.0f) : d < PARAM(pOnCm);
@@ -1275,16 +1344,22 @@ static void pinch(HandState *h, int r, int finger, int pOn, int pOff, int pOffDr
 // both (the modifier hand's index is Shift, its middle the disc; the pointer's index the left
 // button, its middle the right). The pinch that closed first keeps counting and the other one is
 // masked until released; if both close in the same frame, the one further above its on threshold
-// wins (strength minus threshold; with the joint-distance fallback, the closer fingertip).
+// wins (strength minus threshold; with the joint-distance fallback, the closer fingertip, also when
+// only one finger is on the fallback: a strength and a distance have no common scale).
 static void pinchExclusive(HandState *h, int phys)
 {
     int both = h->raw[RAW_INDEX] && h->raw[RAW_MIDDLE];
     if (both)
     {
         int roseI = !h->rawPrev[RAW_INDEX], roseM = !h->rawPrev[RAW_MIDDLE], loser = -1;
-        int aim = (h->src.sys & HT_SYS_AIM_VALID) != 0;
-        float mi = h->strength[RAW_INDEX] - (aim ? PARAM(P_INDEX_ON) : 0.0f);
-        float mm = h->strength[RAW_MIDDLE] - (aim ? PARAM(P_MIDDLE_ON) : 0.0f);
+        int di = h->byDistance[RAW_INDEX], dm = h->byDistance[RAW_MIDDLE];
+        float mi = h->strength[RAW_INDEX] - (di ? 0.0f : PARAM(P_INDEX_ON));
+        float mm = h->strength[RAW_MIDDLE] - (dm ? 0.0f : PARAM(P_MIDDLE_ON));
+        if (di != dm)
+        {
+            mi = -thumbTipCm(&h->src, RAW_INDEX);
+            mm = -thumbTipCm(&h->src, RAW_MIDDLE);
+        }
         if (roseI && roseM) loser = mi >= mm ? RAW_MIDDLE : RAW_INDEX;
         else if (roseI) loser = RAW_INDEX;
         else if (roseM) loser = RAW_MIDDLE;
@@ -1306,6 +1381,8 @@ static void pinchExclusive(HandState *h, int phys)
 // halfway the ray is held where it was, until pinch_steady_ms after the pinch closed (or the
 // fingers open again, or 300 ms without a pinch), then it glides back to the live ray in 80 ms.
 // The click lands where the player pointed with the hand open; a drag follows the live ray.
+// (Only the index strength counts here, whatever the middle finger uses. On the tip distance 0.5
+// is 3.25 cm and the pinch closes at 0.83 = 2.1 cm, as with the runtime's strength.)
 #define STEADY_START   0.5f
 #define STEADY_GIVE_UP 300
 #define STEADY_BLEND   80
@@ -1760,8 +1837,6 @@ static void planeAt(HtVec3 palm, const HtFrame *fr, HtVec3 *pivot, HtVec3 *right
     *up = hcross(*normal, *right);
 }
 
-static const char *pinchName[RAW_COUNT] = {"index pinch", "middle pinch"};
-
 // The modifier disc's selection (fist.drag or a pinch drag), one frame: the hand's offset from
 // the disc's centre in its plane, metres. Past disc_drag_cm the sector in that direction is locked
 // and its keys held until the disc ends. Returns whether the disc is to be shown (not after a pick).
@@ -1981,8 +2056,14 @@ static int pinchDisc(int role, HandState *h, int r, int down, int live, int fist
                                                          "system gesture")
                         : h->fist ? "fist" : h->raw[r] ? "masked" : "pinch opened";
         discRelease(role, h, pinchName[r], why, out);
-        LOGI("hands: %s %s disc: held %u ms, lowest strength while held %.2f (off threshold %.2f)", roleName[role],
-             pinchName[r], now - h->pdTicks, h->pdMinStrength, PARAM(r == RAW_INDEX ? P_INDEX_OFF_DRAG : P_MIDDLE_OFF_DRAG));
+        if (h->byDistance[r])   // (strength = (5 cm - distance) / 3.5 cm)
+            LOGI("hands: %s %s disc: held %u ms, lowest strength while held %.2f (from the tip distance, off at %.1f cm)",
+                 roleName[role], pinchName[r], now - h->pdTicks, h->pdMinStrength,
+                 PARAM(r == RAW_INDEX ? P_INDEX_OFF_CM : P_MIDDLE_OFF_CM) + DRAG_OFF_EXTRA_CM);
+        else
+            LOGI("hands: %s %s disc: held %u ms, lowest strength while held %.2f (off threshold %.2f)", roleName[role],
+                 pinchName[r], now - h->pdTicks, h->pdMinStrength,
+                 PARAM(r == RAW_INDEX ? P_INDEX_OFF_DRAG : P_MIDDLE_OFF_DRAG));
         h->pdFinger = -1;
         return 0;
     }
