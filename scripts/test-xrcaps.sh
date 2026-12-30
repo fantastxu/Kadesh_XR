@@ -49,6 +49,14 @@ int main(void)
     CHECK(!p.menuGestureFromJoints);
     CHECK(!p.handPermissionHint);
     CHECK(p.showControllerHelp && p.showMicroHelp);
+    CHECK(!p.handsOnly && !p.handsHint && p.controllersAndHands);
+    CHECK(!xrCapsHelpHandsFirst(&p, 0) && xrCapsHelpHandsFirst(&p, 1));
+    f.controllerHardware = XRCAP_YES;
+    xrCapsDerive(&f, &p);
+    CHECK(p.showControllerHelp && !p.handsOnly && !p.handsHint);
+    f.handPermission = XRCAP_NO;
+    xrCapsDerive(&f, &p);
+    CHECK(p.showControllerHelp && !p.controllersAndHands);       // (hands not allowed)
 
     // Aura (expected): see-through, narrow, hands only, permission asked
     xrCapsFactsInit(&f);
@@ -64,9 +72,19 @@ int main(void)
     CHECK(p.menuGestureFromJoints);
     CHECK(p.handPermissionHint);
     CHECK(!p.showControllerHelp && !p.showMicroHelp);
+    CHECK(p.handsOnly && !p.handsHint);                         // (first the permission, then the gestures)
+    CHECK(xrCapsHelpHandsFirst(&p, 0) && xrCapsHelpHandsFirst(&p, 1));
     f.handPermission = XRCAP_YES;
     xrCapsDerive(&f, &p);
-    CHECK(!p.handPermissionHint);
+    CHECK(!p.handPermissionHint && p.handsHint);
+    // Aura (measured): its runtime accepts the controllers' bindings, the platform lists no controller
+    f.trackedControllers = XRCAP_YES;
+    f.controllerHardware = XRCAP_NO;
+    xrCapsDerive(&f, &p);
+    CHECK(p.handsOnly && p.handsHint && !p.showControllerHelp && !p.controllersAndHands);
+    f.controllerHardware = XRCAP_UNKNOWN;                       // the platform doesn't say: believe the runtime
+    xrCapsDerive(&f, &p);
+    CHECK(!p.handsOnly && !p.handsHint && p.showControllerHelp);
 
     // Aura (measured): the HUD and captions stay 1.5 deg inside the view
     xrCapsFactsInit(&f);
@@ -100,6 +118,7 @@ int main(void)
     CHECK(!p.menuGestureFromJoints);
     CHECK(!p.handPermissionHint);
     CHECK(!p.showControllerHelp && !p.showMicroHelp);
+    CHECK(!p.handsOnly && !p.handsHint && !p.controllersAndHands);
 
     // AVP-like: opaque, wide, hands with permission, no microgestures, no menu gesture, no controllers
     xrCapsFactsInit(&f);
@@ -112,7 +131,7 @@ int main(void)
     CHECK(p.uiFovDeg == 60.0f);
     CHECK(p.handBindings == XRHANDBIND_NO_MICRO);
     CHECK(p.menuGestureFromJoints);
-    CHECK(!p.handPermissionHint && !p.showControllerHelp);
+    CHECK(!p.handPermissionHint && !p.showControllerHelp && p.handsOnly && p.handsHint);
 
     // display: the platform's own mode when it has neither opaque nor additive
     f.displayModes = 1u << XRDISPLAY_ALPHA_BLEND;
@@ -152,6 +171,11 @@ int main(void)
     f = quest;
     CHECK(xrCapsOverride("perm=0, controllers=-1, joints=0", &f) == 0);
     CHECK(f.handPermission == XRCAP_NO && f.trackedControllers == XRCAP_UNKNOWN && f.handJoints == XRCAP_NO);
+    f = quest;
+    CHECK(xrCapsOverride("micro=0,controllers=0", &f) == 0);    // the Aura, simulated on a Quest
+    CHECK(f.trackedControllers == XRCAP_NO && f.controllerHardware == XRCAP_NO);
+    xrCapsDerive(&f, &p);
+    CHECK(p.handsOnly && p.handsHint && !p.showControllerHelp && !p.showMicroHelp);
     f = quest;
     CHECK(xrCapsOverride("", &f) == 0);
     CHECK(xrCapsOverride("micro,menu=,joints=2,fov=0,perm=yes,nothing=1,"

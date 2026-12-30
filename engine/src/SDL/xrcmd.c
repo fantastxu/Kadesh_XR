@@ -37,6 +37,7 @@
 #include "Universe.h"
 #include "Tutor.h"
 #include "render.h"
+#include "xrhelp.h"
 
 extern bool32 mrDrawTactical;           // mainrgn.c
 extern char SinglePlayerSavedGamesPath[];   // GamePick.c
@@ -427,6 +428,15 @@ static void debugRun(const char *spec)
         }
         printf("xrcmd: tut_images '%s'\n", images);
         tutShowImages(images);
+        return;
+    }
+    if (strcmp(name, "tut_help") == 0)
+    {   // tutorial test: the text for "tut_help 0" controllers, 1 hands with microgestures, 2 hands
+        // without, -1 automatic
+        char value[8];
+        snprintf(value, sizeof(value), "%s", spec + n + strspn(spec + n, " \t"));
+        value[strcspn(value, "# ")] = 0;
+        xrHelpOverride(value);
         return;
     }
     if (strcmp(name, "tut_next") == 0)

@@ -10,17 +10,22 @@
     #include "../../Game/SpeechEvent.h"
 #endif
 
-// HW_ENABLE_XR (Quest build): the English line of the strings that name mouse
-// buttons or keys is replaced by controller wording, written for a right-handed
-// player. {right} {Right} {left} {Left} {A} {B} {X} {Y} are resolved when shown
-// (Tutor.c tutXrResolveText): left-handed mode swaps the hands and the face
-// buttons (A<->X, B<->Y). Other languages keep the original text.
+// HW_ENABLE_XR (headset build): the English line of the strings that name mouse
+// buttons or keys is replaced by wording for controllers and for bare hands, of
+// which the one for what the player uses is shown (SDL/xrhelp.h):
+//      "<controllers>{h}<bare hands>"
+//      "<controllers>{m}<hands with microgestures>{n}<hands without>"
+// then optionally {+}<sentence: the device has both> {!}<sentence: the player
+// changed the gestures>. Written for a right-handed player: {right} {Right}
+// {left} {Left} {A} {B} {X} {Y} are resolved when shown, left-handed mode swaps
+// the hands and the face buttons (A<->X, B<->Y). Other languages keep the
+// original text. Check after editing: scripts/test-tutorial-text.sh.
 
     LOCALIZATION
 
         LSTRING_Intro
 #ifdef HW_ENABLE_XR
-            "Welcome to the Homeworld Training Mission.  Here we will teach you all the basic controls needed to play Homeworld.  \nLets begin!  \nPoint at the &N&e&x&t button and pull the {right} trigger to proceed."
+            "Welcome to the Homeworld Training Mission.  Here we will teach you all the basic controls needed to play Homeworld.  \nLets begin!  \nPoint at the &N&e&x&t button and pull the {right} trigger to proceed.{h}Welcome to the Homeworld Training Mission.  Here we will teach you all the basic controls needed to play Homeworld.  \nLets begin!  \nPoint at the &N&e&x&t button with your {right} hand and pinch: touch thumb and index finger together, then let go.{+}\n\nControllers and bare hands both work: pick up or put down the controllers to switch.{!}\n\nYour gestures were changed: see XR SETTINGS > CONTROLS."
 #else
             "Welcome to the Homeworld Training Mission.  Here we will teach you all the basic controls needed to play Homeworld.  \nLets begin!  \nleft click on the &N&e&x&t button to proceed."
 #endif
@@ -50,7 +55,7 @@
 
         LSTRING_CameraMoveDescription
 #ifdef HW_ENABLE_XR
-            "To rotate the camera, push the {right} thumbstick in any direction.\n\nClick &N&e&x&t to continue."
+            "To rotate the camera, push the {right} thumbstick in any direction.\n\nClick &N&e&x&t to continue.{m}To rotate the camera, make a {right} fist and move it in any direction.  Open your hand to stop.\n\nClick &N&e&x&t to continue.{n}To rotate the camera, touch your {right} thumb and middle finger together (a middle pinch), hold, and move your hand.\n\nClick &N&e&x&t to continue."
 #else
             "To rotate the camera, hold the right mouse button and drag the mouse.\n\nClick &N&e&x&t to continue."
 #endif
@@ -91,7 +96,7 @@
 
         LSTRING_CameraZoomDescription
 #ifdef HW_ENABLE_XR
-            "To zoom in or out, push the {left} thumbstick forward or back.\n\nClick &N&e&x&t to continue."
+            "To zoom in or out, push the {left} thumbstick forward or back.\n\nClick &N&e&x&t to continue.{m}To zoom in, make a {left} fist and pull it toward you.  Push it away to zoom out.\n\nClick &N&e&x&t to continue.{n}To zoom in, hold a middle pinch with your {left} hand and pull it toward you.  Push it away to zoom out.\n\nClick &N&e&x&t to continue."
 #else
             "To zoom in or out, hold both mouse buttons and drag the mouse up or down.  If your mouse has a wheel, you can use the wheel to zoom as well.\n\nClick &N&e&x&t to continue."
 #endif
@@ -157,7 +162,7 @@
 
         LSTRING_TaskbarBuildManagerButton
 #ifdef HW_ENABLE_XR
-            "This button brings up the Build Manager.\n\nClick the Build button with the {right} trigger now."
+            "This button brings up the Build Manager.\n\nClick the Build button with the {right} trigger now.{h}This button brings up the Build Manager.\n\nClick the Build button now."
 #else
             "This button brings up the Build Manager.\n\nleft click on the Build button now."
 #endif
@@ -233,7 +238,7 @@
 
         LSTRING_BuildManagerAddResCollector
 #ifdef HW_ENABLE_XR
-            "Let's build some ships.   Click the Resource Collector with the {right} trigger to select it."
+            "Let's build some ships.   Click the Resource Collector with the {right} trigger to select it.{h}Let's build some ships.   Click the Resource Collector to select it."
 #else
             "Let's build some ships.   left click on the Resource Collector to select it."
 #endif
@@ -347,7 +352,7 @@
 
         LSTRING_BuildManagerClose
 #ifdef HW_ENABLE_XR
-            "To exit the Build Manager, click the &C&l&o&s&e button or press {B}.  Construction will continue."
+            "To exit the Build Manager, click the &C&l&o&s&e button or press {B}.  Construction will continue.{m}To exit the Build Manager, click the &C&l&o&s&e button, or curl your {right} fingers and swipe the thumb back over the index finger.  Construction will continue.{n}To exit the Build Manager, click the &C&l&o&s&e button.  Construction will continue."
 #else
             "To exit the Build Manager, left click on the &C&l&o&s&e button or press [ESCAPE].  Construction will continue."
 #endif
@@ -387,7 +392,7 @@
 
         LSTRING_SelectIntro
 #ifdef HW_ENABLE_XR
-            "Select the Mothership by pointing at it and pulling the {right} trigger."
+            "Select the Mothership by pointing at it and pulling the {right} trigger.{h}Select the Mothership by pointing at it and pinching."
 #else
             "Select the Mothership by left clicking on it."
 #endif
@@ -408,7 +413,7 @@
 
         LSTRING_DeselectMothership
 #ifdef HW_ENABLE_XR
-            "De-select it by pointing at any empty space and pulling the {right} trigger."
+            "De-select it by pointing at any empty space and pulling the {right} trigger.{h}De-select it by pointing at any empty space and pinching."
 #else
             "De-select it by left clicking on any empty space."
 #endif
@@ -419,7 +424,7 @@
 
         LSTRING_BandboxMothership
 #ifdef HW_ENABLE_XR
-            "Hold the {right} trigger and sweep the pointer to drag a selection box around the Mothership."
+            "Hold the {right} trigger and sweep the pointer to drag a selection box around the Mothership.{h}Pinch and hold, and sweep your {right} hand to drag a selection box around the Mothership."
 #else
             "Hold down the left mouse button and drag a selection box around the Mothership."
 #endif
@@ -449,7 +454,7 @@
 
         LSTRING_SelectBandboxAll
 #ifdef HW_ENABLE_XR
-            "Now hold the {right} trigger and drag a single selection box around as many ships as you can."
+            "Now hold the {right} trigger and drag a single selection box around as many ships as you can.{h}Now pinch and hold, and drag a single selection box around as many ships as you can."
 #else
             "Now drag a single selection box around as many ships as you can."
 #endif
@@ -460,7 +465,7 @@
 
         LSTRING_SelectOverlayClick
 #ifdef HW_ENABLE_XR
-            "Notice how the Info Overlay lists all the selected ships.  Click the Resource Collector in the list with the {right} trigger to select it."
+            "Notice how the Info Overlay lists all the selected ships.  Click the Resource Collector in the list with the {right} trigger to select it.{h}Notice how the Info Overlay lists all the selected ships.  Click the Resource Collector in the list to select it."
 #else
             "Notice how the Info Overlay lists all the selected ships.  Click on the Resource Collector in the list to select it."
 #endif
@@ -478,7 +483,7 @@
 
         LSTRING_FocusResCollect
 #ifdef HW_ENABLE_XR
-            "Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus the camera on the Resource Collector, press {A}."
+            "Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus the camera on the Resource Collector, press {A}.{m}Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus on the Resource Collector, curl your {right} fingers and swipe the thumb forward over the index finger.{n}Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus on the Resource Collector, pinch and hold with your {left} hand, drag to FOCUS and let go."
 #else
             "Homeworld's camera always rotates around a ship or group of ships.  This is called the camera's focus.\n\nTo focus the camera on the Resource Collector, click your middle mouse button or press the [F] key."
 #endif
@@ -496,7 +501,7 @@
 
         LSTRING_CameraFocusAgain
 #ifdef HW_ENABLE_XR
-            "Press {A} again to zoom in as close as possible."
+            "Press {A} again to zoom in as close as possible.{m}Swipe your {right} thumb forward again to zoom in as close as possible.{n}Pinch and drag to FOCUS again to zoom in as close as possible."
 #else
             "Click the middle mouse button again, or press the [F] key again to zoom in as close as possible."
 #endif
@@ -514,7 +519,7 @@
 
         LSTRING_SelectScouts
 #ifdef HW_ENABLE_XR
-            "You have a line of Scouts in front of the Mothership.  Hold the {right} trigger and drag a selection box around all of them."
+            "You have a line of Scouts in front of the Mothership.  Hold the {right} trigger and drag a selection box around all of them.{h}You have a line of Scouts in front of the Mothership.  Pinch and hold with your {right} hand and drag a selection box around all of them."
 #else
             "You have a line of Scouts in front of the Mothership.  Hold down the left mouse button and drag a selection box around all of them."
 #endif
@@ -525,7 +530,7 @@
 
         LSTRING_SelectFocusScouts
 #ifdef HW_ENABLE_XR
-            "Press {A} to focus on the Scouts."
+            "Press {A} to focus on the Scouts.{m}Swipe your {right} thumb forward to focus on the Scouts.{n}To focus on the Scouts, pinch with your {left} hand and drag to FOCUS."
 #else
             "Click the middle mouse button or press the [F] key."
 #endif
@@ -536,7 +541,7 @@
 
         LSTRING_ScoutsCenteredFocusIn
 #ifdef HW_ENABLE_XR
-            "Now the camera is focused on all your Scouts.  Press {A} again."
+            "Now the camera is focused on all your Scouts.  Press {A} again.{m}Now the camera is focused on all your Scouts.  Swipe your {right} thumb forward again.{n}Now the camera is focused on all your Scouts.  Pinch and drag to FOCUS again."
 #else
             "Now the camera is focused on all your Scouts.  Click the middle mouse button or press the [F] key again."
 #endif
@@ -580,7 +585,7 @@
 
         LSTRING_SelectResCollContextMenu
 #ifdef HW_ENABLE_XR
-            "When selected, a ship's functions are accessible through its menu.\n\nPoint at the Resource Collector and squeeze the {right} grip to bring up this menu."
+            "When selected, a ship's functions are accessible through its menu.\n\nPoint at the Resource Collector and squeeze the {right} grip to bring up this menu.{h}When selected, a ship's functions are accessible through its menu.\n\nPoint at the Resource Collector.  Touch your {right} thumb and middle finger together and let go, keeping the hand still."
 #else
             "When selected, a ship's functions are accessible through its rightclick menu.\n\nRight click on the Resource Collector to bring up this menu."
 #endif
@@ -591,7 +596,7 @@
 
         LSTRING_SelectResCollDescribeContextMenu
 #ifdef HW_ENABLE_XR
-            "Begin harvesting by clicking &H&a&r&v&e&s&t in the menu with the {right} trigger."
+            "Begin harvesting by clicking &H&a&r&v&e&s&t in the menu with the {right} trigger.{h}Begin harvesting by clicking &H&a&r&v&e&s&t in the menu."
 #else
             "Begin harvesting by left clicking on &H&a&r&v&e&s&t in the menu."
 #endif
@@ -643,7 +648,7 @@
 
         LSTRING_TaskbarResearchManagerButton
 #ifdef HW_ENABLE_XR
-            "This button brings up the Research Manager.  Click it with the {right} trigger now."
+            "This button brings up the Research Manager.  Click it with the {right} trigger now.{h}This button brings up the Research Manager.  Click it now."
 #else
             "This button brings up the Research Manager.  left click on it now."
 #endif
@@ -851,7 +856,7 @@
 
         LSTRING_MoveContextMenu
 #ifdef HW_ENABLE_XR
-            "This gives us a nice view for moving the ships.  Point at one of the Scouts and squeeze the {right} grip to bring up its menu."
+            "This gives us a nice view for moving the ships.  Point at one of the Scouts and squeeze the {right} grip to bring up its menu.{h}This gives us a nice view for moving the ships.  Point at one of the Scouts and make a quick {right} middle pinch to bring up its menu."
 #else
             "This gives us a nice view for moving the ships.  Rightclick on one of the Scouts to bring up its menu."
 #endif
@@ -869,7 +874,7 @@
 
         LSTRING_MovePizzaDishIntro
 #ifdef HW_ENABLE_XR
-            "This is the Movement Disc.  Point anywhere and pull the {right} trigger to move the Scouts there."
+            "This is the Movement Disc.  Point anywhere and pull the {right} trigger to move the Scouts there.{h}This is the Movement Disc.  Point anywhere and pinch to move the Scouts there."
 #else
             "This is the Movement Disc.  left click anywhere on the screen to move the Scouts there."
 #endif
@@ -887,7 +892,7 @@
 
         LSTRING_MoveHitM
 #ifdef HW_ENABLE_XR
-            "As a shortcut, bring up the Movement Disc by pressing in the {right} thumbstick."
+            "As a shortcut, bring up the Movement Disc by pressing in the {right} thumbstick.{m}As a shortcut, bring up the Movement Disc by tapping your {right} thumb on the curled index finger.{n}As a shortcut, bring up the Movement Disc with your {left} hand: pinch, drag to MOVE and let go."
 #else
             "As a shortcut, bring up the Movement Disc by pressing the [M] key."
 #endif
@@ -905,7 +910,7 @@
 
         LSTRING_MoveHitM2
 #ifdef HW_ENABLE_XR
-            "Now let's try moving in 3D.  Bring up the Movement Disc again ({right} thumbstick)."
+            "Now let's try moving in 3D.  Bring up the Movement Disc again ({right} thumbstick).{m}Now let's try moving in 3D.  Tap your {right} thumb to bring up the Movement Disc again.{n}Now let's try moving in 3D.  Pinch with your {left} hand and drag to MOVE again."
 #else
             "Now let's try moving in 3D.  Bring up the Movement Disc again."
 #endif
@@ -942,7 +947,7 @@
 
         LSTRING_MoveUp
 #ifdef HW_ENABLE_XR
-            "Hold the {left} grip and point up or down to change the height of your destination point.\n\nWhen you have found an acceptable height, release the {left} grip."
+            "Hold the {left} grip and point up or down to change the height of your destination point.\n\nWhen you have found an acceptable height, release the {left} grip.{h}Pinch and hold with your {left} hand, and point up or down to change the height of your destination point.\n\nWhen you have found an acceptable height, let go with your {left} hand."
 #else
             "Hold the [SHIFT] key and drag the mouse up or down to change the height of your destination point.\n\nWhen you have found an acceptable height, release the [SHIFT] key."
 #endif
@@ -953,7 +958,7 @@
 
         LSTRING_MoveUpRelease
 #ifdef HW_ENABLE_XR
-            "Now the height of the destination is fixed.  Point around to move the destination cursor at this level.\n\nPull the {right} trigger to move the Scouts in 3D."
+            "Now the height of the destination is fixed.  Point around to move the destination cursor at this level.\n\nPull the {right} trigger to move the Scouts in 3D.{h}Now the height of the destination is fixed.  Point around to move the destination cursor at this level.\n\nPinch with your {right} hand to move the Scouts in 3D."
 #else
             "Now the height of the destination is fixed.  Drag the mouse to move the destination cursor at this level.\n\nleft click to move the Scouts in 3D."
 #endif
@@ -994,7 +999,7 @@
 
         LSTRING_SMPressSensors
 #ifdef HW_ENABLE_XR
-            "Click this button with the {right} trigger to enter the Sensors Manager."
+            "Click this button with the {right} trigger to enter the Sensors Manager.{h}Click this button to enter the Sensors Manager."
 #else
             "Left click on this button to enter the Sensors Manager."
 #endif
@@ -1064,7 +1069,7 @@
 
         LSTRING_SMExit
 #ifdef HW_ENABLE_XR
-            "In this way you can cover large distances quickly.\n\nUse the taskbar or briefly press in the {left} thumbstick to get back into the Sensors Manager."
+            "In this way you can cover large distances quickly.\n\nUse the taskbar or briefly press in the {left} thumbstick to get back into the Sensors Manager.{m}In this way you can cover large distances quickly.\n\nUse the taskbar or tap your {left} thumb on the index finger to get back into the Sensors Manager.{n}In this way you can cover large distances quickly.\n\nUse the taskbar or make a quick {left} middle pinch to get back into the Sensors Manager."
 #else
             "In this way you can cover large distances quickly.\n\nUse the taskbar or press [SPACE] to get back into the Sensors Manager."
 #endif
@@ -1082,7 +1087,7 @@
 
         LSTRING_SMMoveButton
 #ifdef HW_ENABLE_XR
-            "The Sensors Manager allows you to move ships the same way you do normally.\n\nPress in the {right} thumbstick to bring up the movement disc and set a destination."
+            "The Sensors Manager allows you to move ships the same way you do normally.\n\nPress in the {right} thumbstick to bring up the movement disc and set a destination.{m}The Sensors Manager allows you to move ships the same way you do normally.\n\nTap your {right} thumb to bring up the movement disc and set a destination.{n}The Sensors Manager allows you to move ships the same way you do normally.\n\nPinch with your {left} hand, drag to MOVE, and set a destination."
 #else
             "The Sensors Manager allows you to move ships the same way you do normally.\n\nPress [M] to bring up the movement disc and set a destination."
 #endif
@@ -1098,7 +1103,7 @@
 
          LSTRING_SMFocus
 #ifdef HW_ENABLE_XR
-            "Focusing also works normally in the Sensors Manager.  Press {A} to focus on the selected ships."
+            "Focusing also works normally in the Sensors Manager.  Press {A} to focus on the selected ships.{m}Focusing also works normally in the Sensors Manager.  Swipe your {right} thumb forward to focus on the selected ships.{n}Focusing also works normally in the Sensors Manager.  Pinch with your {left} hand and drag to FOCUS."
 #else
             "Focusing also works normally in the Sensors Manager.  Press [F] or click the middle mouse button to focus on the selected ships."
 #endif
@@ -1113,7 +1118,11 @@
 //            "German stuff here"
 
         LSTRING_SMPractice
+#ifdef HW_ENABLE_XR
+            "You've learned a lot.  Practice moving your scouts and using the Sensors Manager.  \n\nWhen you are ready, leave the Sensors Manager, focus on all 10 Scouts and click &N&e&x&t.  Until all 10 are in focus, &N&e&x&t does nothing."
+#else
             "You've learned a lot.  Practice moving your scouts and using the Sensors Manager.  \n\nWhen you are ready, focus on the Scouts and click &N&e&x&t."
+#endif
             "Vous en savez déjà long. Exercez-vous à déplacer vos Eclaireurs et à vous servir du Gestionnaire de Cap..\n\nLorsque vous êtes prêt, cadrez les Eclaireurs et cliquez sur &S&u&i&v&a&n&t."
             "Sie haben eine Menge gelernt. Üben Sie jetzt das Bewegen Ihrer Aufklärer und die Benutzung des Sensor-Managers. \n\nWenn Sie so weit sind, fokussieren Sie die Kamera auf ihre Aufklärer und klicken auf &W&e&i&t&e&r."
             "Has aprendido muchas cosas. Practica el movimiento de los exploradores y el uso del Administrador de sensores. \n\nCuando estés listo, enfoca los exploradores y pulsa &S&i&g&u&i&e&n&t&e."
@@ -1137,7 +1146,7 @@
 
         LSTRING_FormationIntro
 #ifdef HW_ENABLE_XR
-            "Point at the scouts and squeeze the {right} grip to bring up their menu."
+            "Point at the scouts and squeeze the {right} grip to bring up their menu.{h}Point at the scouts and make a quick {right} middle pinch to bring up their menu."
 #else
             "Right click on the scouts to bring up their menu."
 #endif
@@ -1159,7 +1168,7 @@
 
         LSTRING_FormationDeltaBroad
 #ifdef HW_ENABLE_XR
-            "Now the fighters are in the Delta formation.\n\nSqueeze the {right} grip on the scouts again to assign Broad formation."
+            "Now the fighters are in the Delta formation.\n\nSqueeze the {right} grip on the scouts again to assign Broad formation.{h}Now the fighters are in the Delta formation.\n\nMake a middle pinch on the scouts again to assign Broad formation."
 #else
             "Now the fighters are in the Delta formation.\n\nUse the rightclick menu again to assign Broad formation."
 #endif
@@ -1177,7 +1186,7 @@
 
         LSTRING_FormationXClaw
 #ifdef HW_ENABLE_XR
-            "Formations can also be changed with the {left} thumbstick.  Push it all the way right and hold it there for a moment to set Claw formation."
+            "Formations can also be changed with the {left} thumbstick.  Push it all the way right and hold it there for a moment to set Claw formation.{m}Formations can also be changed with your {left} thumb.  Curl your fingers and swipe the thumb to the right over the index finger to set Claw formation.{n}Formations can also be changed with your {left} hand.  Pinch, drag to NEXT FORMATION and let go to set Claw formation."
 #else
             "Formations can also be assigned using the [TAB] key.  Press [TAB] to set Claw formation."
 #endif
@@ -1188,7 +1197,7 @@
 
         LSTRING_FormationClawWall
 #ifdef HW_ENABLE_XR
-            "Notice that this cycles to the next formation.  Push the {left} thumbstick right again to see how."
+            "Notice that this cycles to the next formation.  Push the {left} thumbstick right again to see how.{m}Notice that this cycles to the next formation.  Swipe your {left} thumb to the right again to see how.{n}Notice that this cycles to the next formation.  Drag to NEXT FORMATION again to see how."
 #else
             "Notice that [TAB] will cycle to the next formation.  Press [TAB] again to see how."
 #endif
@@ -1199,7 +1208,7 @@
 
         LSTRING_FormationWallSphere
 #ifdef HW_ENABLE_XR
-            "This is the Wall.  Push the {left} thumbstick right for Sphere formation.\n\n(The quick menu also has it: hold in the {left} thumbstick, then FORMATION, NEXT.)"
+            "This is the Wall.  Push the {left} thumbstick right for Sphere formation.\n\n(The quick menu also has it: hold in the {left} thumbstick, then FORMATION, NEXT.){m}This is the Wall.  Swipe your {left} thumb to the right for Sphere formation.\n\nThe quick menu also has it: turn your {left} palm up, then pick FORMATION, NEXT.{n}This is the Wall.  Drag to NEXT FORMATION for Sphere formation.\n\nThe quick menu also has it: turn your {left} palm up, then pick FORMATION, NEXT."
 #else
             "This is the Wall.  Press [TAB] for Sphere formation."
 #endif
@@ -1263,7 +1272,7 @@
 
         LSTRING_AttackingMouseOver
 #ifdef HW_ENABLE_XR
-            "Rotate the camera so you can see the enemy ships.  Point at one of them and pull the {right} trigger to attack it."
+            "Rotate the camera so you can see the enemy ships.  Point at one of them and pull the {right} trigger to attack it.{h}Rotate the camera so you can see the enemy ships.  Point at one of them and pinch to attack it."
 #else
             "Rotate the camera so you can see the enemy ships.  left click on one of them to attack it."
 #endif
@@ -1279,7 +1288,7 @@
 
         LSTRING_AttackingBandbox
 #ifdef HW_ENABLE_XR
-            "Good.  To attack them all at once, hold the {left} trigger and drag a selection box around the enemy ships with the {right} trigger."
+            "Good.  To attack them all at once, hold the {left} trigger and drag a selection box around the enemy ships with the {right} trigger.{m}Good.  To attack them all at once, make a {left} middle pinch and drag to ATTACK.  Keep holding, and drag a selection box around the enemy ships with your {right} hand.{n}Good.  To attack them all at once, pinch with your {left} hand and drag to ATTACK.  Keep holding, and drag a selection box around the enemy ships with your {right} hand."
 #else
             "Good.  To attack them all at once, hold down [CTRL] and drag a selection box around the enemy ships."
 #endif
@@ -1321,7 +1330,7 @@
 
         LSTRING_LessonTitleAltFocus
 #ifdef HW_ENABLE_XR
-            "Lesson 9: Focusing with {X}\n\nClick &N&e&x&t to begin."
+            "Lesson 9: Focusing with {X}\n\nClick &N&e&x&t to begin.{h}Lesson 9: Focusing with FOCUS ON\n\nClick &N&e&x&t to begin."
 #else
             "Lesson 9: [Alt]-Focusing\n\nClick &N&e&x&t to begin."
 #endif
@@ -1337,7 +1346,7 @@
 
         LSTRING_AltFocus
 #ifdef HW_ENABLE_XR
-            "Hold down {X} and click on any ship with the {right} trigger.  You can even use this to focus on enemy ships."
+            "Hold down {X} and click on any ship with the {right} trigger.  You can even use this to focus on enemy ships.{m}Make a {left} middle pinch, drag to FOCUS ON and keep holding.  Click on any ship with your {right} hand.  You can even use this to focus on enemy ships.{n}Pinch with your {left} hand, drag to FOCUS ON and keep holding.  Click on any ship with your {right} hand.  You can even use this to focus on enemy ships."
 #else
             "Hold down the [ALT] key and left click on any ship.  You can even use this to focus on enemy ships."
 #endif
@@ -1348,7 +1357,7 @@
 
         LSTRING_AltFocusBandbox
 #ifdef HW_ENABLE_XR
-            "You can also focus on multiple ships at once by holding {X} and dragging a selection box around them.  Try it now."
+            "You can also focus on multiple ships at once by holding {X} and dragging a selection box around them.  Try it now.{h}You can also focus on multiple ships at once by holding FOCUS ON and dragging a selection box around them.  Try it now."
 #else
             "You can also focus on multiple ships at once by holding [ALT] and dragging a selection box around them.  Try it now."
 #endif
@@ -1359,7 +1368,7 @@
 
         LSTRING_PracticeAndUnPause
 #ifdef HW_ENABLE_XR
-            "Good.  Now practice focusing until you're ready to move on.\n\n  Press the menu button on the left controller to unpause the action."
+            "Good.  Now practice focusing until you're ready to move on.\n\n  Press the menu button on the left controller to unpause the action.{h}Good.  Now practice focusing until you're ready to move on.\n\n  Turn your left palm toward your face and pinch briefly to unpause the action."
 #else
             "Good.  Now practice focusing until you're ready to move on.\n\n  Press [P] to unpause the action."
 #endif
@@ -1423,7 +1432,7 @@
 
         LSTRING_Docking
 #ifdef HW_ENABLE_XR
-            "Some of your scouts might be damaged or low on fuel.  To dock them with the Mothership, first bring up their menu with the {right} grip."
+            "Some of your scouts might be damaged or low on fuel.  To dock them with the Mothership, first bring up their menu with the {right} grip.{h}Some of your scouts might be damaged or low on fuel.  To dock them with the Mothership, first bring up their menu with a {right} middle pinch."
 #else
             "Some of your scouts might be damaged or low on fuel.  To dock them with the Mothership, first bring up the rightclick menu."
 #endif
@@ -1471,7 +1480,7 @@
 
         LSTRING_CancelCommandContextMenu
 #ifdef HW_ENABLE_XR
-            "Point at the scouts and squeeze the {right} grip to bring up their menu."
+            "Point at the scouts and squeeze the {right} grip to bring up their menu.{h}Point at the scouts and make a quick {right} middle pinch to bring up their menu."
 #else
             "Rightclick on the scouts and bring up their menu."
 #endif
@@ -1531,39 +1540,39 @@
             "Lesson 12: Practice\n\nClick &N&e&x&t to begin."
 
         LSTRING_QuickMenuOpen
-            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
-            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand.{h}Before the battle, a look at the Quick Menu. It holds commands that have no gesture of their own: groups, formations, tactics, quick save and more.\n\nTurn your open {left} palm up and hold it until the menu appears above it."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand.{h}Before the battle, a look at the Quick Menu. It holds commands that have no gesture of their own: groups, formations, tactics, quick save and more.\n\nTurn your open {left} palm up and hold it until the menu appears above it."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand.{h}Before the battle, a look at the Quick Menu. It holds commands that have no gesture of their own: groups, formations, tactics, quick save and more.\n\nTurn your open {left} palm up and hold it until the menu appears above it."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand.{h}Before the battle, a look at the Quick Menu. It holds commands that have no gesture of their own: groups, formations, tactics, quick save and more.\n\nTurn your open {left} palm up and hold it until the menu appears above it."
+            "Before the battle, a look at the Quick Menu. It holds commands that have no button of their own: groups, formations, tactics, quick save and more.\n\nPress and hold the {left} thumbstick until the menu appears above your {left} hand.{h}Before the battle, a look at the Quick Menu. It holds commands that have no gesture of their own: groups, formations, tactics, quick save and more.\n\nTurn your open {left} palm up and hold it until the menu appears above it."
 
         LSTRING_QuickMenuOverlay
-            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
-            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
-            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
-            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
-            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger.{h}Pick OVERLAY to switch the tactical overlay on or off: point at it with your {right} hand and pinch, or touch it with your {right} index finger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger.{h}Pick OVERLAY to switch the tactical overlay on or off: point at it with your {right} hand and pinch, or touch it with your {right} index finger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger.{h}Pick OVERLAY to switch the tactical overlay on or off: point at it with your {right} hand and pinch, or touch it with your {right} index finger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger.{h}Pick OVERLAY to switch the tactical overlay on or off: point at it with your {right} hand and pinch, or touch it with your {right} index finger."
+            "Pick OVERLAY to switch the tactical overlay on or off: hold the {left} thumbstick down, push it toward OVERLAY and let go.\n\nOr, while the menu is open, point at OVERLAY and pull the {right} trigger.{h}Pick OVERLAY to switch the tactical overlay on or off: point at it with your {right} hand and pinch, or touch it with your {right} index finger."
 
         LSTRING_QuickMenuSubRing
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
-            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger.{h}Items marked with > open a second ring. Turn your {left} palm down, then up again to reopen the menu, and pick FORMATION (or any other item marked >) the same way."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger.{h}Items marked with > open a second ring. Turn your {left} palm down, then up again to reopen the menu, and pick FORMATION (or any other item marked >) the same way."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger.{h}Items marked with > open a second ring. Turn your {left} palm down, then up again to reopen the menu, and pick FORMATION (or any other item marked >) the same way."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger.{h}Items marked with > open a second ring. Turn your {left} palm down, then up again to reopen the menu, and pick FORMATION (or any other item marked >) the same way."
+            "Items marked with > open a second ring. Open the menu again and pick FORMATION (or any other item marked >) the same way: push the {left} thumbstick toward it and let go, or point at it and pull the {right} trigger.{h}Items marked with > open a second ring. Turn your {left} palm down, then up again to reopen the menu, and pick FORMATION (or any other item marked >) the same way."
 
         LSTRING_QuickMenuClose
-            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
-            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
-            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
-            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
-            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed).{m}To close the menu, turn your {left} palm down. This works from any ring. To go back one ring, curl your {right} fingers and swipe the thumb back.\n\nClose the menu now (open it first if it is closed).{n}To close the menu, turn your {left} palm down. This works from any ring.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed).{m}To close the menu, turn your {left} palm down. This works from any ring. To go back one ring, curl your {right} fingers and swipe the thumb back.\n\nClose the menu now (open it first if it is closed).{n}To close the menu, turn your {left} palm down. This works from any ring.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed).{m}To close the menu, turn your {left} palm down. This works from any ring. To go back one ring, curl your {right} fingers and swipe the thumb back.\n\nClose the menu now (open it first if it is closed).{n}To close the menu, turn your {left} palm down. This works from any ring.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed).{m}To close the menu, turn your {left} palm down. This works from any ring. To go back one ring, curl your {right} fingers and swipe the thumb back.\n\nClose the menu now (open it first if it is closed).{n}To close the menu, turn your {left} palm down. This works from any ring.\n\nClose the menu now (open it first if it is closed)."
+            "To go back, press {B}: a second ring returns to the main ring, and the main ring closes the menu. A press of the {left} thumbstick at the centre does the same.\n\nClose the menu now (open it first if it is closed).{m}To close the menu, turn your {left} palm down. This works from any ring. To go back one ring, curl your {right} fingers and swipe the thumb back.\n\nClose the menu now (open it first if it is closed).{n}To close the menu, turn your {left} palm down. This works from any ring.\n\nClose the menu now (open it first if it is closed)."
 
         LSTRING_QuickMenuNotes
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
-            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue.{h}The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes a cancel sound.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue.{h}The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes a cancel sound.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue.{h}The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes a cancel sound.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue.{h}The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes a cancel sound.\n\nClick &N&e&x&t to continue."
+            "The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes the controller buzz twice.\n\nClick &N&e&x&t to continue.{h}The Quick Menu also opens in the Sensors Manager.\n\nGreyed-out items can't be used right now (most of them need selected ships first). Picking one makes a cancel sound.\n\nClick &N&e&x&t to continue."
 
 #endif
 
@@ -2737,7 +2746,7 @@ FSM Tutorial10
             TutEnableFlags("BuildClose");
 //            TutShowImages("Tut_Mouse_ButtonL");
 #ifdef HW_ENABLE_XR
-            // the text names the controller action (Close or press B): show B (voice is muted)
+            // the text names both ways (Close, or B / the back gesture): show both (voice is muted)
             TutShowImages("Tut_Mouse_ButtonL,Tut_XR_ButtonB");
 #endif
             TutShowBackButton();
@@ -3229,7 +3238,7 @@ FSM Tutorial10
         INIT
             TutShowText(LSTRING_SelectScouts);
             SpeechEvent(TUT_4_16_SelectScouts,0);
-            TutShowImages("Tut_Mouse_ButtonL");
+            TutShowImages("Tut_Mouse_Lbandbox");      // (only a box selects here)
             TutEnableFlags("BandSelect");
             TutShowBackButton();
         ENDINIT

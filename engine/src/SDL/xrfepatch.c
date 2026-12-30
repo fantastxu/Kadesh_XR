@@ -23,6 +23,7 @@
 #include "Debug.h"
 #include "FEFlow.h"
 #include "StringSupport.h"
+#include "xrcaps.h"
 #include "xrctlpage.h"
 #include "xrfepatch.h"
 
@@ -48,6 +49,7 @@ typedef struct
     fefunction function;// XRFE_Function: called as function(atom->name, atom)
     char *region;       // XRFE_Region: the user region's name (a draw callback's name)
     sword rect[4];      // XRFE_Region: x, y, width, height
+    char *textHands;    // XRFE_Text: instead of text on a device without controllers, or NULL
     // filled in at run time
     char *buffer;       // XRFE_Text: the new text in every language slot
 }
@@ -67,15 +69,15 @@ static xrfepatch xrfePatches[] =
 {
     // Options: the KEY BINDINGS tab / button becomes CONTROLLER (S-2 puts a read-only
     // controller mapping page behind it). Front_end.fib: the main menu's options tabs.
-    {"Front_end.fib", "Audio_Options",    NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER"},
-    {"Front_end.fib", "Video_Options",    NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER"},
-    {"Front_end.fib", "Gameplay_Options", NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER"},
-    {"Front_end.fib", "Keyboard",         NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER"},
+    {"Front_end.fib", "Audio_Options",    NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
+    {"Front_end.fib", "Video_Options",    NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
+    {"Front_end.fib", "Gameplay_Options", NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
+    {"Front_end.fib", "Keyboard",         NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
     {"Front_end.fib", "Audio_Options",    "Audio_Options-TO-Keyboard",    NULL, XRFE_Function, NULL, xrfeControllerEntry},
     {"Front_end.fib", "Video_Options",    "Video_Options-TO-Keyboard",    NULL, XRFE_Function, NULL, xrfeControllerEntry},
     {"Front_end.fib", "Gameplay_Options", "Gameplay_Options-TO-Keyboard", NULL, XRFE_Function, NULL, xrfeControllerEntry},
     // In_game_ESC_menu.fib: Esc menu > OPTIONS
-    {"In_game_ESC_menu.fib", "Game_options",     NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER"},
+    {"In_game_ESC_menu.fib", "Game_options",     NULL, "&KEY BINDINGS", XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
     {"In_game_ESC_menu.fib", "Game_options",     "Game_options-TO-Keys",         NULL, XRFE_Function, NULL, xrfeControllerEntry},
 
     // The key binding page becomes the read-only CONTROLLER page (S-2, xrctlpage.c): same frame,
@@ -83,15 +85,15 @@ static xrfepatch xrfePatches[] =
     // inner area, the two buttons under it switch between its two pages. Nothing on the page
     // leads to the key pool / "press the key" screens any more (their links, the list's clicks
     // and the buttons' hotkeys all went through the list or these buttons).
-    {"Front_end.fib", "Keyboard", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER"},
+    {"Front_end.fib", "Keyboard", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
     {"Front_end.fib", "Keyboard", "OP_KeyBindingsList", NULL, XRFE_Region, NULL, NULL, XRCTL_REGION_NAME, {20, 55, 440, 287}},
-    {"Front_end.fib", "Keyboard", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS / HANDS"},
+    {"Front_end.fib", "Keyboard", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS / HANDS", .textHands = "HANDS"},
     {"Front_end.fib", "Keyboard", NULL, "&LIST KEY POOL",     XRFE_Text, "RADIAL MENU"},
     {"Front_end.fib", "Keyboard", "OP_KeyResetToDefault",           NULL, XRFE_Function, NULL, xrfeControllerPage0},
     {"Front_end.fib", "Keyboard", "Keyboard-TO-List_Mappable_Keys", NULL, XRFE_Function, NULL, xrfeControllerPage1},
-    {"In_game_ESC_menu.fib", "Keys", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER"},
+    {"In_game_ESC_menu.fib", "Keys", NULL, "KEY BINDINGS",       XRFE_Text, "CONTROLLER", .textHands = "HANDS"},
     {"In_game_ESC_menu.fib", "Keys", "OP_KeyBindingsList", NULL, XRFE_Region, NULL, NULL, XRCTL_REGION_NAME, {101, 69, 440, 281}},
-    {"In_game_ESC_menu.fib", "Keys", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS / HANDS"},
+    {"In_game_ESC_menu.fib", "Keys", NULL, "&RESET TO DEFAULT",  XRFE_Text, "CONTROLLERS / HANDS", .textHands = "HANDS"},
     {"In_game_ESC_menu.fib", "Keys", NULL, "&LIST KEY POOL",     XRFE_Text, "RADIAL MENU"},
     {"In_game_ESC_menu.fib", "Keys", "OP_KeyResetToDefault",     NULL, XRFE_Function, NULL, xrfeControllerPage0},
     {"In_game_ESC_menu.fib", "Keys", "Keys-TO-In_Game_Key_Pool", NULL, XRFE_Function, NULL, xrfeControllerPage1},
@@ -219,20 +221,54 @@ static void xrfeDump(fibfileheader *header, const char *fileName)
     }
 }
 
-// the new text, once per language slot
+static char *xrfeText(const xrfepatch *patch)
+{
+    return patch->textHands != NULL && xrCapsPolicy()->handsOnly ? patch->textHands : patch->text;
+}
+
+// the text for this device, once per language slot
+static void xrfeTextWrite(xrfepatch *patch)
+{
+    const char *text = xrfeText(patch);
+    size_t len = strlen(text) + 1;
+    sdword i;
+    for (i = 0; i < FE_NumberLanguages; i++)
+    {
+        memcpy(patch->buffer + len * i, text, len);
+    }
+}
+
 static char *xrfeTextBuffer(xrfepatch *patch)
 {
     if (patch->buffer == NULL)
     {
         size_t len = strlen(patch->text) + 1;
-        sdword i;
-        patch->buffer = malloc(len * FE_NumberLanguages);
-        for (i = 0; i < FE_NumberLanguages; i++)
+        if (patch->textHands != NULL)
         {
-            memcpy(patch->buffer + len * i, patch->text, len);
+            len = max(len, strlen(patch->textHands) + 1);
         }
+        patch->buffer = malloc(len * FE_NumberLanguages);
+        xrfeTextWrite(patch);
     }
     return patch->buffer;
+}
+
+void xrfePatchTextsUpdate(void)
+{
+    static int version;
+    sdword p;
+    if (version == xrCapsVersion())
+    {
+        return;
+    }
+    version = xrCapsVersion();
+    for (p = 0; p < XRFE_NUM_PATCHES; p++)
+    {
+        if (xrfePatches[p].buffer != NULL && xrfePatches[p].textHands != NULL)
+        {
+            xrfeTextWrite(&xrfePatches[p]);     // (the atoms point at the buffer)
+        }
+    }
 }
 
 static void xrfeOverrideAdd(featom *atom, fefunction function)
@@ -314,7 +350,7 @@ static void xrfeApply(xrfepatch *patch, fescreen *screen, featom *atom, sdword i
     dbgMessagef("xrfepatch: %s atom %d '%s'%s%s%s: %s%s%s%s", screen->name, index,
                 atom->name ? atom->name : "",
                 patch->english ? " ('" : "", patch->english ? patch->english : "", patch->english ? "')" : "",
-                what, patch->op == XRFE_Text ? " -> '" : "", patch->op == XRFE_Text ? patch->text : "",
+                what, patch->op == XRFE_Text ? " -> '" : "", patch->op == XRFE_Text ? xrfeText(patch) : "",
                 patch->op == XRFE_Text ? "'" : "");
 }
 
@@ -436,20 +472,22 @@ bool32 xrfeFollowLink(featom *atom)
 
 /*-----------------------------------------------------------------------------
     Options' CONTROLLER button (was KEY BINDINGS): opens the key binding screen,
-    which the patches above made the read-only controller page (S-2), on its
-    first page. Its two buttons (were RESET TO DEFAULT / LIST KEY POOL) pick
+    which the patches above made the read-only controller page (S-2), on the page
+    for what the player uses now. Its two buttons (were RESET TO DEFAULT / LIST KEY POOL) pick
     the page.
 -----------------------------------------------------------------------------*/
 static void xrfeControllerEntry(char *name, featom *atom)
 {
-    xrCtlPageShow(XRCTL_PAGE_CONTROLLERS);
+    xrCtlPageShow(xrCtlPageFirst());
     xrfeFollowLink(atom);
 }
 
 // (H5) the first tab toggles the controllers' page and the bare hands' page
 static void xrfeControllerPage0(char *name, featom *atom)
 {
-    xrCtlPageShow(xrCtlPageCurrent() == XRCTL_PAGE_CONTROLLERS ? XRCTL_PAGE_HANDS : XRCTL_PAGE_CONTROLLERS);
+    const int now = xrCtlPageCurrent();
+    xrCtlPageShow(now == XRCTL_PAGE_CONTROLLERS ? XRCTL_PAGE_HANDS :
+                  now == XRCTL_PAGE_HANDS ? XRCTL_PAGE_CONTROLLERS : xrCtlPageFirst());
 }
 
 static void xrfeControllerPage1(char *name, featom *atom)

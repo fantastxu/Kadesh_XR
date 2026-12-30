@@ -15,7 +15,8 @@
     Debug override: debug.hw.xrcaps (Android property, re-read twice a second)
     or HW_XR_CAPS (environment, read once), "key=value,...". An override
     replaces the reported fact, so the real policy runs. Keys: micro, menu,
-    joints, perm, controllers (1 yes, 0 no, -1 unknown), fov (vertical degrees).
+    joints, perm, controllers (both of its facts) (1 yes, 0 no, -1 unknown), fov
+    (vertical degrees).
 =============================================================================*/
 
 #define XRCAPS_UI_FOV_DEG 60.0f         // the HUD's vertical angle where the view is wide enough
@@ -36,7 +37,8 @@ typedef struct
     XrCap handPermission;           // the player allowed hand tracking (unknown: the platform doesn't ask)
     XrCap microgestures;            // thumb tap / swipe events
     XrCap systemMenuGesture;        // the platform reports its menu gesture to us
-    XrCap trackedControllers;       // 6DoF controllers can be bound
+    XrCap trackedControllers;       // 6DoF controllers can be bound (a runtime may accept that without having any)
+    XrCap controllerHardware;       // the platform lists such controllers among its inputs (unknown: it doesn't say)
 } XrCapsFacts;
 
 enum { XRHANDBIND_NO_MICRO, XRHANDBIND_MICRO };
@@ -49,8 +51,11 @@ typedef struct
     int   handBindings;             // XRHANDBIND_* (logged only: xrhands.c asks the source, an override must not touch the player's file)
     int   menuGestureFromJoints;    // recognize the menu gesture ourselves (logged only until AU-4)
     int   handPermissionHint;       // tell a player without controllers to allow hand tracking
+    int   handsOnly;                // known to have no tracked controllers: menus and help don't mention them
     int   showControllerHelp;       // help pages: the controllers' page
     int   showMicroHelp;            // help pages: thumb taps and swipes
+    int   controllersAndHands;      // both can be used: the tutorial says so
+    int   handsHint;                // a first start explains the basic gestures (once hand tracking may be used)
 } XrCapsPolicy;
 
 // The facts as reported so far (without overrides). To report: copy, change, xrCapsSetFacts.
@@ -79,6 +84,8 @@ float xrCapsCaptionDown(const XrCapsPolicy *p, float standardDeg, float halfDeg)
 // Pure: the stack's elevation against the line of sight (up positive) as it lags behind the head:
 // in a narrow view kept inside it.
 float xrCapsCaptionKeep(const XrCapsPolicy *p, float offsetDeg, float halfDeg);
+// Pure: whether the help opens on the hands' page. bareHand: a hand without a controller is in use now.
+int xrCapsHelpHandsFirst(const XrCapsPolicy *p, int bareHand);
 // Put an override ("micro=0,menu=0,fov=40") into facts. Returns how many items it didn't understand.
 int xrCapsOverride(const char *spec, XrCapsFacts *facts);
 

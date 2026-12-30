@@ -50,7 +50,7 @@ Devices without microgestures (XREAL Aura) use a second default table since 2026
 
 **Index and middle pinch from one thumb.** A thumb touching both fingers must not give Shift (index) and the disc (middle) at once: the pinch that closed first keeps counting and the other is masked until released; if both close in the same frame, the one further above its on threshold wins (strength minus threshold; with the joint-distance fallback, the closer fingertip). Logged `index and middle pinch both closed ...`. It applies to both hands (on the pointer hand: left vs right button). Limitation: if the index strength crosses 0.83 a frame before the middle crosses 0.61, Shift wins and the disc doesn't start.
 
-**Microgestures** are ignored on a hand while it is open and for 500 ms after (`param.micro_after_fist_ms`; H0: closing a fist gave false taps 306-376 ms after the hand was open; a held fist can't be told from the microgesture pose, section 14).
+**Microgestures** are ignored on a hand while it is open and for 500 ms after (`param.micro_after_fist_ms`; H0: closing a fist gave false taps 306-376 ms after the hand was open; a held fist can't be told from the microgesture pose, section 14). During a fist drag (orbit, zoom) one counts only if the palm moved less than `micro_still_cm` (1.2) in the last 300 ms, and it ends the drag (2026-12-29): the thumb gestures' pose, all fingers curled, reads as a fist, so before this every swipe was ignored once the hand had moved 2 cm.
 
 **Pointer ray during microgestures: not frozen** (decision 2026-12-15). Microgesture events arrive only at the end of the thumb motion, so there is no start to freeze from without a thumb-motion detector of our own, and the default pointer microgestures (move, focus, Esc) don't use the cursor position. Revisit if a cursor-dependent command is bound to them, or if the ray visibly jumps during thumb swipes in play.
 
@@ -286,7 +286,7 @@ Observations:
 - Postponed (maintainer, 2026-12-15, from the real-hand tutorial run):
   - "Hold the left grip" (Shift, e.g. tutorial lesson 3, move height) makes players close the left fist: "grip" reads as a fist, while Shift is the left index pinch. Either reword the tutorial for hands or reconsider which gesture is Shift.
   - The modifier disc's right sector is unbound, but drags went right several times: consider putting a common modifier there.
-  - Tutorial texts and glyphs still use controller wording (lessons 1-3, 5-9, 12); hand wording/glyphs needed.
+  - ~~Tutorial texts and glyphs still use controller wording~~ Done 2026-12-29 (AU-6 in `aura-port-plan.md`).
 
 ## 13. H1 as implemented (2026-12-15)
 

@@ -16,6 +16,9 @@ void xrHaptic(int hand, int durationMs, float amplitude);
 // Left-handed mode (<data>/xr-left-handed): the pointer hand is the left one.
 int xrLeftHanded(void);
 
+// A hand without a controller is in use now (the help opens on the hands' page).
+int xrBareHandInUse(void);
+
 // Radial menu (xrradial.c), at the end of the stereo UI pass: xrRadialBegin() copies the pass to
 // the HUD now and clears the window's top-left XRR_SIZE square; if it returns 1, draw the menu
 // (xrRadialDraw) and call xrRadialEnd(), which copies the square to the menu's quad layer.

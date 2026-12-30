@@ -216,6 +216,31 @@ void xrMenuDraw(void)
 }
 
 /*-----------------------------------------------------------------------------
+    Hints over the finished final pass, outside the render task's own 2D part.
+-----------------------------------------------------------------------------*/
+static bool32 hintBegin(void)
+{
+    bool32 wasPrimMode = primModeEnabled;
+    primModeSet2();
+    rlPartDeferPass(TRUE);
+    return wasPrimMode;
+}
+
+static void hintEnd(bool32 wasPrimMode)
+{
+    rlPartDeferPass(FALSE);
+    if (!wasPrimMode) primModeClear2();
+    glFlush();                          // (gl4es) submit before xr.c copies the pixels
+}
+
+void xrMenuHandsHintDraw(int rect[4])
+{
+    bool32 wasPrimMode = hintBegin();
+    xrCtlHandsHintDraw(rect);
+    hintEnd(wasPrimMode);
+}
+
+/*-----------------------------------------------------------------------------
     Hand tracking permission hint: two lines on a dark backing (as the captions
     have), in the upper part of the window, clear of the subtitles.
 -----------------------------------------------------------------------------*/
@@ -224,7 +249,7 @@ void xrMenuPermissionHintDraw(int rect[4])
     static char *line[2] = {"Kadesh XR needs hand tracking.",
                             "Allow it in Settings > Apps > Kadesh XR > Permissions."};
     fonthandle old = fontMakeCurrent(ghDefaultFont);
-    bool32 wasPrimMode = primModeEnabled;
+    bool32 wasPrimMode;
     sdword lh = fontHeight(" ") + 4, w = max(fontWidth(line[0]), fontWidth(line[1])), i;
     rectangle r;
 
@@ -232,17 +257,14 @@ void xrMenuPermissionHintDraw(int rect[4])
     r.y0 = MAIN_WindowHeight / 5;
     r.x1 = r.x0 + w + 24;
     r.y1 = r.y0 + 2 * lh + 16;
-    primModeSet2();
-    rlPartDeferPass(TRUE);
+    wasPrimMode = hintBegin();
     rndTextureEnable(FALSE);
     primRectTranslucent2(&r, colRGBA(0, 0, 0, 200));
     for (i = 0; i < 2; i++)
     {
         fontPrint((MAIN_WindowWidth - fontWidth(line[i])) / 2, r.y0 + 8 + i * lh, COL_NAME, line[i]);
     }
-    rlPartDeferPass(FALSE);
-    if (!wasPrimMode) primModeClear2();
-    glFlush();                          // (gl4es) submit before xr.c copies the pixels
+    hintEnd(wasPrimMode);
     fontMakeCurrent(old);
     rect[0] = r.x0;
     rect[1] = r.y0;

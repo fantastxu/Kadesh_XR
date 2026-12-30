@@ -196,6 +196,7 @@ int xrGlyphRasterize(int g, int leftHanded, int size, unsigned char *base, unsig
 extern fonthandle ghDefaultFont;
 
 static udword glyphTex[XRG_COUNT][2][2];    // [glyph][left-handed][0 base, 1 highlight]
+static udword tagTex[2];                    // the L/R tag alone: right, left
 static int glyphsLoaded = 0;
 
 int xrGlyphEnabled(void)
@@ -244,6 +245,14 @@ void xrGlyphsLoad(void)
             glyphTex[g][lh][1] = trRGBTextureCreate((color *)hilite, XRG_SIZE, XRG_SIZE, TRUE);
         }
     }
+    for (lh = 0; lh < 2; lh++)
+    {
+        tagTex[lh] = TR_InvalidInternalHandle;
+        if (rast != NULL && base != NULL && rasterizeDoc(rast, xrGlyphTagSvg[lh], XRG_SIZE, base))
+        {
+            tagTex[lh] = trRGBTextureCreate((color *)base, XRG_SIZE, XRG_SIZE, TRUE);
+        }
+    }
     free(base);
     free(hilite);
     if (rast != NULL) nsvgDeleteRasterizer(rast);
@@ -263,19 +272,68 @@ void xrGlyphsUnload(void)
                 if (glyphTex[g][lh][l] != TR_InvalidInternalHandle) trRGBTextureDelete(glyphTex[g][lh][l]);
                 glyphTex[g][lh][l] = TR_InvalidInternalHandle;
             }
+    for (lh = 0; lh < 2; lh++)
+    {
+        if (tagTex[lh] != TR_InvalidInternalHandle) trRGBTextureDelete(tagTex[lh]);
+        tagTex[lh] = TR_InvalidInternalHandle;
+    }
     glyphsLoaded = 0;
+}
+
+// The label: light text with a dark one-pixel outline on a dark chip, centred in a cell of the
+// given width at x, just above bottom, and kept inside the cell. In a corner, two neighbouring
+// cells' labels sat 10 px apart and read as one phrase ("HOLD HOLD + DRAG"). Needs blending on.
+void xrGlyphDrawLabel(const char *text, sdword x, sdword bottom, sdword width, fonthandle font)
+{
+    static const sdword outline[8][2] = { {-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1} };
+    char *label = (char *)text;
+    fonthandle oldFont = fontMakeCurrent(font != 0 ? font : ghDefaultFont);
+    rectangle rect;
+    sdword lx, ly, i;
+
+    if (fontWidth(label) > width - 8 && font != ghDefaultFont)
+    {
+        fontMakeCurrent(ghDefaultFont);
+    }
+    lx = x + (width - fontWidth(label)) / 2;
+    if (lx < x + 4) lx = x + 4;
+    ly = bottom - 2 - fontHeight(label);
+    rect.x0 = lx - 4;
+    rect.y0 = ly - 1;
+    rect.x1 = lx + fontWidth(label) + 4;
+    rect.y1 = ly + fontHeight(label) + 1;
+    rndTextureEnable(FALSE);
+    primRectTranslucent2(&rect, colRGBA(16, 18, 24, 176));
+    for (i = 0; i < 8; i++)
+    {
+        fontPrint(lx + outline[i][0], ly + outline[i][1], colRGB(16, 18, 24), label);
+    }
+    fontPrint(lx, ly, colRGB(255, 240, 200), label);
+    fontMakeCurrent(oldFont);
+}
+
+// The glyphs' L/R tag alone, in the outer top corner of a cell. Needs blending on.
+void xrGlyphDrawTag(int left, sdword x, sdword y, sdword width)
+{
+    rectangle rect;
+
+    left = left ? 1 : 0;
+    if (!glyphsLoaded || tagTex[left] == TR_InvalidInternalHandle) return;
+    rect.x0 = left ? x : x + width - XRG_SIZE;
+    rect.y0 = y;
+    rect.x1 = rect.x0 + XRG_SIZE;
+    rect.y1 = y + XRG_SIZE;
+    rndTextureEnvironment(RTE_Modulate);
+    trRGBTextureMakeCurrent(tagTex[left]);
+    primRectSolidTexturedFullRectC2(&rect, colRGBA(255, 255, 255, 255));
 }
 
 void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font)
 {
-    static const sdword outline[8][2] = { {-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1} };
     const int lh = xrGlyphLeftHanded() ? 1 : 0;
     const XrGlyphSvg *svg;
     rectangle rect;
     bool32 blend = glIsEnabled(GL_BLEND);
-    fonthandle oldFont;
-    sdword lx, ly, i;
-    char *label;
 
     if (g < 0 || g >= XRG_COUNT || !glyphsLoaded) return;
     svg = &xrGlyphSvg[g];
@@ -300,30 +358,7 @@ void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font)
         primRectSolidTexturedFullRectC2(&rect, colRGBA(255, 255, 255, pulse));
     }
 
-    // the label: light text with a dark one-pixel outline on a dark chip, centred under the
-    // drawing and kept inside the cell. In a corner, two neighbouring cells' labels sat 10 px
-    // apart and read as one phrase ("HOLD HOLD + DRAG").
-    label = (char *)svg->label;
-    oldFont = fontMakeCurrent(font != 0 ? font : ghDefaultFont);
-    if (fontWidth(label) > XRG_SIZE - 8 && font != ghDefaultFont)
-    {
-        fontMakeCurrent(ghDefaultFont);
-    }
-    lx = x + (XRG_SIZE - fontWidth(label)) / 2;
-    if (lx < x + 4) lx = x + 4;
-    ly = y + XRG_SIZE - 2 - fontHeight(label);
-    rect.x0 = lx - 4;
-    rect.y0 = ly - 1;
-    rect.x1 = lx + fontWidth(label) + 4;
-    rect.y1 = ly + fontHeight(label) + 1;
-    rndTextureEnable(FALSE);
-    primRectTranslucent2(&rect, colRGBA(16, 18, 24, 176));
-    for (i = 0; i < 8; i++)
-    {
-        fontPrint(lx + outline[i][0], ly + outline[i][1], colRGB(16, 18, 24), label);
-    }
-    fontPrint(lx, ly, colRGB(255, 240, 200), label);
-    fontMakeCurrent(oldFont);
+    xrGlyphDrawLabel(svg->label, x, y + XRG_SIZE, XRG_SIZE, font);
 
     if (!blend) glDisable(GL_BLEND);
 }

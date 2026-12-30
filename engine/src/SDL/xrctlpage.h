@@ -18,7 +18,7 @@
 
     Built on every platform; only reachable when xrfepatch is on (XR build, or
     HW_XR_FEPATCH on the Mac). The XR menu's CONTROLS page (S-4, xrmenu.c) draws
-    both pages too, one under the other, through xrCtlPageDrawArea.
+    the pages too, one under the other, through xrCtlPageDrawArea.
 =============================================================================*/
 
 #include "FEFlow.h"
@@ -28,6 +28,9 @@
 // XRCTL_PAGE_HANDS (H5): both bare hands' mapping, read from the hand binding table (xrhands.c,
 // <data>/xr-hands.cfg) so it never goes stale, the system menu gesture and the radial menu by hand.
 enum { XRCTL_PAGE_CONTROLLERS, XRCTL_PAGE_RADIAL, XRCTL_PAGE_HANDS, XRCTL_PAGE_COUNT };
+
+// the page to open first: what the player uses now, hands or controllers (always HANDS without controllers)
+int xrCtlPageFirst(void);
 
 // the page shown now (the options' first tab toggles CONTROLLERS / HANDS; on a device without tracked
 // controllers, xrcaps.h, it is always HANDS). Microgesture rows are left out where there are none.
@@ -44,5 +47,11 @@ void xrCtlPageShow(int page);
 // used, which may differ from h; xrCtlPageHeight gives it as last drawn (an estimate before).
 sdword xrCtlPageDrawArea(int page, sdword x, sdword y, sdword w, sdword h);
 sdword xrCtlPageHeight(int page);
+
+// The basic gestures, for the first start on a device without controllers (xr.c says when): drawn at
+// the top of the current 2D frame. rect: the window pixels it covers, x0, y0, x1, y1 (y down).
+void xrCtlHandsHintDraw(int rect[4]);
+// Mac preview of it over every screen: HW_XR_HANDS_HINT=1 (never in the XR build).
+bool32 xrCtlHandsHintPreview(void);
 
 #endif

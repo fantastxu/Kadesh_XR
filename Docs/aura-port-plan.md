@@ -163,7 +163,7 @@ All functions:
 | Pause, XR menu | left palm + pinch (Meta flag) | same; the runtime sets the flag here too | none |
 
 - [x] (2026-12-28) Second default table, chosen by what the runtime offers (`htSourceMicroOffered()`); a player's own `xr-hands.cfg` still wins.
-- [ ] Hide thumb swipe rows on the HANDS help page when there are no microgestures.
+- [x] (2026-12-29) Thumb swipe rows hidden on the HANDS help page when there are no microgestures.
 - [ ] System gesture guard: palm facing the head + index pinch on the primary hand belongs to Android XR (Launcher / Back / Recents). Ignore our pointer pinches while that palm faces the head.
 - [x] (2026-12-28) Pinch thresholds, tap length, palm angle, disc drawn inside the view.
 - [ ] Index margin is small (0.95 relaxed, 0.97 on): watch for false discs. The pointer hand uses the same thresholds but was not recorded.
@@ -179,11 +179,12 @@ Dropped by the maintainer on 2026-12-28 (AU-Q3). A gamepad has no pose, so aimin
 
 ### AU-6: tutorial, help and text
 
-- [ ] Lesson text for hands without microgestures.
-- [ ] Help pages: the HANDS page opens first when there are no controllers.
-- [ ] Hint on first start on a device without controllers.
-- [ ] XR menu > CONTROLS without controllers: LEFT-HANDED still talks about controllers, and MIX HANDS AND CONTROLLERS is shown.
-- [ ] Complete tutorial run with hands only.
+- [x] (2026-12-29) Lesson text for bare hands, with and without microgestures, one text at a time, chosen by what the player uses at that moment (`xrhelp.c`). Either hand on a controller = controller text; a hand lost by tracking changes nothing; 0.3 s to controllers, 1 s to hands. Checked on the Quest.
+- [x] (2026-12-29) Photorealistic gesture pictures (`engine/src/SDL/handpics/`, `xrhandpic.c`, import: `scripts/import-hand-pictures.py`): white arrows and a trail of the hand = the whole hand moves, orange arrow and a trail of the thumb = only the thumb moves. Checked on the Quest.
+- [x] (2026-12-29) Help pages: only the hands' pages when there are no controllers; else the page of what is in use opens first. To check on the Aura.
+- [x] (2026-12-29) Hint on first start on a device without controllers (`handshint=` in `xr-settings.cfg`). To check on the Aura.
+- [x] (2026-12-29) XR menu > CONTROLS without controllers: LEFT-HANDED reworded, MIX HANDS AND CONTROLLERS hidden. To check on the Aura.
+- [ ] Complete tutorial run with hands only on the Aura. There: the runtime accepts the Touch bindings although it has no controllers, so "no controllers" now comes from the device's feature list (`controllerHardware`); logcat should show `hands only 1`.
 
 ### AU-7: performance, polish, release
 

@@ -44,6 +44,10 @@ void xrGlyphsUnload(void);
 // Draw glyph g with its top-left corner at (x, y), XRG_SIZE square, in the current handedness.
 // pulse: 0-255 opacity of the highlight layer. font: the label's font (0: the default font).
 void xrGlyphDraw(int g, sdword x, sdword y, sdword pulse, fonthandle font);
+// A label as the glyphs have it, its bottom at the given line, centred in a cell at x; and their
+// L/R tag in the outer top corner of a cell (xrhandpic.c). Both need blending on.
+void xrGlyphDrawLabel(const char *text, sdword x, sdword bottom, sdword width, fonthandle font);
+void xrGlyphDrawTag(int left, sdword x, sdword y, sdword width);
 // Draw only glyph g's drawing (no highlight, no label), size x size pixels at (x, y), in the
 // current handedness. The options' CONTROLLER page (xrctlpage.c) uses the plain views.
 void xrGlyphDrawSized(int g, sdword x, sdword y, sdword size);

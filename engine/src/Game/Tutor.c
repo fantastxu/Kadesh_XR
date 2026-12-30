@@ -40,6 +40,8 @@
 #include "utility.h"
 #include "xr.h"
 #include "xrglyph.h"
+#include "xrhandpic.h"
+#include "xrhelp.h"
 
 #ifdef _WIN32
     #include <windows.h>
@@ -127,6 +129,16 @@ static char szImageIndexList[16];
 static char tutImageSeparators[16];
 static bool32 tutImageScriptOrder = FALSE;
 static bool32 tutImageByText = FALSE;
+
+// What the texts and pictures explain now (xrhelp.h). Taken over once a frame (tutHelpUpdate), so
+// that the text as measured, as drawn and its pictures always go together.
+typedef struct
+{
+    int input;                  // XRHELP_*
+    int leftHanded;
+    unsigned extras;            // XRHELP_BOTH_INPUTS ...
+} TutHelp;
+static TutHelp tutHelp;
 
 
 // Construction manager exports
@@ -1000,13 +1012,10 @@ void tutDeallocateRootRegion(void)
 /*-----------------------------------------------------------------------------
     Name        : tutXrResolveText
     Description : The Quest build's English tutorial text (Tutorial1.kas,
-                  HW_ENABLE_XR) names controls for a right-handed player and marks
-                  every hand and face button word: {right} {Right} {left} {Left}
-                  {A} {B} {X} {Y}. Only these marked words change: the braces are
-                  dropped, and in left-handed mode the hands swap and so do the face
-                  buttons by role (A<->X, B<->Y). Free text such as "top right of the
-                  screen" is never touched. Resolved when measured and every time it
-                  is drawn, so it follows a handedness change while the text is up.
+                  HW_ENABLE_XR) has sections for controllers and bare hands, and
+                  marks the words that depend on the handedness ({right}, {A} ...):
+                  xrhelp.h. Resolved when measured and every time it is drawn;
+                  tutHelpUpdate lays the box out again when the result changes.
     Inputs      : src - text as stored in the mission
     Outputs     :
     Return      : src itself if it has no '{', else a static buffer (valid until
@@ -1014,74 +1023,20 @@ void tutDeallocateRootRegion(void)
 ----------------------------------------------------------------------------*/
 static char *tutXrResolveText(char *src)
 {
-    static const struct { const char *token, *right, *left; } words[] =
-    {
-        { "{right}", "right", "left" }, { "{Right}", "Right", "Left" },
-        { "{left}", "left", "right" },  { "{Left}", "Left", "Right" },
-        { "{A}", "A", "X" }, { "{B}", "B", "Y" },
-        { "{X}", "X", "A" }, { "{Y}", "Y", "B" },
-    };
     static char buf[1024];
-    bool32 leftHanded = FALSE;
-    char *s = src;
-    size_t n = 0;
 
     if (src == NULL || strchr(src, '{') == NULL)
         return src;
-#ifdef HW_ENABLE_XR
-    leftHanded = xrLeftHanded();
-#endif
-    while (*s && n < sizeof(buf) - 1)
-    {
-        const char *with = NULL;
-        size_t i, len = 0;
-
-        if (*s == '{')
-        {
-            for (i = 0; i < sizeof(words) / sizeof(words[0]); i++)
-            {
-                len = strlen(words[i].token);
-                if (strncmp(s, words[i].token, len) == 0)
-                {
-                    with = leftHanded ? words[i].left : words[i].right;
-                    break;
-                }
-            }
-        }
-        if (with != NULL)
-        {
-            while (*with && n < sizeof(buf) - 1)
-                buf[n++] = *with++;
-            s += len;
-        }
-        else
-        {
-            buf[n++] = *s++;
-        }
-    }
-    buf[n] = 0;
+    xrHelpText(src, tutHelp.input, tutHelp.leftHanded, tutHelp.extras, buf, sizeof(buf));
     return buf;
 }
 
-// This function will accept a string to be displayed in the current text box.
-// The current text box is set up with the tutSetTextDisplayBox() function.
-void tutShowText(char *szText)
+// Size of the text box for szText, at the current position: tutTextAtom and tutTextRect.
+static void tutTextLayout(char *szText)
 {
 fonthandle  currFont;
 sdword      Height;
 char        Line[256], *pString;
-
-    if(tutTextVisible)
-        tutHideText();
-
-    if (MAIN_WindowWidth >= 1024)
-    {
-        tutTextFont = frFontRegister("ScrollingText.hff");
-    }
-    else
-    {
-        tutTextFont = frFontRegister("SimplixSSK_13.hff");
-    }
 
     Height = 0;
     pString = tutXrResolveText(szText);
@@ -1094,8 +1049,6 @@ char        Line[256], *pString;
 
     fontMakeCurrent(currFont);
 
-    tutAllocateRootRegion();
-
     tutTextAtom.x = tutTextPosX-5;
     tutTextAtom.y = tutTextPosY-5;
     tutTextAtom.width = tutTextSizeX + 10;
@@ -1105,6 +1058,27 @@ char        Line[256], *pString;
     tutTextRect.y0 = tutTextPosY-5;
     tutTextRect.x1 = tutTextRect.x0 + tutTextSizeX + 10;
     tutTextRect.y1 = tutTextRect.y0 + max(Height, tutTextSizeY) + 10;
+}
+
+// This function will accept a string to be displayed in the current text box.
+// The current text box is set up with the tutSetTextDisplayBox() function.
+void tutShowText(char *szText)
+{
+    if(tutTextVisible)
+        tutHideText();
+
+    if (MAIN_WindowWidth >= 1024)
+    {
+        tutTextFont = frFontRegister("ScrollingText.hff");
+    }
+    else
+    {
+        tutTextFont = frFontRegister("SimplixSSK_13.hff");
+    }
+
+    tutTextLayout(szText);
+
+    tutAllocateRootRegion();
 
     tutTextRegion = regChildAlloc(tutRootRegion, (smemsize)&tutTextAtom,
         tutTextAtom.x, tutTextAtom.y, tutTextAtom.width, tutTextAtom.height, 0, 0);
@@ -1137,6 +1111,69 @@ void tutHideText(void)
     speechEventActorStop(SPEECH_ACTOR_FLEET_COMMAND, 0.1f);
 }
 
+
+// Move a button under the text box to the box's new lower edge.
+static void tutButtonFollowText(regionhandle reg, featom *atom)
+{
+    atom->y = tutTextRect.y1;
+    reg->rect.y0 = atom->y;
+    reg->rect.y1 = atom->y + atom->height;
+}
+
+/*-----------------------------------------------------------------------------
+    Name        : tutHelpUpdate
+    Description : Once per frame, outside the drawing of regions: when the player
+                  changes between controllers and bare hands, or the handedness,
+                  while a text or pictures are up, lay them out again. The step
+                  goes on as it was: pointers, voice and game events are not touched.
+    Inputs      :
+    Outputs     :
+    Return      :
+----------------------------------------------------------------------------*/
+void tutHelpUpdate(void)
+{
+    TutHelp now;
+    rectangle old;
+    sdword index;
+
+    now.input = xrHelpInput();
+    now.leftHanded = xrGlyphLeftHanded();
+    now.extras = xrHelpExtras();
+    if (now.input == tutHelp.input && now.leftHanded == tutHelp.leftHanded && now.extras == tutHelp.extras)
+    {
+        return;
+    }
+    tutHelp = now;
+    if (tutTextRegion != NULL)
+    {
+        old = tutTextRegion->rect;
+        tutTextLayout((char *)tutTextAtom.pData);
+        tutTextRegion->rect = tutTextRect;
+        for (index = 0; index < TUT_NumberPointers; index++)
+        {   // a frame around the text box itself (tutSetPointerTargetFERegion): keep it around
+            rectangle *frame = &tutPointer[index].rect;
+
+            if (tutPointer[index].pointerType == TUT_PointerTypeRegion && frame->x0 == old.x0 - 1 &&
+                frame->y0 == old.y0 - 1 && frame->x1 == old.x1 && frame->y1 == old.y1 + 2)
+            {
+                frame->y1 = tutTextRect.y1 + 2;
+            }
+        }
+        if (tutNextRegion != NULL)
+        {
+            tutButtonFollowText((regionhandle)tutNextRegion, &tutNextAtom);
+        }
+        if (tutBackRegion != NULL)
+        {
+            tutButtonFollowText((regionhandle)tutBackRegion, &tutBackAtom);
+        }
+        bitSet(regRootRegion.status, RSF_ReallyDirty);
+    }
+    if (tutImageVisible)
+    {
+        tutShowImages((char *)tutImageAtom.pData);
+    }
+}
 
 /*-----------------------------------------------------------------------------
     Name        : tutIsspace
@@ -1402,7 +1439,7 @@ static rectangle tutPointerSourceRect(void)
     rectangle r = tutTextRect, strip;
     sdword x, y;
 
-    if (tutImageVisible && xrGlyphEnabled())
+    if (tutImageRegion != NULL && xrGlyphEnabled())
     {
         tutImageStripPlace(tutImageAtom.width, tutImageAtom.height, &x, &y);
         if (tutImageByText && y >= tutTextRect.y1)
@@ -2238,44 +2275,111 @@ long    i;
 /*-----------------------------------------------------------------------------
     T-2 (Docs/controller-ui-plan.md 4.4): in the XR build the mouse and keyboard
     images are replaced by controller glyphs (xrglyph.c), the same for every
-    language. Glyphs are drawn by role: "pointer" is the right controller and
-    "modifier" the left one unless left-handed. Images not listed here (Next,
-    Previous, Restart: language-dependent "NEXT" text) keep the original.
+    language, or by pictures of hands when the texts are the hands' (AU-6): with
+    microgestures, then without. Drawn by role: "pointer" is the right controller
+    or hand and "modifier" the left one unless left-handed. Images not listed here
+    (Next, Previous, Restart: language-dependent "NEXT" text) keep the original.
+    A hand picture's file and arrows follow from its name, arrow and hand (xrhandpic.c).
 -----------------------------------------------------------------------------*/
-static const struct { const char *image; XrGlyph glyph; } tutXrGlyphMap[] =
+enum { TUT_HAND_POINTER, TUT_HAND_MODIFIER, TUT_HAND_LEFT };   // (the last: whatever the handedness)
+typedef struct
 {
-    { "Tut_Mouse_ButtonR_MoveLRUD", XRG_ROTATE },     // pointer stick: rotate the camera
-    { "Tut_Mouse_ButtonR_MoveLR",   XRG_ROTATE_LR },
-    { "Tut_Mouse_ButtonR_MoveU",    XRG_ROTATE_U },
-    { "Tut_Mouse_ButtonR_MoveD",    XRG_ROTATE_D },
-    { "Tut_Mouse_ButtonLR_MoveUD",  XRG_ZOOM },       // modifier stick up/down: zoom
-    { "Tut_Mouse_Middle_RollUD",    XRG_ZOOM },
-    { "Tut_Mouse_ButtonLR_MoveU",   XRG_ZOOM_IN },
-    { "Tut_Mouse_Middle_RollU",     XRG_ZOOM_IN },
-    { "Tut_Mouse_ButtonLR_MoveD",   XRG_ZOOM_OUT },
-    { "Tut_Mouse_Middle_RollD",     XRG_ZOOM_OUT },
-    { "Tut_Mouse_ButtonL",          XRG_CLICK },      // pointer trigger
-    { "Tut_Mouse_ButtonR",          XRG_CLICK },      // only in MoveUpRelease: "pull the trigger to move"
-    { "Tut_Mouse_Lbandbox",         XRG_BAND },
-    { "Tut_Mouse_ButtonL_MoveLRUD", XRG_BAND },       // left-drag (not used by the script)
-    { "Tut_Mouse_ButtonM",          XRG_FOCUS },      // pointer A (left-handed: X)
-    { "Tut_Key_F",                  XRG_FOCUS },
-    { "Tut_Rightclick",             XRG_GRIP },       // pointer grip: context menu
-    { "Tut_Key_M",                  XRG_MOVE },       // pointer stick press
-    { "Tut_Key_Shift",              XRG_SHIFT },      // modifier grip
-    { "Tut_Key_Ctrl",               XRG_CTRL },       // modifier trigger
-    { "Tut_Key_Alt",                XRG_ALT },        // modifier X (left-handed: A)
-    { "Tut_Key_Space",              XRG_SENSORS },    // modifier stick, short press
-    { "Tut_Key_Tab",                XRG_NEXT_FORMATION }, // modifier stick pushed right and held
-    { "Tut_XR_ButtonB",             XRG_BACK },       // pointer B (left-handed: Y): Escape
-    { "Tut_XR_Menu",                XRG_MENU },       // the left controller's menu button: pause
-    { "Tut_XR_Radial",              XRG_RADIAL },     // modifier stick held down: open the radial menu
-    { "Tut_XR_RadialPick",          XRG_RADIAL_PICK },    // modifier stick held, pushed to a sector, let go
-    { "Tut_XR_StickPress",          XRG_SENSORS },    // modifier stick pressed (radial menu centre: back / close)
+    const char *picture;        // NULL: none for this step
+    int hand;                   // TUT_HAND_*
+    const char *arrow;          // L R U D across the view, PULL / PUSH, or the thumb's way
+    const char *label;          // the words under it: the gesture, or what it does
+} TutHandPicture;
+
+static const struct { const char *image; XrGlyph glyph; TutHandPicture micro, noMicro; } tutXrGlyphMap[] =
+{
+    { "Tut_Mouse_ButtonR_MoveLRUD", XRG_ROTATE, // pointer stick: rotate the camera
+      { "FIST_DRAG", TUT_HAND_POINTER, "LRUD", "FIST" },
+      { "MIDDLE_DRAG", TUT_HAND_POINTER, "LRUD", "MIDDLE PINCH" } },
+    { "Tut_Mouse_ButtonR_MoveLR", XRG_ROTATE_LR,
+      { "FIST_DRAG", TUT_HAND_POINTER, "LR", "FIST" },
+      { "MIDDLE_DRAG", TUT_HAND_POINTER, "LR", "MIDDLE PINCH" } },
+    { "Tut_Mouse_ButtonR_MoveU", XRG_ROTATE_U,
+      { "FIST_DRAG", TUT_HAND_POINTER, "U", "FIST" },
+      { "MIDDLE_DRAG", TUT_HAND_POINTER, "U", "MIDDLE PINCH" } },
+    { "Tut_Mouse_ButtonR_MoveD", XRG_ROTATE_D,
+      { "FIST_DRAG", TUT_HAND_POINTER, "D", "FIST" },
+      { "MIDDLE_DRAG", TUT_HAND_POINTER, "D", "MIDDLE PINCH" } },
+    { "Tut_Mouse_ButtonLR_MoveUD", XRG_ZOOM, // modifier stick up/down: zoom
+      { "FIST_PUSHPULL", TUT_HAND_MODIFIER, "PULL+PUSH", "ZOOM" },
+      { "MIDDLE_PUSHPULL", TUT_HAND_MODIFIER, "PULL+PUSH", "ZOOM" } },
+    { "Tut_Mouse_Middle_RollUD", XRG_ZOOM,
+      { "FIST_PUSHPULL", TUT_HAND_MODIFIER, "PULL+PUSH", "ZOOM" },
+      { "MIDDLE_PUSHPULL", TUT_HAND_MODIFIER, "PULL+PUSH", "ZOOM" } },
+    { "Tut_Mouse_ButtonLR_MoveU", XRG_ZOOM_IN,
+      { "FIST_PUSHPULL", TUT_HAND_MODIFIER, "PULL", "ZOOM IN" },
+      { "MIDDLE_PUSHPULL", TUT_HAND_MODIFIER, "PULL", "ZOOM IN" } },
+    { "Tut_Mouse_Middle_RollU", XRG_ZOOM_IN,
+      { "FIST_PUSHPULL", TUT_HAND_MODIFIER, "PULL", "ZOOM IN" },
+      { "MIDDLE_PUSHPULL", TUT_HAND_MODIFIER, "PULL", "ZOOM IN" } },
+    { "Tut_Mouse_ButtonLR_MoveD", XRG_ZOOM_OUT,
+      { "FIST_PUSHPULL", TUT_HAND_MODIFIER, "PUSH", "ZOOM OUT" },
+      { "MIDDLE_PUSHPULL", TUT_HAND_MODIFIER, "PUSH", "ZOOM OUT" } },
+    { "Tut_Mouse_Middle_RollD", XRG_ZOOM_OUT,
+      { "FIST_PUSHPULL", TUT_HAND_MODIFIER, "PUSH", "ZOOM OUT" },
+      { "MIDDLE_PUSHPULL", TUT_HAND_MODIFIER, "PUSH", "ZOOM OUT" } },
+    { "Tut_Mouse_ButtonL", XRG_CLICK, // pointer trigger
+      { "PINCH", TUT_HAND_POINTER, NULL, "PINCH" },
+      { "PINCH", TUT_HAND_POINTER, NULL, "PINCH" } },
+    { "Tut_Mouse_ButtonR", XRG_CLICK, // only in MoveUpRelease: "pull the trigger to move"
+      { "PINCH", TUT_HAND_POINTER, NULL, "PINCH" },
+      { "PINCH", TUT_HAND_POINTER, NULL, "PINCH" } },
+    { "Tut_Mouse_Lbandbox", XRG_BAND,
+      { "PINCH_DRAG", TUT_HAND_POINTER, NULL, "PINCH + DRAG" },
+      { "PINCH_DRAG", TUT_HAND_POINTER, NULL, "PINCH + DRAG" } },
+    { "Tut_Mouse_ButtonL_MoveLRUD", XRG_BAND, // left-drag (not used by the script)
+      { "PINCH_DRAG", TUT_HAND_POINTER, NULL, "PINCH + DRAG" },
+      { "PINCH_DRAG", TUT_HAND_POINTER, NULL, "PINCH + DRAG" } },
+    { "Tut_Mouse_ButtonM", XRG_FOCUS, // pointer A (left-handed: X)
+      { "THUMB_FORWARD", TUT_HAND_POINTER, "FORWARD", "FOCUS" },
+      { "PINCH_DRAG", TUT_HAND_MODIFIER, NULL, "FOCUS" } },
+    { "Tut_Key_F", XRG_FOCUS,
+      { "THUMB_FORWARD", TUT_HAND_POINTER, "FORWARD", "FOCUS" },
+      { "PINCH_DRAG", TUT_HAND_MODIFIER, NULL, "FOCUS" } },
+    { "Tut_Rightclick", XRG_GRIP, // pointer grip: context menu
+      { "MIDDLE", TUT_HAND_POINTER, NULL, "MIDDLE PINCH" },
+      { "MIDDLE", TUT_HAND_POINTER, NULL, "MIDDLE PINCH" } },
+    { "Tut_Key_M", XRG_MOVE, // pointer stick press
+      { "THUMB_TAP", TUT_HAND_POINTER, NULL, "MOVE" },
+      { "PINCH_DRAG", TUT_HAND_MODIFIER, NULL, "MOVE" } },
+    { "Tut_Key_Shift", XRG_SHIFT, // modifier grip
+      { "PINCH", TUT_HAND_MODIFIER, NULL, "HOLD" },
+      { "PINCH", TUT_HAND_MODIFIER, NULL, "HOLD" } },
+    { "Tut_Key_Ctrl", XRG_CTRL, // modifier trigger
+      { "MIDDLE_DRAG", TUT_HAND_MODIFIER, NULL, "ATTACK" },
+      { "PINCH_DRAG", TUT_HAND_MODIFIER, NULL, "ATTACK" } },
+    { "Tut_Key_Alt", XRG_ALT, // modifier X (left-handed: A)
+      { "MIDDLE_DRAG", TUT_HAND_MODIFIER, NULL, "FOCUS ON" },
+      { "PINCH_DRAG", TUT_HAND_MODIFIER, NULL, "FOCUS ON" } },
+    { "Tut_Key_Space", XRG_SENSORS, // modifier stick, short press
+      { "THUMB_TAP", TUT_HAND_MODIFIER, NULL, "SENSORS" },
+      { "MIDDLE", TUT_HAND_MODIFIER, NULL, "SENSORS" } },
+    { "Tut_Key_Tab", XRG_NEXT_FORMATION, // modifier stick pushed right and held
+      { "THUMB_RIGHT", TUT_HAND_MODIFIER, "RIGHT", "NEXT FORMATION" },
+      { "PINCH_DRAG", TUT_HAND_MODIFIER, NULL, "NEXT FORMATION" } },
+    { "Tut_XR_ButtonB", XRG_BACK, // pointer B (left-handed: Y): Escape
+      { "THUMB_BACK", TUT_HAND_POINTER, "BACK", "BACK" },
+      { NULL, TUT_HAND_POINTER, NULL, NULL } },
+    { "Tut_XR_Menu", XRG_MENU, // the left controller's menu button: pause
+      { "PALM_FACE_PINCH", TUT_HAND_LEFT, NULL, "PALM + PINCH" },
+      { "PALM_FACE_PINCH", TUT_HAND_LEFT, NULL, "PALM + PINCH" } },
+    { "Tut_XR_Radial", XRG_RADIAL, // modifier stick held down: open the radial menu
+      { "PALM_UP", TUT_HAND_MODIFIER, NULL, "PALM UP" },
+      { "PALM_UP", TUT_HAND_MODIFIER, NULL, "PALM UP" } },
+    { "Tut_XR_RadialPick", XRG_RADIAL_PICK, // modifier stick held, pushed to a sector, let go
+      { "POKE", TUT_HAND_POINTER, NULL, "TOUCH" },
+      { "POKE", TUT_HAND_POINTER, NULL, "TOUCH" } },
+    { "Tut_XR_StickPress", XRG_SENSORS, // modifier stick pressed (radial menu centre: back / close)
+      { "PALM_DOWN", TUT_HAND_MODIFIER, NULL, "PALM DOWN" },
+      { "PALM_DOWN", TUT_HAND_MODIFIER, NULL, "PALM DOWN" } },
 };
 
-// The glyph that replaces image tutImageList[index], or -1 (no glyphs, or kept as it is).
-static sdword tutImageGlyph(long index)
+// tutImageList[index]'s entry in tutXrGlyphMap, or -1 (no glyphs, or kept as it is).
+static sdword tutImageMapped(long index)
 {
     udword i;
 
@@ -2287,17 +2391,92 @@ static sdword tutImageGlyph(long index)
     {
         if (strcasecmp(tutXrGlyphMap[i].image, tutImageList[index]) == 0)
         {
-            return tutXrGlyphMap[i].glyph;
+            return i;
         }
     }
     return -1;
 }
 
-// Size of one image cell: the glyphs are twice the original 64 px images. Glyphs are set
-// apart a little, so their labels don't run together.
+// The controller glyph that replaces image tutImageList[index], or -1.
+static sdword tutImageGlyph(long index)
+{
+    sdword i = tutImageMapped(index);
+
+    return i >= 0 && tutHelp.input == XRHELP_CONTROLLERS ? (sdword)tutXrGlyphMap[i].glyph : -1;
+}
+
+// The hand picture that replaces it, or NULL (controllers are explained, or it has none).
+static const TutHandPicture *tutImageHand(long index)
+{
+    sdword i = tutImageMapped(index);
+    const TutHandPicture *p;
+
+    if (i < 0 || tutHelp.input == XRHELP_CONTROLLERS)
+    {
+        return NULL;
+    }
+    p = tutHelp.input == XRHELP_HANDS_MICRO ? &tutXrGlyphMap[i].micro : &tutXrGlyphMap[i].noMicro;
+    return p->picture != NULL ? p : NULL;
+}
+
+// Whether image index has something to show for the input in use.
+static bool32 tutImageShown(long index)
+{
+    const TutHandPicture *p;
+
+    if (tutHelp.input == XRHELP_CONTROLLERS || tutImageMapped(index) < 0)
+    {
+        return TRUE;
+    }
+    p = tutImageHand(index);
+    return p != NULL && xrHandPicFind(p->picture, p->arrow) >= 0;
+}
+
+// Whether two images show the same thing (button M and key F).
+static bool32 tutImageSame(long a, long b)
+{
+    const TutHandPicture *p = tutImageHand(a), *q = tutImageHand(b);
+
+    if (p != NULL && q != NULL)
+    {
+        return strcmp(p->picture, q->picture) == 0 && p->hand == q->hand &&
+               strcmp(p->arrow ? p->arrow : "", q->arrow ? q->arrow : "") == 0 &&
+               strcmp(p->label ? p->label : "", q->label ? q->label : "") == 0;
+    }
+    return tutImageGlyph(a) >= 0 && tutImageGlyph(a) == tutImageGlyph(b);
+}
+
+// Whether image index shows the left controller or hand (else the right one).
+static bool32 tutImageOnLeft(long index)
+{
+    const TutHandPicture *p = tutImageHand(index);
+
+    if (p != NULL)
+    {
+        return p->hand == TUT_HAND_LEFT || (p->hand == TUT_HAND_MODIFIER) != (tutHelp.leftHanded != 0);
+    }
+    return xrGlyphOnLeftController(tutImageGlyph(index), xrGlyphLeftHanded());
+}
+
+// Size of one image cell: the glyphs are twice the original 64 px images, the pictures of hands
+// a little more, with their labels under them. Cells are set apart a little, so the labels don't
+// run together.
+static sdword tutHandPictureSize = XRHANDPIC_SIZE;      // chosen for the strip (tutShowImages)
+
 static sdword tutImageCellSize(void)
 {
-    return xrGlyphEnabled() ? XRG_SIZE : 64;
+    if (!xrGlyphEnabled())
+    {
+        return 64;
+    }
+    return tutHelp.input == XRHELP_CONTROLLERS ? XRG_SIZE : tutHandPictureSize;
+}
+
+static sdword tutImageCellHeight(void)
+{
+    const bool32 hands = xrGlyphEnabled() && tutHelp.input != XRHELP_CONTROLLERS;
+
+    return tutImageCellSize() + (hands ? XRHANDPIC_LABEL : 0);
 }
 
 /*-----------------------------------------------------------------------------
@@ -2387,13 +2566,12 @@ long    StrIndex, Count, TokenIndex;
             }
             for (i = 0; i < Count; i++)
             {   // two images for the same control (button M and key F): draw one glyph
-                if (tutImageGlyph(szImageIndexList[i]) >= 0 &&
-                    tutImageGlyph(szImageIndexList[i]) == tutImageGlyph(TokenIndex))
+                if (tutImageSame(szImageIndexList[i], TokenIndex))
                 {
                     break;
                 }
             }
-            if (i < Count)
+            if (i < Count || !tutImageShown(TokenIndex))
             {
                 StrIndex = GetNextCommaDelimitedToken(NULL, szToken, StrIndex);
                 continue;
@@ -2427,17 +2605,26 @@ sdword  x, y;
     if(tutImageVisible)
         tutHideImages();
 
+    ImageCount = tutParseImagesIntoIndices(szImages);
+    tutImageAtom.pData = (ubyte *) szImages;
+    tutImageVisible = TRUE;
+    if (ImageCount == 0)
+    {   // nothing to show for the input in use; the list is kept for when that changes (tutHelpUpdate)
+        return;
+    }
+
     tutAllocateRootRegion();
 
-    ImageCount = tutParseImagesIntoIndices(szImages);
     tutImageSeparatorsSet(szImages, xrGlyphEnabled() ? ImageCount : 0);
 
+    // two hands at full size are wider than the margin beside the build manager
+    tutHandPictureSize = ImageCount > 1 && tutManagerScreenOpen() == 1 ? XRHANDPIC_SIZE_SMALL : XRHANDPIC_SIZE;
     tutImageAtom.width = ImageCount * tutImageCellSize();
     for (i = 0; i < ImageCount - 1; i++)
     {
         tutImageAtom.width += tutImageGapWidth(i);
     }
-    tutImageAtom.height = tutImageCellSize();
+    tutImageAtom.height = tutImageCellHeight();
     tutImageStripPlace(tutImageAtom.width, tutImageAtom.height, &x, &y);
     tutImageAtom.x = (sword)x;
     tutImageAtom.y = (sword)y;
@@ -2447,9 +2634,6 @@ sdword  x, y;
 
     tutImageAtom.region = (void*)tutImageRegion;
     tutImageRegion->atom = &tutImageAtom;
-    tutImageAtom.pData = (ubyte *) szImages;
-
-    tutImageVisible = TRUE;
 
     regDrawFunctionSet(tutImageRegion, tutDrawImageFunction);
 }
@@ -2470,6 +2654,7 @@ rectangle   rect;
 long    i, Index;
 sdword  x, y;
 sdword  cell = tutImageCellSize(), glyph;
+const TutHandPicture *hand;
 
 long    pass, slot = 0;
 
@@ -2497,18 +2682,28 @@ long    pass, slot = 0;
             Index = szImageIndexList[i];
 
             glyph = tutImageGlyph(Index);
-            if (glyph >= 0)
+            hand = tutImageHand(Index);
+            if (glyph >= 0 || hand != NULL)
             {
-                if (!tutImageScriptOrder && xrGlyphOnLeftController(glyph, xrGlyphLeftHanded()) != (pass == 0))
+                if (!tutImageScriptOrder && tutImageOnLeft(Index) != (pass == 0))
                 {
                     continue;
                 }
                 if (slot > 0)
                 {
-                    xrGlyphDrawSeparator(tutImageSeparators[slot - 1], x - tutImageGapWidth(slot - 1), y,
+                    xrGlyphDrawSeparator(tutImageSeparators[slot - 1], x - tutImageGapWidth(slot - 1),
+                                         y + (cell - XRG_SIZE) * 2 / 5,
                                          tutImageGapWidth(slot - 1));
                 }
-                xrGlyphDraw(glyph, x, y, tutGlyphPulse(), tutTextFont);
+                if (hand != NULL)
+                {
+                    xrHandPicDraw(xrHandPicFind(hand->picture, hand->arrow), tutImageOnLeft(Index), x, y, cell,
+                                  tutGlyphPulse(), hand->label, tutTextFont);
+                }
+                else
+                {
+                    xrGlyphDraw(glyph, x, y, tutGlyphPulse(), tutTextFont);
+                }
                 x += cell + tutImageGapWidth(slot);
                 slot++;
                 continue;
@@ -2593,7 +2788,7 @@ void tutInitialize(void)
     }
     while( tutImageList[i][0] )
     {
-        if (tutImageGlyph(i) >= 0 || strncasecmp(tutImageList[i], "Tut_XR_", 7) == 0)
+        if (tutImageMapped(i) >= 0 || strncasecmp(tutImageList[i], "Tut_XR_", 7) == 0)
         {   // replaced by a controller glyph, or a glyph only (no image file): not loaded
             i++;
             continue;
@@ -2677,6 +2872,7 @@ long    i;
         i++;
     }
     xrGlyphsUnload();
+    xrHandPicsUnload();
     tutEnableEverything();
 }
 

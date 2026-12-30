@@ -29,7 +29,7 @@ One place that answers "what can this device do", so game and UI code never ask 
 
 ## 3. Facts and policy (first version)
 
-As implemented, `xrcaps.h` differs from the sketch below: `dimming`, `requestDimming` and the settings argument of `xrCapsDerive` wait for AU-2; added are the policy `handPermissionHint` and `xrCapsFrame()` (follows the debug override).
+As implemented, `xrcaps.h` differs from the sketch below: `dimming`, `requestDimming` and the settings argument of `xrCapsDerive` wait for AU-2; added are the fact `controllerHardware` (the platform lists tracked controllers among its inputs; a runtime may accept controller bindings without having any), the policies `handPermissionHint`, `handsOnly`, `handsHint` and `controllersAndHands`, and `xrCapsFrame()` (follows the debug override).
 
 ```c
 typedef enum { XRCAP_UNKNOWN = -1, XRCAP_NO = 0, XRCAP_YES = 1 } XrCap;
@@ -76,7 +76,7 @@ Policy rules, first version:
 | `uiFovDeg` | 60 deg, or less if the known FOV can't show it (the fit is switched on in AU-3; until then 60) |
 | `handBindings` | MICRO only when microgestures == YES (second table comes in AU-4) |
 | `menuGestureFromJoints` | systemMenuGesture != YES and handJoints == YES (AU-4) |
-| help flags | follow trackedControllers / microgestures |
+| help flags | follow trackedControllers and controllerHardware / microgestures |
 
 Pinch strength is not a capability: whether a finger's value really moves is only seen while running, so that check stays in `xrhands.c`.
 

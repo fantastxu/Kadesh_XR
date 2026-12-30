@@ -978,6 +978,8 @@ static const char *const xrgDoc96[] = { xrgF0, xrgF65, xrgF66, xrgF7, xrgF1, NUL
 static const char *const xrgDoc97[] = { xrgF0, xrgF63, xrgF64, xrgF4, xrgF1, NULL };
 static const char *const xrgDoc98[] = { xrgF0, xrgF1, NULL };
 static const char *const xrgDoc99[] = { xrgF0, xrgF1, NULL };
+static const char *const xrgDoc100[] = { xrgF0, xrgF4, xrgF1, NULL };
+static const char *const xrgDoc101[] = { xrgF0, xrgF7, xrgF1, NULL };
 
 typedef struct
 {
@@ -1017,6 +1019,9 @@ static const XrGlyphSvg xrGlyphSvg[XRG_COUNT] =
     { "view_m", "", { 1, 1 }, 0, { xrgDoc92, xrgDoc93 }, { xrgDoc94, xrgDoc95 } },
     { "view_m_side", "", { 1, 0 }, 0, { xrgDoc96, xrgDoc97 }, { xrgDoc98, xrgDoc99 } },
 };
+
+// The L/R tag alone, where the glyphs have it (the tutorial's pictures of hands).
+static const char *const *const xrGlyphTagSvg[2] = { xrgDoc100, xrgDoc101 };   // R, L
 
 #endif // XRGLYPH_SVG_DATA
 

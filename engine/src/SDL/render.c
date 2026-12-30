@@ -83,6 +83,7 @@
 #include "UnivUpdate.h"
 #include "utility.h"
 #include "xrcmd.h"
+#include "xrctlpage.h"
 #ifdef HW_ENABLE_GLES
 #include "SDL_syswm.h"
 #endif
@@ -5797,6 +5798,11 @@ DEFINE_TASK(rndRenderTask)
             }
 #endif
             mouseDraw();                                        //draw mouse atop everything
+            if (xrCtlHandsHintPreview())
+            {   // the headset's first-start hint, to look at on the Mac (xrctlpage.c)
+                int hintRect[4];
+                xrCtlHandsHintDraw(hintRect);
+            }
 #ifdef HW_ENABLE_XR
             if (xrIsActive() && xrShowFps())
             {   // frame rate at the top centre (XR menu SHOW FPS, off by default)
@@ -5976,6 +5982,7 @@ afterTheSwap:
         rndGLStateSaving = FALSE;                           //done saving the file for now
 #endif //RND_GL_STATE_DEBUG
         tutPointersDrawnThisFrame = FALSE;
+        tutHelpUpdate();                                    //tutorial text for controllers or bare hands
         taskYield(0);                                       //hold off to next frame
     }
     taskEnd;

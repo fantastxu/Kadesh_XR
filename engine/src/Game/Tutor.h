@@ -162,6 +162,7 @@ void tutSetTextDisplayBox(sdword x, sdword y, sdword width, sdword height, bool3
 void tutSetTextDisplayBoxToSubtitleRegion(void);
 void tutShowText(char *szText);
 void tutHideText(void);
+void tutHelpUpdate(void);
 void tutShowNextButton(void);
 void tutHideNextButton(void);
 sdword tutNextButtonClicked(void);

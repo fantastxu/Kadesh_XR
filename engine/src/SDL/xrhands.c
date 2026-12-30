@@ -62,6 +62,7 @@
 
 #include "xrhand.h"
 #include "xrhands.h"
+#include "xrhelp.h"
 
 #define CFG_NAME "xr-hands.cfg"
 #define IMPLEMENTED_STEP 5          // inputs / actions of later steps are parsed but do nothing
@@ -163,7 +164,7 @@ enum
     P_MIDDLE_OFF_CM, P_PINCH_STEADY_MS, P_TRACK_SETTLE_MS,
     P_FIST_DECIDE_CM, P_GRAB_DEADZONE_CM, P_ZOOM_CM_PER_DOUBLE, P_DISC_SHOW_MS, P_MICRO_REPEAT_MS,
     P_INDEX_OFF_DRAG, P_MIDDLE_OFF_DRAG, P_FIST_ON_MEAN, P_FIST_ON_MIN, P_FIST_OFF_MIDDLE, P_FIST_OFF_OTHERS,
-    P_PINCH_DEADZONE_CM, P_PALM_UP_ON, P_PALM_UP_OFF, P_COUNT
+    P_PINCH_DEADZONE_CM, P_PALM_UP_ON, P_PALM_UP_OFF, P_MICRO_STILL_CM, P_COUNT
 };
 static Param param[P_COUNT] = {
     [P_QUICK_PINCH_MS]      = {"quick_pinch_ms", 370, 370},     // H0: p90 305 ms, max 334 ms
@@ -194,6 +195,7 @@ static Param param[P_COUNT] = {
     [P_PINCH_DEADZONE_CM]   = {"pinch_deadzone_cm", 2.5f, 2.5f}, // pinch drag = camera:grab: within this it is a click, beyond it orbits
     [P_PALM_UP_ON]          = {"palm_up_on", 0.70f, 0.70f},     // palm up: cosine of its tilt from level, above this ...
     [P_PALM_UP_OFF]         = {"palm_up_off", 0.59f, 0.59f},    // ... until below this
+    [P_MICRO_STILL_CM]      = {"micro_still_cm", 1.2f, 1.2f},  // a microgesture ends a fist drag if the palm moved less in the last MICRO_STILL_MS
 };
 #define PARAM(p) (param[p].value)
 
@@ -1205,6 +1207,44 @@ static void masksSet(const char *why);
 
 static int noMicro;                 // the runtime offers no microgestures: defaultCfgNoMicro is the default table
 
+static int bindingsChanged;         // the table in use is not the default one (help texts)
+
+static int sameAction(const Action *a, const Action *b)
+{
+    unsigned long long keys[2] = {0, 0};
+    if (a->type != b->type) return 0;
+    for (int k = 0; k < a->keyCount; k++) keys[0] |= KEYBIT(a->keys[k]);
+    for (int k = 0; k < b->keyCount; k++) keys[1] |= KEYBIT(b->keys[k]);
+    return keys[0] == keys[1] && a->button == b->button && a->cmd == b->cmd && a->disc == b->disc && a->camera == b->camera;
+}
+
+// Compare the table just parsed with the defaults: parse those in its place, then put it back.
+static void compareWithDefaults(const char *defaults)
+{
+    static Action ownBinding[ROLE_COUNT][IN_COUNT], ownSector[SECTOR_COUNT];
+    static Param ownParam[P_COUNT];
+    char text[16384];
+    int errors = loadErrors, fileVersion = cfgVersion;
+
+    memcpy(ownBinding, binding, sizeof(binding));
+    memcpy(ownSector, sector, sizeof(sector));
+    memcpy(ownParam, param, sizeof(param));
+    snprintf(text, sizeof(text), "%s", defaults);
+    parseText(text);
+    bindingsChanged = 0;
+    for (int role = 0; role < ROLE_COUNT; role++)
+        for (int in = 0; in < IN_COUNT; in++)
+            if (!sameAction(&binding[role][in], &ownBinding[role][in])) bindingsChanged = 1;
+    for (int s = 0; s < SECTOR_COUNT; s++)
+        if (!sameAction(&sector[s], &ownSector[s])) bindingsChanged = 1;
+    memcpy(binding, ownBinding, sizeof(binding));
+    memcpy(sector, ownSector, sizeof(sector));
+    memcpy(param, ownParam, sizeof(param));
+    loadErrors = errors;
+    cfgVersion = fileVersion;
+    LOGI("hands: bindings %s the defaults", bindingsChanged ? "differ from" : "are");
+}
+
 static void loadBindings(void)
 {
     FILE *f;
@@ -1239,6 +1279,7 @@ static void loadBindings(void)
                 snprintf(text, sizeof(text), "%s", defaults);
                 parseText(text);
                 listBindings("built-in defaults (can't write " CFG_NAME ")");
+                bindingsChanged = 0;
             }
             cfgStamp = -3;
             return;
@@ -1283,6 +1324,7 @@ static void loadBindings(void)
         }
     }
     listBindings(cfgPath);
+    compareWithDefaults(defaults);
     if (cfgStamp != -1) masksSet("bindings re-read");   // a pinch held now doesn't fire the new action
     cfgStamp = stamp;
 }
@@ -1292,6 +1334,7 @@ static void loadBindings(void)
 -----------------------------------------------------------------------------*/
 static const char *pinchName[RAW_COUNT] = {"index pinch", "middle pinch"};
 
+#define PALM_TRAIL 64               // frames of palm positions kept (300 ms at up to 120 Hz and more)
 typedef struct
 {
     HtHand src;
@@ -1320,6 +1363,9 @@ typedef struct
     // microgestures and quick pinches (H2)
     unsigned microPending;          // bit per HT_MICRO_*: reported by the source, not handled yet
     unsigned microLast[HT_MICRO_COUNT];     // ticks of the last one taken (repeat guard)
+    HtVec3 trail[PALM_TRAIL];       // the palm's last tracked positions, a ring
+    unsigned trailTicks[PALM_TRAIL];
+    int trailNext, trailCount;
     int open;                       // middle/ring/little fingers straight-ish (mean curl < OPEN_CURL)
     unsigned lastOpen;              // ticks of the last frame the hand was open (0: never seen)
     int pressed[RAW_COUNT];         // the pinch as the bindings see it (live, not masked), last frame
@@ -1809,6 +1855,30 @@ static const int microInput[HT_MICRO_COUNT] = {IN_MICRO_TAP, IN_MICRO_SWIPE_LEFT
 // index or middle pinch held, the hand open or opened within micro_after_fist_ms (the fingers
 // closing into a fist gave false taps in H0), or the same one again within micro_repeat_ms (350;
 // was 150 until the tutorial run, where one modifier tap fired twice 188 ms apart).
+//
+// During a fist drag (orbit, zoom) one counts only with the palm still: the pose for thumb gestures,
+// all fingers curled, reads as a fist (see OPEN_CURL), so a hand that moved 2 cm before the swipe
+// orbits, and until 2026-12-29 every swipe was then ignored until the fingers opened. The palm moves
+// 0.1-0.6 cm in the 300 ms before a real one (runs of 2026-12-15), 0.9-6.8 cm before most false ones,
+// and a fist held still gave none. Taking it ends the drag; another one needs the dead zone again.
+#define MICRO_STILL_MS 300
+static void fistEnd(int role, HandState *h, const char *why, XrHandsOutput *out);
+
+// How far the palm was from where it is now, at most, within the last ms (cm).
+static float palmTravelCm(const HandState *h, unsigned now, unsigned ms)
+{
+    HtVec3 p = h->src.joint[HT_J_PALM].p;
+    float most = 0.0f;
+    for (int k = 1; k <= h->trailCount; k++)
+    {
+        int i = (h->trailNext - k + PALM_TRAIL) % PALM_TRAIL;
+        float d = dist(h->trail[i], p) * 100.0f;
+        if (now - h->trailTicks[i] > ms) break;
+        if (d > most) most = d;
+    }
+    return most;
+}
+
 static void microgestures(int role, HandState *h, int live, XrHandsOutput *out, unsigned now)
 {
     unsigned pending = h->microPending;
@@ -1817,13 +1887,16 @@ static void microgestures(int role, HandState *h, int live, XrHandsOutput *out, 
     {
         char why[64] = "";
         const Action *a = &binding[role][microInput[m]];
+        int dragging = h->fistMode == FIST_GRAB || h->fistMode == FIST_ZOOM;
+        float travel = dragging ? palmTravelCm(h, now, MICRO_STILL_MS) : 0.0f;
         if (!(pending & (1u << m))) continue;
         if (!h->tracked) snprintf(why, sizeof(why), "tracking lost");
         else if (h->systemGesture) snprintf(why, sizeof(why), "system gesture");
         else if (now - h->trackedSince < (unsigned)PARAM(P_TRACK_SETTLE_MS))
             snprintf(why, sizeof(why), "tracking started %u ms ago", now - h->trackedSince);
-        else if (h->fistMode == FIST_GRAB || h->fistMode == FIST_ZOOM || h->fistMode == FIST_DISC)
-            snprintf(why, sizeof(why), "fist %s", fistModeName[h->fistMode]);
+        else if (h->fistMode == FIST_DISC) snprintf(why, sizeof(why), "fist disc");
+        else if (dragging && travel > PARAM(P_MICRO_STILL_CM))
+            snprintf(why, sizeof(why), "fist %s, palm moved %.1f cm", fistModeName[h->fistMode], travel);
         else if (h->pdFinger >= 0)
             snprintf(why, sizeof(why), "%s disc", h->pdFinger == RAW_INDEX ? "index pinch" : "middle pinch");
         else if (h->raw[RAW_INDEX] || h->raw[RAW_MIDDLE])
@@ -1844,6 +1917,12 @@ static void microgestures(int role, HandState *h, int live, XrHandsOutput *out, 
         {
             LOGI("hands: micro %s.%s: unbound", roleName[role], microInputName[m]);
             continue;
+        }
+        if (dragging)
+        {   // (fistMode is none now: the still closed hand arms again from here)
+            char end[48];
+            snprintf(end, sizeof(end), "thumb gesture, palm moved %.1f cm", travel);
+            fistEnd(role, h, end, out);
         }
         LOGI("hands: micro %s.%s -> %s", roleName[role], microInputName[m], a->text);
         if (out->cmdCount < XRHANDS_MAX_CMDS)
@@ -2732,6 +2811,16 @@ static void pollDebugMenu(void)
 #endif
 }
 
+int xrHandsHelpDevice(int i)
+{
+    int device = xrHelpDevice(htSourceProfile(i));
+    if (inputMode == 2) return XRHELP_DEVICE_HAND;
+    if (inputMode == 0 && device == XRHELP_DEVICE_HAND) return XRHELP_DEVICE_CONTROLLER;
+    return device;
+}
+int xrHandsNoMicro(void) { return noMicro; }
+int xrHandsBindingsChanged(void) { return bindingsChanged; }
+
 void xrHandsUpdate(int pointerHand, int fistAllowed, int moveMode, XrHandsOutput *out)
 {
     static unsigned bindingPoll;
@@ -2890,6 +2979,10 @@ void xrHandsUpdate(int pointerHand, int fistAllowed, int moveMode, XrHandsOutput
         if (i == 0 && !testing) menuGesture(h, out, now);
         out->palmValid[i] = 1;
         out->palm[i] = h->src.joint[HT_J_PALM].p;
+        h->trail[h->trailNext] = out->palm[i];
+        h->trailTicks[h->trailNext] = now;
+        h->trailNext = (h->trailNext + 1) % PALM_TRAIL;
+        if (h->trailCount < PALM_TRAIL) h->trailCount++;
         out->tipValid[i] = 1;
         out->tip[i] = h->src.joint[HT_J_INDEX_TIP].p;
     }

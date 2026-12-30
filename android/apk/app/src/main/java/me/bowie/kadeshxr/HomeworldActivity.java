@@ -68,6 +68,19 @@ public class HomeworldActivity extends SDLActivity {
         return checkSelfPermission(HAND_PERMISSION) == PackageManager.PERMISSION_GRANTED ? 1 : 0;
     }
 
+    // An Android XR device lists its kinds of XR input as system features.
+    private static final String CONTROLLER_FEATURE = "android.hardware.xr.input.controller";
+
+    /**
+     * Whether the device lists tracked controllers: 1 yes, 0 it lists its XR input without them,
+     * -1 it doesn't list any XR input (Quest). Called through JNI (androidControllerHardware()).
+     */
+    public int controllerHardware() {
+        PackageManager pm = getPackageManager();
+        if (pm.hasSystemFeature(CONTROLLER_FEATURE)) return 1;
+        return pm.hasSystemFeature(HAND_FEATURE) ? 0 : -1;
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == HAND_PERMISSION_REQUEST) {

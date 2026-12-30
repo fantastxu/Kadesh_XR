@@ -38,6 +38,7 @@ void xrCapsFactsInit(XrCapsFacts *facts)
     facts->microgestures = XRCAP_UNKNOWN;
     facts->systemMenuGesture = XRCAP_UNKNOWN;
     facts->trackedControllers = XRCAP_UNKNOWN;
+    facts->controllerHardware = XRCAP_UNKNOWN;
 }
 
 // A view edge's tangent, less the margin kept free there.
@@ -133,8 +134,17 @@ void xrCapsDerive(const XrCapsFacts *facts, XrCapsPolicy *out)
     out->handBindings = facts->microgestures == XRCAP_YES ? XRHANDBIND_MICRO : XRHANDBIND_NO_MICRO;
     out->menuGestureFromJoints = facts->systemMenuGesture != XRCAP_YES && facts->handJoints == XRCAP_YES;
     out->handPermissionHint = facts->handPermission == XRCAP_NO;
-    out->showControllerHelp = facts->trackedControllers == XRCAP_YES;
+    // Either fact can rule controllers out; not knowing doesn't.
+    out->handsOnly = facts->trackedControllers == XRCAP_NO || facts->controllerHardware == XRCAP_NO;
+    out->showControllerHelp = facts->trackedControllers == XRCAP_YES && !out->handsOnly;
     out->showMicroHelp = facts->microgestures == XRCAP_YES;
+    out->controllersAndHands = out->showControllerHelp && facts->handJoints == XRCAP_YES && !out->handPermissionHint;
+    out->handsHint = out->handsOnly && !out->handPermissionHint;
+}
+
+int xrCapsHelpHandsFirst(const XrCapsPolicy *p, int bareHand)
+{
+    return !p->showControllerHelp || bareHand;
 }
 
 /*-----------------------------------------------------------------------------
@@ -179,7 +189,11 @@ int xrCapsOverride(const char *spec, XrCapsFacts *facts)
             else
             {
                 for (i = 0; i < capCount && strcmp(item, caps[i].key); i++) ;
-                if (i < capCount && (v == -1.0f || v == 0.0f || v == 1.0f)) *caps[i].cap = (XrCap)(int)v;
+                if (i < capCount && (v == -1.0f || v == 0.0f || v == 1.0f))
+                {
+                    *caps[i].cap = (XrCap)(int)v;
+                    if (caps[i].cap == &facts->trackedControllers) facts->controllerHardware = *caps[i].cap;
+                }
                 else bad++;
             }
         }
@@ -221,18 +235,20 @@ static void logState(void)
         snprintf(modes + strlen(modes), sizeof(modes) - strlen(modes), "%s%s", modes[0] ? " + " : "", displayName[i]);
     }
     printf("xrcaps: %d facts: system '%s', display %s, eye %dx%d, fov tan L %.3f %.3f %.3f %.3f R %.3f %.3f %.3f %.3f,"
-           " joints %s, permission %s, micro %s, menu gesture %s, controllers %s%s%s\n",
+           " joints %s, permission %s, micro %s, menu gesture %s, controllers %s (hardware %s)%s%s\n",
            version, f->systemName, modes[0] ? modes : "unknown", f->eyeWidth, f->eyeHeight,
            f->fovTan[0][0], f->fovTan[0][1], f->fovTan[0][2], f->fovTan[0][3],
            f->fovTan[1][0], f->fovTan[1][1], f->fovTan[1][2], f->fovTan[1][3],
            capName(f->handJoints), capName(f->handPermission), capName(f->microgestures),
-           capName(f->systemMenuGesture), capName(f->trackedControllers),
+           capName(f->systemMenuGesture), capName(f->trackedControllers), capName(f->controllerHardware),
            override[0] ? ", override " : "", override);
     printf("xrcaps: %d policy: display %s, ui fov %.1f, hand bindings %s, menu gesture from joints %d,"
-           " permission hint %d, controller help %d, micro help %d\n",
+           " permission hint %d, hands only %d, controller help %d, micro help %d, controllers and hands %d,"
+           " hands hint %d\n",
            version, displayName[policy.displayMode], policy.uiFovDeg,
            policy.handBindings == XRHANDBIND_MICRO ? "micro" : "no micro", policy.menuGestureFromJoints,
-           policy.handPermissionHint, policy.showControllerHelp, policy.showMicroHelp);
+           policy.handPermissionHint, policy.handsOnly, policy.showControllerHelp, policy.showMicroHelp,
+           policy.controllersAndHands, policy.handsHint);
 }
 
 static void update(void)

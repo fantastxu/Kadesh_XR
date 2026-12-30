@@ -14,6 +14,8 @@ void androidInputProbeStart(void);  // after SDL is initialized
 // HomeworldActivity asks for at launch. 1 granted, 0 not granted, -1 this device doesn't use
 // that permission (Quest). Cheap enough to poll about once a second; call it from the SDL thread.
 int androidHandPermission(void);
+// Tracked controllers among the device's inputs: 1 yes, 0 no, -1 it doesn't say (Quest).
+int androidControllerHardware(void);
 #endif
 
 #endif

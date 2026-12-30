@@ -28,6 +28,9 @@
 // apply the patch table to a freshly loaded .fib (called at the end of feScreensLoad)
 void xrfePatchScreens(fibfileheader *header, const char *fileName);
 
+// once per frame: texts that depend on the device (xrcaps.h) follow it
+void xrfePatchTextsUpdate(void);
+
 // forget button overrides that point into a .fib about to be freed (feScreensDelete)
 void xrfePatchForget(fibfileheader *header);
 

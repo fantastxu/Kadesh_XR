@@ -58,6 +58,7 @@ void rlGl4esSitesLog(double frames);
 
 #include "xrhand.h"     // after openxr.h: its OpenXR part
 #include "xrhands.h"
+#include "xrhelp.h"
 #include "SoundEvent.h"
 #include "SoundEventDefs.h"
 
@@ -332,6 +333,15 @@ static int permissionHint;
 static int permissionHintDrawn;         // this frame's final pass has it, at permissionHintRect
 static int permissionHintRect[4];       // window pixels: x0, y0, x1, y1 (y down)
 
+// The first start on a device without controllers: the basic gestures (xrMenuHandsHintDraw), in the
+// front end, shown like a caption until a click closes it ("handshint=1" in xr-settings.cfg: closed).
+#define HANDS_HINT_MIN_MS 1500          // a click this soon doesn't close it (an idle hand may read as a pinch)
+static int handsHintClosed;
+static int handsHintDrawn;              // this frame's final pass has it, at handsHintRect
+static int handsHintRect[4];
+static Uint32 handsHintSince;           // first drawn (0: not yet)
+static int handsHintDown;               // the click was held already
+
 // Radial menu (R-4, xrradial.c): drawn after the UI pass was copied to the HUD, into the
 // window's top-left XRR_SIZE square, copied to its own swapchain and shown as a quad above the
 // modifier hand, facing the head. The pointer ray picks on it too.
@@ -361,6 +371,7 @@ static int pointerOnRadial;         // the pointer ray is on the open radial men
 static int pointerBlocked;          // ... and owns the pointer (no game drag held): xrPointerBlocked
 
 int mrPointOnMainView(int x, int y);    // mainrgn.c: no interface panel over this pixel
+void xrfePatchTextsUpdate(void);       // xrfepatch.c: front-end texts that depend on xrcaps
 int mrTaskbarBlocked(void);             // mainrgn.c: the taskbar won't pop up (move command)
 
 // Camera control: the game's joystick hooks (Camera.c), consumed and reset every frame.
@@ -505,6 +516,7 @@ static void loadSettings(void)
         if (sscanf(line, "lefthanded=%d", &v) == 1) leftHandedCfg = v != 0;
         if (sscanf(line, "mixhands=%d", &v) == 1) mixHands = v != 0;
         if (sscanf(line, "hudsize=%d", &v) == 1) hudLarge = v != 0;
+        if (sscanf(line, "handshint=%d", &v) == 1) handsHintClosed = v != 0;
     }
     fclose(f);
     LOGI("settings: scale preset %d (%s), eye resolution %d%%, show fps %d, mix hands and controllers %d, hud size %s", scalePreset,
@@ -518,10 +530,10 @@ static void saveSettings(void)
     if (!f) { LOGE("can't write %s", settingsPath); return; }
     // (lefthanded= always written: from then on the cfg decides, not xr-left-handed)
     fprintf(f, "scale=%d\neyeres=%d\nsinglepass=%d\nnewrenderer=%d\ncheatru=%d\ncheatbuild=%d\ncheatsensors=%d\n"
-            "lefthanded=%d\nshowfps=%d\nmixhands=%d\nhudsize=%d\n",
+            "lefthanded=%d\nshowfps=%d\nmixhands=%d\nhudsize=%d\nhandshint=%d\n",
             scalePreset, eyeResolution, singlePass, newRenderer,
             xrCheatGet(XRCHEAT_INFINITE_RU), xrCheatGet(XRCHEAT_FAST_BUILD), xrCheatGet(XRCHEAT_FULL_SENSORS),
-            xrLeftHanded(), showFps, mixHands, hudLarge);
+            xrLeftHanded(), showFps, mixHands, hudLarge, handsHintClosed);
     fclose(f);
 }
 
@@ -587,8 +599,8 @@ static void setEyeResolution(int r)
 // CONTROLS page: the switches, then one of the controller help pages (xrctlpage.c) as panel
 // content, picked by the HELP item (H5: three pages don't fit one under the other any more).
 #define CTL_LEFT_HANDED     0
-#define CTL_MIX_HANDS       1
-#define CTL_HELP            2       // cycles CONTROLLERS -> RADIAL MENU -> HANDS
+#define CTL_MIX_HANDS       1       // left out on a device without controllers
+#define CTL_HELP            2       // cycles CONTROLLERS (if there are any) -> RADIAL MENU -> HANDS
 #define CTL_CONTENT         3
 #define CTL_ITEM_COUNT      4
 static int ctlHelpPage = XRMENU_CONTENT_CONTROLLERS;   // XRMENU_CONTENT_*; set when the page opens
@@ -622,10 +634,20 @@ static int mainPageItem(int row)
 {
     return row >= MENU_HUD_SIZE && !hudSizeOffered() ? row + 1 : row;
 }
+// The CONTROLS page's row -> CTL_*.
+static int controlsPageItem(int row)
+{
+    return row >= CTL_MIX_HANDS && xrCapsPolicy()->handsOnly ? row + 1 : row;
+}
 int xrMenuItemCount(void)
 {
-    return menuPage == MENU_PAGE_CHEATS ? CHEAT_ITEM_COUNT : menuPage == MENU_PAGE_CONTROLS ? CTL_ITEM_COUNT
-                                                        : hudSizeOffered() ? MENU_ITEM_COUNT : MENU_ITEM_COUNT - 1;
+    if (menuPage == MENU_PAGE_CHEATS) return CHEAT_ITEM_COUNT;
+    if (menuPage == MENU_PAGE_CONTROLS) return xrCapsPolicy()->handsOnly ? CTL_ITEM_COUNT - 1 : CTL_ITEM_COUNT;
+    return hudSizeOffered() ? MENU_ITEM_COUNT : MENU_ITEM_COUNT - 1;
+}
+int xrBareHandInUse(void)
+{
+    return handsOut.device[0] == XRHANDS_HANDS || handsOut.device[1] == XRHANDS_HANDS;
 }
 float xrFramesPerSecond(void) { return fpsLast; }
 
@@ -733,6 +755,7 @@ void xrMenuItemGet(int i, XrMenuItem *item)
     static char cheatSummary[96];
     memset(item, 0, sizeof(*item));
     if (menuPage == MENU_PAGE_MAIN) i = mainPageItem(i);
+    else if (menuPage == MENU_PAGE_CONTROLS) i = controlsPageItem(i);
     if (menuPage == MENU_PAGE_CHEATS)
     {
         cheatItemGet(i, item);
@@ -742,7 +765,11 @@ void xrMenuItemGet(int i, XrMenuItem *item)
         if (i == CTL_LEFT_HANDED)
         {
             item->name = "LEFT-HANDED";
-            item->description = xrLeftHanded()
+            if (xrCapsPolicy()->handsOnly)
+                item->description = xrLeftHanded()
+                    ? "On: the left hand points and clicks, the right one opens the disc and the radial menu."
+                    : "Off: the right hand points and clicks, the left one opens the disc and the radial menu.";
+            else item->description = xrLeftHanded()
                 ? "On: the left controller points and clicks, the right one holds the modifiers."
                 : "Off: the right controller points and clicks, the left one holds the modifiers.";
             item->selected = xrLeftHanded();
@@ -823,8 +850,11 @@ void xrMenuItemGet(int i, XrMenuItem *item)
     else if (i == MENU_CONTROLS)
     {
         item->name = "CONTROLS  >";
-        item->description = xrLeftHanded() ? "Controller mapping, radial menu, left-handed, mixing hands. Now: left-handed."
-                                           : "Controller mapping, radial menu, left-handed, mixing hands. Now: right-handed.";
+        if (xrCapsPolicy()->handsOnly)
+            item->description = xrLeftHanded() ? "Hand gestures, radial menu, left-handed. Now: left-handed."
+                                               : "Hand gestures, radial menu, left-handed. Now: right-handed.";
+        else item->description = xrLeftHanded() ? "Controller mapping, radial menu, left-handed, mixing hands. Now: left-handed."
+                                                : "Controller mapping, radial menu, left-handed, mixing hands. Now: right-handed.";
     }
     else
     {   // CHEATS >, with the toggles that are on
@@ -880,11 +910,13 @@ static void menuItemActivate(int i)
     }
     if (menuPage == MENU_PAGE_CONTROLS)
     {
+        i = controlsPageItem(i);
         if (i == CTL_LEFT_HANDED) setLeftHanded(!xrLeftHanded());
         else if (i == CTL_HELP)
         {
             ctlHelpPage = helpPage() == XRMENU_CONTENT_CONTROLLERS ? XRMENU_CONTENT_RADIAL
-                        : helpPage() == XRMENU_CONTENT_RADIAL ? XRMENU_CONTENT_HANDS : XRMENU_CONTENT_CONTROLLERS;
+                        : helpPage() == XRMENU_CONTENT_RADIAL ? XRMENU_CONTENT_HANDS
+                        : xrCapsPolicy()->showControllerHelp ? XRMENU_CONTENT_CONTROLLERS : XRMENU_CONTENT_RADIAL;
             LOGI("XR menu: controls help page %d", helpPage());
         }
         else if (i == CTL_MIX_HANDS && htSourceSimultaneousState() >= 0) setMixHands(!mixHands);
@@ -925,8 +957,8 @@ static void menuItemActivate(int i)
     {
         menuPage = MENU_PAGE_CONTROLS;
         // the help page for what the player holds now: a bare hand -> the hands' page
-        ctlHelpPage = handsOut.device[0] == XRHANDS_HANDS || handsOut.device[1] == XRHANDS_HANDS ? XRMENU_CONTENT_HANDS
-                                                                                              : XRMENU_CONTENT_CONTROLLERS;
+        ctlHelpPage = xrCapsHelpHandsFirst(xrCapsPolicy(), xrBareHandInUse()) ? XRMENU_CONTENT_HANDS
+                                                                              : XRMENU_CONTENT_CONTROLLERS;
     }
 }
 
@@ -1305,6 +1337,9 @@ static int createActions(void)
     {
         XrCapsFacts facts = *xrCapsFacts();
         facts.trackedControllers = controllers ? XRCAP_YES : XRCAP_NO;
+        // (or accept them although it has none)
+        int hardware = androidControllerHardware();
+        facts.controllerHardware = hardware > 0 ? XRCAP_YES : hardware == 0 ? XRCAP_NO : XRCAP_UNKNOWN;
         xrCapsSetFacts(&facts);
     }
 
@@ -1666,6 +1701,7 @@ static void updateCaptions(void)
     }
     n = subXrCaptionRects(captionRect, CAPTION_MAX);
     if (permissionHintDrawn && n < CAPTION_MAX) memcpy(captionRect[n++], permissionHintRect, sizeof(captionRect[0]));
+    if (handsHintDrawn && n < CAPTION_MAX) memcpy(captionRect[n++], handsHintRect, sizeof(captionRect[0]));
     for (i = j = 0; i < n; i++)
     {   // on screen, not empty
         int *r = captionRect[i];
@@ -2356,6 +2392,23 @@ static void setMixHands(int on)
          on ? "on" : "off", heldSinceSwitch[HAND_LEFT], heldSinceSwitch[HAND_RIGHT]);
 }
 
+// The gestures' hint is up: a new click closes it for good, and no click reaches the game under it.
+static void updateHandsHint(const HandInput *p)
+{
+    int down;
+    if (!handsHintDrawn) return;
+    down = analogPressed(p->trigger, handsHintDown);
+    if (down && !handsHintDown && SDL_GetTicks() - handsHintSince >= HANDS_HINT_MIN_MS)
+    {
+        handsHintClosed = 1;
+        saveSettings();
+        soundEvent(NULL, UI_Click);
+        LOGI("hands hint closed");
+    }
+    handsHintDown = down;
+    if (down) swallowTrigger = 1;
+}
+
 static void updateMenuInput(const HandInput *p)
 {
     int trigger = analogPressed(p->trigger, menuTriggerDown);
@@ -2949,6 +3002,7 @@ static void updateInput(XrTime time, XrDuration period)
         xrcmdRun(cmd, 0);
         if (handsOut.cmdTap[c]) soundEvent(NULL, available ? UI_Click : UI_ClickCancel);
     }
+    updateHandsHint(&p);
     // A trigger / B press that closed the menu stays out of the game until released.
     if (swallowTrigger)
     {
@@ -3636,6 +3690,11 @@ int xrFrameBegin(void)
 
     pollEvents();
     xrCapsFrame();
+    xrfePatchTextsUpdate();
+    {   // (without the focus too: a profile that goes away then changes nothing)
+        const int device[2] = {xrHandsHelpDevice(HAND_LEFT), xrHandsHelpDevice(HAND_RIGHT)};
+        xrHelpFrame(device, xrHandsNoMicro(), xrHandsBindingsChanged(), SDL_GetTicks());
+    }
     passCount = debugTwoPasses ? 2 : 1;
 
     // Frame rate over 2-second windows; logged every 10 seconds.
@@ -3771,6 +3830,18 @@ void xrPassEnd(int pass)
     {   // (stereoFrame: not in a flush outside the render task, whose GL state isn't the 2D one)
         permissionHintDrawn = permissionHint && stereoFrame && !menuOpen;
         if (permissionHintDrawn) xrMenuPermissionHintDraw(permissionHintRect);
+        handsHintDrawn = xrCapsPolicy()->handsHint && !handsHintClosed && !gameIsRunning && !permissionHintDrawn &&
+                         stereoFrame && eyeSceneDrawn && !menuOpen;
+        if (handsHintDrawn)
+        {
+            if (!handsHintSince)
+            {
+                handsHintSince = SDL_GetTicks() | 1;
+                handsHintDown = 1;      // (a click held already doesn't count)
+                LOGI("hands hint shown");
+            }
+            xrMenuHandsHintDraw(handsHintRect);
+        }
         updatePanel();
         updateCaptions();
     }

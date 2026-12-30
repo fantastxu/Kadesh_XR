@@ -185,11 +185,11 @@ void androidPlatformInit(void)
 }
 
 /*-----------------------------------------------------------------------------
-    Hand tracking permission, see android_glue.h. The answer comes from
-    HomeworldActivity.handPermission(). If that call fails the result is -1, so
-    nothing waits for a permission that may never come.
+    Questions to HomeworldActivity, see android_glue.h: a method without arguments
+    that returns 1, 0 or -1 (not known). If the call fails the result is -1, so
+    e.g. nothing waits for a permission that may never come.
 -----------------------------------------------------------------------------*/
-int androidHandPermission(void)
+static int askActivity(const char *method)
 {
     JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
     jobject activity;
@@ -207,7 +207,7 @@ int androidHandPermission(void)
         return -1;
     }
     cls = (*env)->GetObjectClass(env, activity);
-    mid = (*env)->GetMethodID(env, cls, "handPermission", "()I");
+    mid = (*env)->GetMethodID(env, cls, method, "()I");
     if (mid != NULL)
     {
         result = (*env)->CallIntMethod(env, activity, mid);
@@ -222,6 +222,16 @@ int androidHandPermission(void)
     (*env)->DeleteLocalRef(env, cls);
     (*env)->DeleteLocalRef(env, activity);
     return result;
+}
+
+int androidHandPermission(void)
+{
+    return askActivity("handPermission");
+}
+
+int androidControllerHardware(void)
+{
+    return askActivity("controllerHardware");
 }
 
 /*-----------------------------------------------------------------------------

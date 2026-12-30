@@ -77,6 +77,12 @@ int xrHandsWanted(void);
 // fistAllowed: a fist or pinch may start a drag, zoom or the modifier disc now (no XR menu, no radial menu);
 // one already going on continues.
 void xrHandsUpdate(int pointerHand, int fistAllowed, int moveMode, XrHandsOutput *out);
+// For the help (xrhelp.h): what serves a hand, XRHELP_DEVICE_* (device[] says controller for a hand
+// the runtime names no profile for); whether the table without microgestures is the default one;
+// whether the bindings in use differ from the default table (other thresholds don't count).
+int xrHandsHelpDevice(int hand);
+int xrHandsNoMicro(void);
+int xrHandsBindingsChanged(void);
 // Every gesture held now counts only after it was released (focus lost, handedness switched,
 // XR menu, ...). why: for the log.
 void xrHandsMaskHeld(const char *why);

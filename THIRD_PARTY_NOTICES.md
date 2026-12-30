@@ -21,6 +21,11 @@ and [`engine/COPYING.REULA`](engine/COPYING.REULA). No game data is included.
 | [NanoSVG](https://github.com/memononen/nanosvg) (`nanosvg.h`, `nanosvgrast.h`) | commit `239e102e`, unmodified | compiled into `libmain.so` | zlib | [`LICENSES/nanosvg.txt`](LICENSES/nanosvg.txt) (also `engine/src/ThirdParty/nanosvg/LICENSE.txt`) |
 | [stb_image, stb_image_write](https://github.com/nothings/stb) | v2.29 / v1.16 | compiled into `libmain.so` | Public domain or MIT (text at the end of each header in `engine/src/ThirdParty/stb/`) | in the headers |
 
+The pictures of hands in the tutorial (`engine/src/SDL/handpics/`, compiled into `libmain.so`)
+are not from a third-party library or picture collection: the hands were generated for this
+project with OpenAI's image generation through the Codex CLI, the arrows and rings drawn by our
+own script.
+
 Not in release APKs: the Meta XR Operator API layer (Meta SDK licence) is bundled only into
 local debug builds made with `scripts/build-android.sh --xr-operator`, for automated testing.
 `scripts/build-android.sh --release` refuses that option.

@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "xrctlpage.h"
@@ -25,13 +26,17 @@
 #include "FEFlow.h"
 #include "font.h"
 #include "glinc.h"
+#include "main.h"
 #include "prim2d.h"
+#include "FontReg.h"
 #include "Region.h"
 #include "render.h"
 #include "xrcaps.h"
 #include "xrglyph.h"
+#include "xrhandpic.h"
 #include "xrradial.h"
 #ifdef HW_ENABLE_XR
+#include "xr.h"
 #include "xrhands.h"
 #endif
 
@@ -118,6 +123,33 @@ static const ctlrow radialRows[] =
     {"CLOSE", "PRESS STICK AT THE CENTRE"},
     {NULL}
 };
+
+// the same by hand, with (0) and without (1) microgestures
+#define HAND_RADIAL_ROWS(back, more) \
+{ \
+    {"OPEN",   "> PALM UP, HOLD IT"}, \
+    {"PICK",   "< RAY + PINCH, OR TOUCH IT WITH THE < INDEX TIP"}, \
+    {"BACK",   back}, \
+    {"CLOSE",  "> PALM DOWN"}, \
+    {"GROUPS", "PINCH THE CENTRE: SELECT, ASSIGN, ADD, FOCUS"}, \
+    more \
+    {NULL} \
+}
+#define GAME_MENU_ROW {"GAME MENU", "IN SAVE / LOAD"},      // no gesture for it without microgestures
+#define NO_MORE_ROWS
+static const ctlrow handRadialRows[2][7] =
+{
+    HAND_RADIAL_ROWS("< THUMB SWIPE BACK, OR PINCH THE CENTRE", NO_MORE_ROWS),
+    HAND_RADIAL_ROWS("PINCH THE CENTRE", GAME_MENU_ROW),
+};
+#undef HAND_RADIAL_ROWS
+#undef GAME_MENU_ROW
+#undef NO_MORE_ROWS
+
+static const ctlrow *handRadial(void)
+{
+    return handRadialRows[xrCapsPolicy()->showMicroHelp ? 0 : 1];
+}
 
 static void expand(char *out, size_t size, const char *in, bool32 leftController)
 {
@@ -372,7 +404,7 @@ static void drawRingDiagram(sdword cx, sdword cy, sdword rOuter, sdword rInner)
         polar(cx, cy, labelR, i * w, &x, &y);
         labelCentred(x, y, maxWidth, sub >= 0 ? COL_HEAD : COL_ROLE, label);
     }
-    expand(back, sizeof(back), "!: CLOSE", FALSE);
+    expand(back, sizeof(back), xrCapsPolicy()->handsOnly ? "CLOSE" : "!: CLOSE", FALSE);
     labelCentred((real32)cx, cy - fontHeight(" ") * 0.5f, 1000, COL_ROLE, xrRadialRingTitle(0));
     labelCentred((real32)cx, cy + fontHeight(" ") * 0.8f, 1000, COL_HINT, back);
     if (cull) glEnable(GL_CULL_FACE);
@@ -385,20 +417,31 @@ static sdword drawRadial(sdword x, sdword y, sdword w, sdword hgt)
     const sdword h = fontHeight(" "), rh = h + rowGap;
     const sdword dw = 196;                                  // the diagram's column
     const sdword tx = x + dw + COLUMN_GAP, tw = w - dw - COLUMN_GAP;
+    // a device without controllers: how the hands use it (with them that is on the hands' page)
+    const bool32 hands = xrCapsPolicy()->handsOnly;
+    ctlrow rows[6] = {{NULL}};
+    char *what = hands ? "COMMANDS THE GESTURES DON'T HAVE" : "COMMANDS THE BUTTONS DON'T HAVE";
     char title[64], text[256];
     sdword ty, r, i, lw = 0;
 
+    if (hands)
+    {   // open, pick, back, close: the rest is in the sub-rings' list
+        memcpy(rows, handRadial(), 4 * sizeof(rows[0]));
+    }
+    else
+    {
+        memcpy(rows, radialRows, sizeof(radialRows));
+    }
     expand(title, sizeof(title), "RADIAL MENU - > HAND", FALSE);
     bar(x, y, x + w, y + h + 3);
     fontPrint(x + 4, y + 2, COL_HEAD, title);
-    fontPrint(x + w - 4 - fontWidth("COMMANDS THE BUTTONS DON'T HAVE"), y + 2, COL_ROLE,
-              "COMMANDS THE BUTTONS DON'T HAVE");
+    fontPrint(x + w - 4 - fontWidth(what), y + 2, COL_ROLE, what);
     y += h + 5;
 
     hgt = max(hgt - (h + 5), dw);
     drawRingDiagram(x + dw / 2, y + hgt / 2, dw / 2 - 2, 30);
 
-    ty = drawRows(radialRows, tx, y + 2, tw, partWidth(radialRows, FALSE), FALSE);
+    ty = drawRows(rows, tx, y + 2, tw, partWidth(rows, FALSE), FALSE);
     ty += 4;
     bar(tx, ty, tx + tw, ty + h + 3);
     fontPrint(tx + 4, ty + 2, COL_HEAD, "SUB-RINGS");
@@ -414,7 +457,8 @@ static sdword drawRadial(sdword x, sdword y, sdword w, sdword hgt)
         text[0] = 0;
         if (xrRadialRingSectors(r) == 10)
         {   // the groups ring: what the modifiers do (xrradial.c groupMods / focusMode)
-            snprintf(text, sizeof(text), "0 - 9: SELECT; HOLD TRIGGER: ASSIGN, HOLD GRIP: ADD; CENTRE PRESS: FOCUS MODE");
+            snprintf(text, sizeof(text), "%s", hands ? "0 - 9: SELECT; PINCH THE CENTRE FOR ASSIGN, ADD, FOCUS" :
+                     "0 - 9: SELECT; HOLD TRIGGER: ASSIGN, HOLD GRIP: ADD; CENTRE PRESS: FOCUS MODE");
         }
         else
         {   // the items clockwise from the top
@@ -440,8 +484,9 @@ static sdword drawRadial(sdword x, sdword y, sdword w, sdword hgt)
 -----------------------------------------------------------------------------*/
 #ifndef HW_ENABLE_XR
 // the default bindings of <data>/xr-hands.cfg (xrhands.c defaultCfg), for the Mac preview
-static const ctlrow defaultHandRows[2][12] =
+static const ctlrow defaultHandRows[2][2][12] =
 {
+  { // with microgestures
     {
         {"RAY",              "CURSOR, POINT AT SHIPS"},
         {"INDEX PINCH",      "CLICK, DRAG TO SELECT"},
@@ -454,7 +499,7 @@ static const ctlrow defaultHandRows[2][12] =
     },
     {
         {"INDEX PINCH",       "HOLD = SHIFT: ADD, HEIGHT"},
-        {"MIDDLE PINCH + MOVE", "MODIFIER DISC: ATTACK, FORCE ATTACK, FOCUS ON, GUARD, SPECIAL"},
+        {"MIDDLE PINCH + MOVE", "MODIFIER DISC: ATTACK, FORCE ATTACK, FOCUS ON, GUARD, SPECIAL, MOVE, NEXT FORMATION, FOCUS"},
         {"FIST PUSH / PULL",  "ZOOM"},
         {"THUMB TAP",         "SENSORS MANAGER"},
         {"THUMB SWIPE FWD",   "FOCUS FORWARD"},
@@ -464,6 +509,24 @@ static const ctlrow defaultHandRows[2][12] =
         {"PALM UP",           "RADIAL MENU"},
         {NULL}
     },
+  },
+  { // without (defaultCfgNoMicro)
+    {
+        {"RAY",                 "CURSOR, POINT AT SHIPS"},
+        {"INDEX PINCH",         "CLICK, DRAG TO SELECT"},
+        {"MIDDLE PINCH",        "ORDERS MENU = RIGHT CLICK"},
+        {"MIDDLE PINCH + MOVE", "ROTATE CAMERA"},
+        {NULL}
+    },
+    {
+        {"INDEX PINCH",              "HOLD = SHIFT: ADD, HEIGHT"},
+        {"INDEX PINCH + MOVE",       "MODIFIER DISC: ATTACK, FORCE ATTACK, FOCUS ON, GUARD, SPECIAL, MOVE, NEXT FORMATION, FOCUS"},
+        {"MIDDLE PINCH PUSH / PULL", "ZOOM"},
+        {"QUICK MIDDLE PINCH",       "SENSORS MANAGER"},
+        {"PALM UP",                  "RADIAL MENU"},
+        {NULL}
+    },
+  },
 };
 #endif
 
@@ -489,9 +552,9 @@ static void handRows(int role, ctlrow *rows)
         n++;
     }
 #else
-    for (i = 0; defaultHandRows[role][i].part != NULL; i++)
+    for (i = 0; defaultHandRows[micro ? 0 : 1][role][i].part != NULL; i++)
     {
-        if (micro || !rowIsMicro(defaultHandRows[role][i].part)) rows[n++] = defaultHandRows[role][i];
+        rows[n++] = defaultHandRows[micro ? 0 : 1][role][i];
     }
     (void)text;
 #endif
@@ -505,22 +568,6 @@ static const ctlrow handMenuRows[] =
     {"PALM TO FACE + PINCH", "PAUSE / RESUME"},
     {"... HELD", "XR SETTINGS"},
     {NULL}
-};
-
-// with (0) and without (1) microgestures
-#define HAND_RADIAL_ROWS(back) \
-{ \
-    {"OPEN",   "> PALM UP, HOLD IT"}, \
-    {"PICK",   "< RAY + PINCH, OR TOUCH IT WITH THE < INDEX TIP"}, \
-    {"BACK",   back}, \
-    {"CLOSE",  "> PALM DOWN"}, \
-    {"GROUPS", "PINCH THE CENTRE: SELECT, ASSIGN, ADD, FOCUS"}, \
-    {NULL} \
-}
-static const ctlrow handRadialRows[2][6] =
-{
-    HAND_RADIAL_ROWS("< THUMB SWIPE BACK, OR PINCH THE CENTRE"),
-    HAND_RADIAL_ROWS("PINCH THE CENTRE"),
 };
 
 static sdword drawHand(sdword x, sdword y, sdword w, bool32 leftHand)
@@ -552,7 +599,7 @@ static sdword drawHand(sdword x, sdword y, sdword w, bool32 leftHand)
 static sdword drawHands(sdword x, sdword y, sdword w)
 {
     sdword cw = (w - COLUMN_GAP) / 2, h = fontHeight(" ");
-    const ctlrow *radial = handRadialRows[xrCapsPolicy()->showMicroHelp ? 0 : 1];
+    const ctlrow *radial = handRadial();
     sdword lb, rb, bx, bw, by;
     lb = drawHand(x, y, cw, TRUE);
     rb = drawHand(x + cw + COLUMN_GAP, y, w - cw - COLUMN_GAP, FALSE);
@@ -572,6 +619,88 @@ static sdword drawHands(sdword x, sdword y, sdword w)
         by = max(by, ny);
     }
     return by;
+}
+
+/*-----------------------------------------------------------------------------
+    The first start's hint on a device without controllers (AU-6): the gestures a
+    player can't guess. Fixed ones and both default tables' (xrhands.c); the rest
+    is on the hands' page. Larger type than the pages: it is read in a narrow view.
+-----------------------------------------------------------------------------*/
+static const struct
+{
+    ctlrow row;
+    const char *picture;        // xrhandpic.h
+    int hand;                   // the pointer hand, the modifier hand, or always the left one
+} hintRows[] =
+{
+    {{"POINT",       "Aim the ray from your < hand."}, "POKE", 0},
+    {{"CLICK",       "Pinch < thumb and index finger. Hold it and drag: select ships."}, "PINCH", 0},
+    {{"RADIAL MENU", "In a mission: turn your > palm up. Pinch an item with the < hand."}, "PALM_UP", 1},
+    {{"PAUSE",       "In a mission: LEFT palm to your face, then pinch. Hold it: XR settings."}, "PALM_FACE_PINCH", 2},
+};
+#define HINT_COUNT     ((sdword)(sizeof(hintRows) / sizeof(hintRows[0])))
+// Two columns: the picture at the left of its text. The window's top 280 lines are free of the
+// main menu, which xr.c cuts under the hint.
+#define HINT_WIDTH     900      // of the window's 1280: inside a narrow view
+#define HINT_PAD       12
+#define HINT_ROW_GAP   2
+#define HINT_PICTURE   84       // pixels, square
+
+void xrCtlHandsHintDraw(int rect[4])
+{
+    static fonthandle font;
+    fonthandle oldFont;
+    char text[128];
+    const bool32 lh = xrGlyphLeftHanded();
+    const sdword columnW = (HINT_WIDTH - 3 * HINT_PAD) / 2;
+    sdword x, y, h, i, rowH;
+    char *title = "KADESH XR IS PLAYED WITH YOUR HANDS";
+    rectangle r;
+
+    if (!font) font = frFontRegister("ScrollingText.hff");
+    oldFont = fontMakeCurrent(font);
+    rowGap = HINT_ROW_GAP;
+    h = fontHeight(" ") + rowGap;
+    rowH = max(HINT_PICTURE, 3 * h) + 4;        // the name and two lines of text
+    r.x0 = (MAIN_WindowWidth - HINT_WIDTH) / 2;
+    r.y0 = 4;
+    r.x1 = r.x0 + HINT_WIDTH;
+    r.y1 = r.y0 + 2 * HINT_PAD + 2 * (h + 4) + (HINT_COUNT + 1) / 2 * rowH;
+    rndTextureEnable(FALSE);
+    primRectTranslucent2(&r, colRGBA(0, 0, 0, 215));
+    primRectOutline2(&r, 1, COL_BORDER);
+    y = r.y0 + HINT_PAD;
+    fontPrint((MAIN_WindowWidth - fontWidth(title)) / 2, y, COL_HEAD, title);
+    y += h + 4;
+    for (i = 0; i < HINT_COUNT; i++)
+    {
+        const bool32 left = hintRows[i].hand == 2 || (hintRows[i].hand == 1) != (lh != 0);
+        const sdword ty = y + i / 2 * rowH, tx = HINT_PICTURE + 10;
+        x = r.x0 + HINT_PAD + i % 2 * (columnW + HINT_PAD);
+        xrHandPicDraw(xrHandPicFind(hintRows[i].picture, NULL), left, x, ty, HINT_PICTURE, 255, NULL, 0);
+        expand(text, sizeof(text), hintRows[i].row.action, FALSE);
+        fontPrint(x + tx, ty + 4, COL_PART, (char *)hintRows[i].row.part);
+        printWrapped(x + tx, ty + 4 + h, columnW - tx, COL_ROLE, text);
+    }
+    y += (HINT_COUNT + 1) / 2 * rowH + 4;
+    expand(text, sizeof(text), "Click to close. All gestures: OPTIONS, page HANDS.", FALSE);
+    fontPrint((MAIN_WindowWidth - fontWidth(text)) / 2, y, COL_PART, text);
+    rndTextureEnable(FALSE);
+    fontMakeCurrent(oldFont);
+    rect[0] = r.x0;
+    rect[1] = r.y0;
+    rect[2] = r.x1;
+    rect[3] = r.y1;
+}
+
+bool32 xrCtlHandsHintPreview(void)
+{
+#ifdef HW_ENABLE_XR
+    return FALSE;
+#else
+    const char *e = getenv("HW_XR_HANDS_HINT");
+    return e != NULL && atoi(e) != 0;
+#endif
 }
 
 static sdword pageHeight[XRCTL_PAGE_COUNT] = {300, 230, 290};   // as last drawn (before that: about)
@@ -607,6 +736,16 @@ sdword xrCtlPageDrawArea(int p, sdword x, sdword y, sdword w, sdword h)
     fontMakeCurrent(oldFont);
     pageHeight[p] = bottom - y;
     return pageHeight[p];
+}
+
+int xrCtlPageFirst(void)
+{
+#ifdef HW_ENABLE_XR
+    const int bareHand = xrBareHandInUse();
+#else
+    const int bareHand = FALSE;
+#endif
+    return xrCapsHelpHandsFirst(xrCapsPolicy(), bareHand) ? XRCTL_PAGE_HANDS : XRCTL_PAGE_CONTROLLERS;
 }
 
 // (no controllers' page on a device without them: the hands' page instead)

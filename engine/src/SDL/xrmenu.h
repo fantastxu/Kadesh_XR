@@ -39,6 +39,8 @@ float xrFramesPerSecond(void);
 // A hint that hand tracking isn't allowed (xr.c: Android XR, no controller in use), drawn over the
 // finished final pass. rect: the window pixels it covers, x0, y0, x1, y1 (y down).
 void xrMenuPermissionHintDraw(int rect[4]);
+// The same for the first start's gestures hint (xr.c; its content: xrctlpage.c).
+void xrMenuHandsHintDraw(int rect[4]);
 
 #endif
 
