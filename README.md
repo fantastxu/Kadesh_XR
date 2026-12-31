@@ -4,7 +4,7 @@
 
 Kadesh XR runs the original 1999 real-time strategy game as a standalone OpenXR app:
 the battlefield is drawn in stereo 3D in front of you at table-top scale, and the whole
-game is played with the Quest Touch controllers.
+game is played with the Quest Touch controllers (bare hands are in the works, see below).
 
 ![Fleet battle in the headset: frigates and ion cannons exchanging fire](Docs/media/battle.gif)
 
@@ -100,6 +100,11 @@ every role (A↔X, B↔Y). The full table is in the game: Options → CONTROLLER
 
 The tutorial has been rewritten for the controllers (text and button pictures).
 
+Bare hands (Quest 3, in the source, not in a release yet): the same split, so a pinch of the
+pointer hand clicks and drags a selection box, and the other hand holds the modifiers. The
+tutorial switches its text and pictures to what you are using, hands or controllers. All
+gestures are in the game under Options → CONTROLLER, page HANDS.
+
 ## Features and status
 
 Version 0.1.0, first public build.
@@ -112,15 +117,15 @@ Version 0.1.0, first public build.
   per-eye resolution setting, optional campaign cheats (XR menu → CHEATS).
 - New renderer for Quest: most drawing goes straight to OpenGL ES 3 with both eyes in one pass;
   the rest goes through [gl4es](https://github.com/ptitSeb/gl4es).
-- 72 fps in the tutorial; about 42–52 fps in the largest battles.
+- 72 fps, the headset's refresh rate, in the tutorial and in the big mission 16 battle, with
+  occasional short dips.
 
 ### Known issues
 
 - Not every campaign mission has been played through in the headset; please report problems.
 - Multiplayer and skirmish have not been tested in VR.
 - The pencil-sketch campaign movies are not played.
-- Large battles run below the headset's 72 Hz.
-- No hand tracking yet; controllers are required.
+- Bare-hand control is not in a release yet: version 0.1.0 is meant for controllers.
 - The game has no recenter of its own: long-press the Meta button to recenter.
 - Only the English Remastered data has been tested.
 - Uninstalling the app deletes the copied game data and the saved games on the headset.
