@@ -802,7 +802,7 @@ void collCheckShipShipColl(blob *thisBlob,bool32 checkSmallShips)
                 }
             }
             if (obj2->shipOrDerelict.specialFlags & SPECIAL_IsASalvager) {
-                SalCapCorvetteSpec* salvageCorvette = (SalCapCorvetteSpec*)obj1->ShipSpecifics;
+                SalCapCorvetteSpec* salvageCorvette = (SalCapCorvetteSpec*)obj2->ShipSpecifics;
                 if (salvageCorvette->target == &obj1->shipOrDerelict && salvageCorvette->noAvoid) {
                     goto nocollision;
                 }

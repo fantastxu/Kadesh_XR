@@ -1499,20 +1499,20 @@ void nisSeek(nisplaying *NIS, real32 seekTime)
                             NIS->header->objectPath[index].times, NIS->header->objectPath[index].parameters);
                     currentPos[j] = bsCurveUpdate(path->curve[j], seekTime);//update to a good point
                 }
-            }
+                //an object with only one keyframe was already placed by nisNewObjectCreate
+                if (currentPos[0] != REALlyBig)             //if curve hasn't ended
+                {                                           //seek to the current position
+                    newShip->obj.posinfo.position.x = position.x - currentPos[2];
+                    newShip->obj.posinfo.position.y = position.y + currentPos[0];
+                    newShip->obj.posinfo.position.z = position.z + currentPos[1];
 
-            if (currentPos[j] != REALlyBig)
-            {                                               //seek to the current position
-                newShip->obj.posinfo.position.x = position.x - currentPos[2];
-                newShip->obj.posinfo.position.y = position.y + currentPos[0];
-                newShip->obj.posinfo.position.z = position.z + currentPos[1];
+                    startVector.x = currentPos[3];
+                    startVector.y = currentPos[4];
+                    startVector.z = currentPos[5];
+                    nisShipEulerToMatrix(&newShip->rotatable.rotinfo.coordsys, &startVector);
 
-                startVector.x = currentPos[3];
-                startVector.y = currentPos[4];
-                startVector.z = currentPos[5];
-                nisShipEulerToMatrix(&newShip->rotatable.rotinfo.coordsys, &startVector);
-
-                univUpdateObjRotInfo((SpaceObjRot *)newShip);
+                    univUpdateObjRotInfo((SpaceObjRot *)newShip);
+                }
             }
 //            path->bObjectDied = FALSE;
             bitClear(path->flags, OMF_ObjectDied);
